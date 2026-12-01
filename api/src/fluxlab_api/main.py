@@ -1,0 +1,84 @@
+"""Application factory.
+
+Rules that keep the API hostable later: the server holds no state that
+cannot be rebuilt from a scene document; every request carries its scene;
+the browser reaches the engine only through these routes.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+from fastapi.openapi.utils import get_openapi
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic.json_schema import models_json_schema
+
+import fluxlab_api
+from fluxlab_api import schema as S
+from fluxlab_api.cache import make_basis_cache
+from fluxlab_api.convert import SceneError
+from fluxlab_api.routes import compute, meta, scene
+
+
+def default_web_dist() -> Path | None:
+    """Built web UI to serve: $FLUXLAB_WEB_DIST, else web/dist of a source checkout."""
+    env = os.environ.get("FLUXLAB_WEB_DIST")
+    candidates = [Path(env)] if env else []
+    candidates.append(Path(__file__).resolve().parents[3] / "web" / "dist")
+    for path in candidates:
+        if (path / "index.html").is_file():
+            return path
+    return None
+
+
+def create_app(web_dist: Path | None = None, serve_web: bool = True) -> FastAPI:
+    """Build the app. With `serve_web`, the built UI at `web_dist` (or the
+    default location) is served at `/` next to the API."""
+    app = FastAPI(
+        title="FluxLab API",
+        version=fluxlab_api.__version__,
+        description="Local API over the FluxLab EM engine. All quantities SI; keys carry unit suffixes.",
+        docs_url="/api/docs",
+        redoc_url=None,
+        openapi_url="/api/openapi.json",
+    )
+    app.state.basis_cache = make_basis_cache()
+
+    @app.exception_handler(SceneError)
+    def scene_error(_: Request, exc: SceneError) -> JSONResponse:
+        return JSONResponse({"detail": str(exc)}, status_code=422)
+
+    app.include_router(meta.router)
+    app.include_router(scene.router)
+    app.include_router(compute.router)
+
+    def openapi() -> dict:
+        if app.openapi_schema is None:
+            doc = get_openapi(title=app.title, version=app.version, description=app.description, routes=app.routes)
+            # The slice route returns a binary frame; publish its JSON header
+            # schema so clients can generate types for it.
+            _, extra = models_json_schema([(S.SliceHeader, "serialization")],
+                                          ref_template="#/components/schemas/{model}")
+            for name, definition in extra.get("$defs", {}).items():
+                doc["components"]["schemas"].setdefault(name, definition)
+            app.openapi_schema = doc
+        return app.openapi_schema
+
+    app.openapi = openapi
+
+    if serve_web and web_dist is None:
+        web_dist = default_web_dist()
+    if serve_web and web_dist is not None:
+        app.mount("/", StaticFiles(directory=web_dist, html=True), name="web")
+    else:
+        @app.get("/", include_in_schema=False)
+        def no_ui() -> JSONResponse:
+            return JSONResponse({
+                "detail": "FluxLab API is running, but no built web UI was found. Build it with "
+                          "`pnpm --dir web build`, or run the dev server with `pnpm --dir web dev`.",
+                "api_docs": "/api/docs",
+            })
+    return app

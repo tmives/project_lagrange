@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fluxlab-engine"
+version = "0.1.0.dev0"
+description = "FluxLab EM engine: magnetostatic B-field of circular air-core coils (pure Python, SI, no I/O)"
+readme = "README.md"
+requires-python = ">=3.11"
+# No licence is granted; see the repository README. The classifier below
+# makes package indexes refuse an accidental upload.
+classifiers = ["Private :: Do Not Upload"]
+dependencies = [
+    "numpy>=1.26",
+    "scipy>=1.11",
+    # Major version pinned: Magpylib changed units between v4 and v5. Only
+    # fluxlab_engine.fields.magpylib_kernel may import it.
+    "magpylib>=6.0,<7",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "matplotlib>=3.8"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
