@@ -29,11 +29,11 @@ export function ProbePanel() {
   const inside = data?.inside_winding[0] ?? false;
   const reduced = data?.reduced_accuracy[0] ?? false;
   const noSources = data !== null && data.active_coil_ids.length === 0;
-  const total = data?.B_T[0] as Vec3 | undefined;
+  const total = data?.B_T[0] ?? null;
   // Largest single-coil contribution at the probe: the scale against which a
   // cancelled sum (a field null) is told apart from rounding residue.
   const scale_T = data
-    ? Math.max(0, ...Object.values(data.per_coil_T).map((rows) => Math.hypot(...(rows[0] as Vec3))))
+    ? Math.max(0, ...Object.values(data.per_coil_T).map((rows) => (rows[0] ? Math.hypot(...rows[0]) : 0)))
     : 0;
 
   return (
@@ -72,7 +72,7 @@ export function ProbePanel() {
         <tbody>
           <tr className="total">
             <th>Total</th>
-            {total && !inside ? (
+            {total ? (
               <Components value={total} scale_T={scale_T} testId="probe-total" />
             ) : (
               <td colSpan={4} data-testid="probe-total-mag">
@@ -83,12 +83,12 @@ export function ProbePanel() {
           {data &&
             scene.coils.length > 1 &&
             scene.coils.map((coil) => {
-              const value = data.per_coil_T[coil.id]?.[0] as Vec3 | undefined;
-              if (!value) return null;
+              const value = data.per_coil_T[coil.id]?.[0];
+              if (value === undefined) return null;
               return (
                 <tr key={coil.id} className={coil.drive.enabled ? "" : "muted"}>
                   <th title={coil.drive.enabled ? undefined : "Disabled"}>{coil.name || coil.id}</th>
-                  {inside ? <td colSpan={4}>no data</td> : <Components value={value} scale_T={scale_T} />}
+                  {value === null ? <td colSpan={4}>no data</td> : <Components value={value} scale_T={scale_T} />}
                 </tr>
               );
             })}

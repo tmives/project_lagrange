@@ -1,0 +1,65 @@
+# V0.1 status
+
+What exists in this repository against the V0.1 milestones, and what is still missing. V0.1 is field
+visualisation only; forces, electrical and thermal models, dynamics, control and optimisation are later
+versions and none of them is started.
+
+## Milestones
+
+| Milestone | State | Notes |
+|---|---|---|
+| M0 Bootstrap | Done | Monorepo (`engine/`, `api/`, `web/`, `docs/`, `tools/`, `examples/`), uv workspace, CI workflows, ADR 0001, `fluxlab serve`. |
+| M1 Engine core | Done | Engine with the Magpylib kernel behind an adapter, scenes, five presets, drive modes, grids, probe, validity masks, basis cache, gates G1–G8, golden fixtures, validation report. |
+| M2 API | Done except WebSocket jobs | Schema, conversion, HTTP endpoints, binary frames, basis cache, generated TypeScript types. No WebSocket job channel: see gaps. |
+| M3 Single-coil slice | Done | All eight acceptance checks below. |
+| M4 Multi-coil and presets | Mostly done | Scene tree with add, duplicate, delete; all five presets editable; drive-mode selector; per-coil or combined slice; per-coil probe table. No drag handles in the viewport. |
+| M5 Visualisation completeness | Partly done | Axis-aligned magnitude slices with legend, masks and flags; mm/in and mT/G. No arbitrary-plane UI, arrow grids or field lines. |
+| M6 Hardening | Partly done | Assumptions dialog and docs. No coarse-on-drag preview, project save/load or enforced performance budgets. |
+
+## M3 acceptance checks
+
+| Check | How it is verified |
+|---|---|
+| Probe at the centre of the default coil reads 8.958 mT | `web/e2e`, `api/tests`, gate G4 |
+| On-axis chart deviates from the closed form by less than 1e-4 | Measured 9.5e-8; `web/e2e`, `api/tests` |
+| Flipping polarity negates the field | `web/e2e`, `api/tests`, gate G1 |
+| A disabled coil gives zero field and a "no active sources" notice | `web/e2e`, `api/tests` |
+| Switching display units leaves the scene document byte-identical | `web/tests/scene.test.ts` |
+| The winding cross-section renders as "no data" | `web/tests/colormaps.test.ts`, `api/tests` (no number is sent) |
+| A probe within about 1.6 mm of the copper is flagged | `web/e2e`, `api/tests`, gate G5 |
+| Browser smoke test: load, edit current, probe updates | `web/e2e/single-coil.spec.ts` |
+
+## Gaps to finish V0.1
+
+Field views
+
+- Arrow (vector) grids with linear or log length and adjustable density.
+- Field lines with seeding and colour by |B|. The prototype tracer took about 5 s for 48 lines on six coils
+  against a 1 s budget; it needs tracing on a cached grid or a compiled kernel.
+- Slices on arbitrary planes. The API accepts any plane; the UI offers XY, XZ and YZ with an offset.
+- Field components (Bx, By, Bz) as slice quantities; only |B| is drawn.
+
+Interaction
+
+- Move and rotate coils with handles in the viewport. Placement is by numbers in the properties panel.
+- Coarse preview while a geometry edit is in progress, then refinement. Today every geometry edit runs at
+  full resolution: about 0.25–0.4 s for one coil and 0.4 s for the six-coil cube at the default view, and
+  about 1 s for a tight six-coil slice close to the copper, which is over the 500 ms budget.
+- Undo and redo.
+
+Server
+
+- WebSocket job channel with progress and server-side cancellation. Requests are plain HTTP; the client
+  aborts superseded requests, but a computation already started on the server runs to completion.
+
+Project
+
+- Save and load of scene documents (the schema is versioned; there is no file UI), and saving of view settings.
+- Enforced performance budgets in CI.
+
+Validation
+
+- G9: cross-check against an axisymmetric FEM solve (FEMM). Not run.
+- G10: comparison with a Hall-probe measurement of a wound coil. Not run; until then the accuracy statement
+  is about the model, not about a physical coil.
+- The UI has been exercised in headless Chromium with software WebGL only.

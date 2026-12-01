@@ -26,16 +26,25 @@ MASK_REDUCED_ACCURACY = 2
 
 @router.post("/probe")
 def probe_field(request: S.ProbeRequest) -> S.ProbeResponse:
-    """B at arbitrary points: combined, per coil, and validity flags. Float64, SI."""
+    """B at arbitrary points: combined, per coil, and validity flags. Float64, SI.
+
+    A point inside a winding gets null instead of a number, for the total and
+    for every coil: the model has no meaningful value there.
+    """
     scene = scene_to_engine(request.scene)
     result = probe(scene.coils, np.array(request.points_m, dtype=float))
     ids = [c.id for c in request.scene.coils]
+    inside = result.inside_winding
+
+    def rows(values: np.ndarray) -> list:
+        return [None if hidden else row for hidden, row in zip(inside, values.tolist(), strict=True)]
+
     return S.ProbeResponse(
         units="T",
         points_m=request.points_m,
-        B_T=result.B.tolist(),
-        B_mag_T=result.magnitude.tolist(),
-        per_coil_T={i: result.per_coil[k].tolist() for k, i in enumerate(ids)},
+        B_T=rows(result.B),
+        B_mag_T=rows(result.magnitude),
+        per_coil_T={i: rows(result.per_coil[k]) for k, i in enumerate(ids)},
         active_coil_ids=[i for i, c in zip(ids, scene.coils, strict=True) if c.enabled],
         inside_winding=result.inside_winding.tolist(),
         reduced_accuracy=result.reduced_accuracy.tolist(),
@@ -66,12 +75,14 @@ def compute_slice(request: S.SliceRequest, http: Request) -> Response:
     sample = evaluate(scene.coils, grid.points(), cache, grid.key(), include)
     elapsed_ms = (time.perf_counter() - start) * 1e3
 
-    magnitude = sample.magnitude
     valid = ~sample.inside_winding
+    # No number is sent for samples inside a winding: NaN, plus bit 0 of the mask.
+    field = np.where(valid[..., None], sample.B, np.nan)
+    magnitude = np.where(valid, sample.magnitude, np.nan)
     mask = (sample.inside_winding * MASK_INSIDE_WINDING
             + sample.reduced_accuracy * MASK_REDUCED_ACCURACY).astype(np.uint8)
     arrays = [
-        ("B_T", sample.B.astype(np.float32)),
+        ("B_T", field.astype(np.float32)),
         ("B_mag_T", magnitude.astype(np.float32)),
         ("mask", mask),
     ]

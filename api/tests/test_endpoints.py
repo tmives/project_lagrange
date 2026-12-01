@@ -147,6 +147,18 @@ def test_probe_flags_inside_winding_and_near_copper(client, single):
     body = _probe(client, single, pts)
     assert body["inside_winding"] == [True, False, False, False, False, False]
     assert body["reduced_accuracy"] == [False, True, True, False, True, False]
+    # Inside the winding there is no number to misread; flagged points keep theirs.
+    assert body["B_T"][0] is None and body["B_mag_T"][0] is None and body["per_coil_T"]["c1"][0] is None
+    assert all(v is not None for v in body["B_T"][1:] + body["B_mag_T"][1:] + body["per_coil_T"]["c1"][1:])
+
+
+def test_slice_has_no_numbers_inside_the_winding(client, single):
+    header, arrays = _slice(client, single, xz_plane(0.1, 96))
+    inside = (arrays["mask"] & 1).astype(bool)
+    assert inside.any()
+    assert np.isnan(arrays["B_mag_T"][inside]).all() and np.isnan(arrays["B_T"][inside]).all()
+    assert np.isfinite(arrays["B_mag_T"][~inside]).all() and np.isfinite(arrays["B_T"][~inside]).all()
+    assert np.isfinite([header["stats"]["B_mag_min_T"], header["stats"]["B_mag_max_T"]]).all()
 
 
 def test_probe_limits(client, single):
@@ -228,7 +240,8 @@ def test_slice_of_selected_coils(client, cube):
     parts = [_slice(client, cube, plane, [c["id"]]) for c in cube["coils"]]
     assert [h["active_coil_ids"] for h, _ in parts] == [[c["id"]] for c in cube["coils"]]
     total = sum(a["B_T"].astype(float) for _, a in parts)
-    np.testing.assert_allclose(total, combined["B_T"], rtol=1e-4, atol=1e-9)
+    valid = (combined["mask"] & 1) == 0
+    np.testing.assert_allclose(total[valid], combined["B_T"][valid], rtol=1e-4, atol=1e-9)
     # The mask of a per-coil view covers that coil only.
     assert sum(int((a["mask"] & 1).sum()) for _, a in parts) == int((combined["mask"] & 1).sum())
 

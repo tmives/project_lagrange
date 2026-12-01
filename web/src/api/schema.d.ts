@@ -113,6 +113,9 @@ export interface paths {
         /**
          * Probe Field
          * @description B at arbitrary points: combined, per coil, and validity flags. Float64, SI.
+         *
+         *     A point inside a winding gets null instead of a number, for the total and
+         *     for every coil: the model has no meaningful value there.
          */
         post: operations["probe_field_api_probe_post"];
         delete?: never;
@@ -436,14 +439,17 @@ export interface components {
         };
         /** ProbeResponse */
         ProbeResponse: {
-            /** B T */
-            B_T: [
+            /**
+             * B T
+             * @description Total field per point; null where the point is inside a winding
+             */
+            B_T: ([
                 number,
                 number,
                 number
-            ][];
+            ] | null)[];
             /** B Mag T */
-            B_mag_T: number[];
+            B_mag_T: (number | null)[];
             /**
              * Active Coil Ids
              * @description Enabled coils; empty means there are no active sources
@@ -451,19 +457,19 @@ export interface components {
             active_coil_ids: string[];
             /**
              * Inside Winding
-             * @description True: the point is inside a winding; its value is not meaningful
+             * @description True: the point is inside a winding and has no value
              */
             inside_winding: boolean[];
             /**
              * Per Coil T
-             * @description Contribution of each coil, keyed by coil id
+             * @description Contribution of each coil, keyed by coil id; null where the point is inside a winding
              */
             per_coil_T: {
-                [key: string]: [
+                [key: string]: ([
                     number,
                     number,
                     number
-                ][];
+                ] | null)[];
             };
             /** Points M */
             points_m: [

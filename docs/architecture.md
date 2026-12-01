@@ -1,0 +1,106 @@
+# FluxLab architecture (V0.1)
+
+How the code in this repository is put together. The decisions behind it are in
+[ADR 0001](decisions/0001-v0.1-foundation.md); the physics is in [em-model.md](em-model.md); the wire format is in
+[api.md](api.md).
+
+```
+ Browser (web/)                         Local Python process (fluxlab serve)
+┌──────────────────────────────┐       ┌────────────────────────────────────────────┐
+│ React + React Three Fiber    │ HTTP  │ api/  FastAPI                              │
+│  state/   scene document     │──────▶│  schema/   Pydantic scene and view models  │
+│  panels/  editors, readouts  │ JSON, │  convert   wire  ⇄  engine dataclasses     │
+│  viewport/ 3D scene, Z up    │ binary│  cache     per-coil basis cache            │
+│  viz/     slice, legend      │ frames│  encoding  binary frames                   │
+│  units/   display units      │◀──────│  routes/   presets, probe, slice, profile  │
+└──────────────────────────────┘       ├────────────────────────────────────────────┤
+                                       │ engine/  fluxlab_engine (no web, no I/O)   │
+                                       │  model/     Pose, CircularCoil, Scene      │
+                                       │  fields/    Biot–Savart, kernel backend    │
+                                       │  analysis/  grids, basis, probe, validity  │
+                                       │  presets    five scenes, drive modes       │
+                                       │  reference/ closed forms (tests, reports)  │
+                                       └────────────────────────────────────────────┘
+```
+
+## Rules the layout enforces
+
+1. **One physics implementation.** Only `engine/` computes fields. The API converts and transports; the UI
+   renders arrays, converts display units and maps colours. A test asserts that the engine imports no web
+   or API package and that only one engine module imports Magpylib.
+2. **SI inside, display units at the edge.** The engine and the wire use metres, amperes and tesla. Only
+   `web/src/units/units.ts` converts, for display and for input. Switching mm/in or mT/G leaves the scene
+   document byte-identical (tested).
+3. **The scene document is the source of truth.** The UI holds one scene document and sends it with every
+   request. The server holds no scene. Geometry and drive are separate parts of each coil.
+4. **No value without its validity.** Every result carries which samples are inside a winding (no number is
+   sent for those) and which are too close to the copper to meet the accuracy target (sent, flagged).
+
+## Engine
+
+- `model/` — immutable dataclasses. A coil is a pose, a rectangular winding section (inner radius, outer
+  radius, length), turns, current, polarity and an enabled flag. `discretize.py` turns a section into
+  Gauss–Legendre filament loops, with the order chosen per evaluation point and per winding dimension.
+- `fields/` — `biot_savart.py` sums filament-loop fields in each coil's local frame and rotates the result to
+  world. The loop kernel sits behind the `FieldBackend` protocol; `magpylib_kernel.py` is the only module
+  that imports Magpylib. The tests run the whole pipeline against a second kernel built on SciPy elliptic
+  integrals.
+- `analysis/` — what views are made of: plane grids, validity masks, probes with per-coil breakdown, the
+  on-axis profile with its closed-form comparison, and the basis cache.
+- `presets.py` — single coil, opposing pair, Helmholtz, anti-Helmholtz and six-coil cube, built around the
+  workspace, plus the four drive modes of the cube.
+- `assumptions.py` — the assumptions and the accuracy statement as data, so the UI and the documents show
+  the same text.
+
+### Basis cache
+
+B is linear in each coil's ampere-turns. For a set of sample points, the engine computes each coil's field
+at one ampere-turn once and stores it under a key made of the coil's geometry, the points, the quadrature
+settings and the kernel. Any view is then a weighted sum of cached arrays:
+
+- changing current, polarity, turns or enabled state reuses every cached array;
+- moving or resizing one coil recomputes that coil's array only;
+- per-coil and combined views share the same arrays.
+
+The cache is bounded by memory and evicts least-recently-used entries. Measured times are in the
+[validation report](validation/report.md).
+
+## API
+
+FastAPI application created by `fluxlab_api.main.create_app`. Routes are plain functions that convert the
+request, call the engine, and encode the result. Field arrays travel as binary frames (float32 values, uint8
+mask); probes and profiles travel as JSON in float64. The OpenAPI document is the contract: the web client's
+types are generated from it, and a test fails when the committed copy is out of date.
+
+`fluxlab serve` runs the API with uvicorn on 127.0.0.1 and, if `web/dist` exists, serves the built UI from the
+same origin.
+
+## Web client
+
+- `state/store.ts` — one zustand store: the scene document, selection, display units, view settings and the
+  latest results. Scene edits are pure functions in `state/scene.ts`.
+- `state/useCompute.ts` — recomputes the slice, the probe and the on-axis profile when their inputs change.
+  Requests are debounced and the newest one wins: an older request still in flight is aborted, and a failed
+  request clears its result so that a stale picture cannot stay on screen.
+- `viewport/` — the 3D scene: Z-up camera with view presets, workspace box, dimensioned grid, coils as
+  translucent annular solids with an arrow for the direction of B at the coil centre, probe marker.
+- `viz/` — the slice texture and its legend, both driven by the same colour-mapping functions.
+- `panels/` — toolbar, scene tree, slice controls, coil and workspace editors, probe table, on-axis chart,
+  status bar, assumptions dialog.
+
+## Tests
+
+| Layer | Where | What |
+|---|---|---|
+| Physics gates G1–G8 | `engine/tests/gates` | Closed forms, an independent kernel, field invariants, multi-coil identities, presets |
+| Engine units | `engine/tests/unit` | Poses, coils, quadrature, grids, basis cache, probe, masks, drive modes, import isolation |
+| Golden fixtures | `engine/tests/golden`, `api/tests/test_golden_http.py` | Frozen (scene, points, B) values, checked in the engine and again over HTTP |
+| API contract | `api/tests` | Schema strictness, endpoints, binary frames, cache behaviour, OpenAPI copy up to date |
+| Web units | `web/tests` | Unit conversion and formatting, colour mapping and legend ticks, frame decoding, scene edits, store |
+| End to end | `web/e2e` | The built UI against the real server in a headless browser |
+
+## Not in V0.1
+
+Forces and torques, electrical and thermal models, dynamics, control and optimisation are not implemented.
+The places they would attach are the `FieldBackend` protocol (field gradients) and the basis cache (forces
+are also linear in the currents), but nothing in the code depends on them.

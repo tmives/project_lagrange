@@ -51,11 +51,12 @@ class PresetInfo(WireModel):
 class ProbeResponse(WireModel):
     units: Literal["T"]
     points_m: list[Vec3]
-    B_T: list[Vec3]
-    B_mag_T: list[float]
-    per_coil_T: dict[str, list[Vec3]] = Field(description="Contribution of each coil, keyed by coil id")
+    B_T: list[Vec3 | None] = Field(description="Total field per point; null where the point is inside a winding")
+    B_mag_T: list[float | None]
+    per_coil_T: dict[str, list[Vec3 | None]] = Field(
+        description="Contribution of each coil, keyed by coil id; null where the point is inside a winding")
     active_coil_ids: list[str] = Field(description="Enabled coils; empty means there are no active sources")
-    inside_winding: list[bool] = Field(description="True: the point is inside a winding; its value is not meaningful")
+    inside_winding: list[bool] = Field(description="True: the point is inside a winding and has no value")
     reduced_accuracy: list[bool] = Field(description="True: close to the copper; below the accuracy target")
 
 

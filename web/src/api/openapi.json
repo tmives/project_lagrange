@@ -603,28 +603,43 @@
         "additionalProperties": false,
         "properties": {
           "B_T": {
+            "description": "Total field per point; null where the point is inside a winding",
             "items": {
-              "maxItems": 3,
-              "minItems": 3,
-              "prefixItems": [
+              "anyOf": [
                 {
-                  "type": "number"
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "type": "array"
                 },
                 {
-                  "type": "number"
-                },
-                {
-                  "type": "number"
+                  "type": "null"
                 }
-              ],
-              "type": "array"
+              ]
             },
             "title": "B T",
             "type": "array"
           },
           "B_mag_T": {
             "items": {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "title": "B Mag T",
             "type": "array"
@@ -638,7 +653,7 @@
             "type": "array"
           },
           "inside_winding": {
-            "description": "True: the point is inside a winding; its value is not meaningful",
+            "description": "True: the point is inside a winding and has no value",
             "items": {
               "type": "boolean"
             },
@@ -648,24 +663,31 @@
           "per_coil_T": {
             "additionalProperties": {
               "items": {
-                "maxItems": 3,
-                "minItems": 3,
-                "prefixItems": [
+                "anyOf": [
                   {
-                    "type": "number"
+                    "maxItems": 3,
+                    "minItems": 3,
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "type": "array"
                   },
                   {
-                    "type": "number"
-                  },
-                  {
-                    "type": "number"
+                    "type": "null"
                   }
-                ],
-                "type": "array"
+                ]
               },
               "type": "array"
             },
-            "description": "Contribution of each coil, keyed by coil id",
+            "description": "Contribution of each coil, keyed by coil id; null where the point is inside a winding",
             "title": "Per Coil T",
             "type": "object"
           },
@@ -1235,7 +1257,7 @@
     },
     "/api/probe": {
       "post": {
-        "description": "B at arbitrary points: combined, per coil, and validity flags. Float64, SI.",
+        "description": "B at arbitrary points: combined, per coil, and validity flags. Float64, SI.\n\nA point inside a winding gets null instead of a number, for the total and\nfor every coil: the model has no meaningful value there.",
         "operationId": "probe_field_api_probe_post",
         "requestBody": {
           "content": {

@@ -122,7 +122,8 @@ describe("slice image", () => {
 
   it("draws cells inside a winding as no-data hatch, never as a value", () => {
     const mask = new Uint8Array([1, 1, 1, 1]);
-    const image = sliceImage(magnitude, mask, 2, 2, { range, showFlags: true });
+    // The server sends NaN for these cells; the mask alone decides how they are drawn.
+    const image = sliceImage(new Float32Array(4).fill(Number.NaN), mask, 2, 2, { range, showFlags: true });
     const hatch = NO_DATA_COLORS.map((c) => [...c, 255]);
     for (let k = 0; k < 4; k++) expect(hatch).toContainEqual(pixel(image, k));
     // The hatch is grey: it cannot be mistaken for any colour of the scale.
