@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fluxlab-api"
+version = "0.1.0.dev0"
+description = "FluxLab local API: thin FastAPI layer over fluxlab-engine (SI wire format)"
+readme = "README.md"
+requires-python = ">=3.11"
+# No licence is granted; see the repository README.
+classifiers = ["Private :: Do Not Upload"]
+dependencies = [
+    "fluxlab-engine",
+    "fastapi>=0.115",
+    "pydantic>=2.7",
+    "uvicorn>=0.30",
+    "numpy>=1.26",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "httpx2>=2"]
+
+[project.scripts]
+fluxlab = "fluxlab_api.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

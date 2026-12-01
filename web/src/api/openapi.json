@@ -1,0 +1,1405 @@
+{
+  "components": {
+    "schemas": {
+      "ArraySpec": {
+        "additionalProperties": false,
+        "properties": {
+          "dtype": {
+            "enum": [
+              "float32",
+              "uint8"
+            ],
+            "title": "Dtype",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "nbytes": {
+            "title": "Nbytes",
+            "type": "integer"
+          },
+          "offset": {
+            "description": "Byte offset from the start of the frame payload",
+            "title": "Offset",
+            "type": "integer"
+          },
+          "shape": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Shape",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "dtype",
+          "shape",
+          "offset",
+          "nbytes"
+        ],
+        "title": "ArraySpec",
+        "type": "object"
+      },
+      "AssumptionInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "breaks_when": {
+            "title": "Breaks When",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "statement": {
+            "title": "Statement",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "statement",
+          "breaks_when"
+        ],
+        "title": "AssumptionInfo",
+        "type": "object"
+      },
+      "AxisProfileRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "coil_id": {
+            "title": "Coil Id",
+            "type": "string"
+          },
+          "half_length_m": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Half length of the sampled segment; null picks 4x the coil's largest dimension",
+            "title": "Half Length M"
+          },
+          "samples": {
+            "default": 201,
+            "maximum": 2001.0,
+            "minimum": 2.0,
+            "title": "Samples",
+            "type": "integer"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/Scene"
+          }
+        },
+        "required": [
+          "scene",
+          "coil_id"
+        ],
+        "title": "AxisProfileRequest",
+        "type": "object"
+      },
+      "AxisProfileResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "B_axial_T": {
+            "description": "Engine result: this coil's B along its own axis",
+            "items": {
+              "type": "number"
+            },
+            "title": "B Axial T",
+            "type": "array"
+          },
+          "B_axial_closed_form_T": {
+            "items": {
+              "type": "number"
+            },
+            "title": "B Axial Closed Form T",
+            "type": "array"
+          },
+          "accuracy_target": {
+            "title": "Accuracy Target",
+            "type": "number"
+          },
+          "closed_form": {
+            "description": "Which closed-form solution applies to this winding shape",
+            "title": "Closed Form",
+            "type": "string"
+          },
+          "coil_id": {
+            "title": "Coil Id",
+            "type": "string"
+          },
+          "max_rel_deviation": {
+            "description": "max |engine - closed form| / max |closed form|",
+            "title": "Max Rel Deviation",
+            "type": "number"
+          },
+          "s_m": {
+            "description": "Signed distance along the coil axis from its centre",
+            "items": {
+              "type": "number"
+            },
+            "title": "S M",
+            "type": "array"
+          },
+          "units": {
+            "const": "T",
+            "title": "Units",
+            "type": "string"
+          }
+        },
+        "required": [
+          "units",
+          "coil_id",
+          "s_m",
+          "B_axial_T",
+          "B_axial_closed_form_T",
+          "closed_form",
+          "max_rel_deviation",
+          "accuracy_target"
+        ],
+        "title": "AxisProfileResponse",
+        "type": "object"
+      },
+      "Coil": {
+        "additionalProperties": false,
+        "properties": {
+          "drive": {
+            "$ref": "#/components/schemas/CoilDrive"
+          },
+          "geometry": {
+            "$ref": "#/components/schemas/CoilGeometry"
+          },
+          "id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "geometry",
+          "drive"
+        ],
+        "title": "Coil",
+        "type": "object"
+      },
+      "CoilDrive": {
+        "additionalProperties": false,
+        "properties": {
+          "current_A": {
+            "description": "Signed command current per turn",
+            "title": "Current A",
+            "type": "number"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "polarity": {
+            "description": "Wiring sense; effective ampere-turns = turns x current x polarity",
+            "enum": [
+              1,
+              -1
+            ],
+            "title": "Polarity",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "current_A",
+          "polarity",
+          "enabled"
+        ],
+        "title": "CoilDrive",
+        "type": "object"
+      },
+      "CoilGeometry": {
+        "additionalProperties": false,
+        "properties": {
+          "inner_radius_m": {
+            "exclusiveMinimum": 0.0,
+            "title": "Inner Radius M",
+            "type": "number"
+          },
+          "length_m": {
+            "description": "Axial length of the winding",
+            "minimum": 0.0,
+            "title": "Length M",
+            "type": "number"
+          },
+          "orientation_quat_xyzw": {
+            "description": "Rotation from the coil frame (+z = coil axis) to the world frame; scalar-last quaternion",
+            "maxItems": 4,
+            "minItems": 4,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Orientation Quat Xyzw",
+            "type": "array"
+          },
+          "outer_radius_m": {
+            "exclusiveMinimum": 0.0,
+            "title": "Outer Radius M",
+            "type": "number"
+          },
+          "position_m": {
+            "description": "Centre of the winding",
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Position M",
+            "type": "array"
+          },
+          "turns": {
+            "minimum": 1.0,
+            "title": "Turns",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "position_m",
+          "orientation_quat_xyzw",
+          "inner_radius_m",
+          "outer_radius_m",
+          "length_m",
+          "turns"
+        ],
+        "title": "CoilGeometry",
+        "type": "object"
+      },
+      "DriveModeRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "enum": [
+              "gradient",
+              "uniform_x",
+              "uniform_y",
+              "uniform_z"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/Scene"
+          }
+        },
+        "required": [
+          "scene",
+          "mode"
+        ],
+        "title": "DriveModeRequest",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "Health": {
+        "additionalProperties": false,
+        "properties": {
+          "api_version": {
+            "title": "Api Version",
+            "type": "string"
+          },
+          "backend": {
+            "title": "Backend",
+            "type": "string"
+          },
+          "engine_version": {
+            "title": "Engine Version",
+            "type": "string"
+          },
+          "schema_version": {
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "status": {
+            "const": "ok",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "api_version",
+          "engine_version",
+          "backend",
+          "schema_version"
+        ],
+        "title": "Health",
+        "type": "object"
+      },
+      "ModelInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "accuracy_target": {
+            "description": "Relative accuracy target for unflagged values",
+            "title": "Accuracy Target",
+            "type": "number"
+          },
+          "assumptions": {
+            "items": {
+              "$ref": "#/components/schemas/AssumptionInfo"
+            },
+            "title": "Assumptions",
+            "type": "array"
+          },
+          "quadrature": {
+            "$ref": "#/components/schemas/QuadratureInfo"
+          },
+          "reduced_accuracy_fraction": {
+            "description": "Values within this fraction of a winding dimension of the copper are flagged",
+            "title": "Reduced Accuracy Fraction",
+            "type": "number"
+          },
+          "result_statement": {
+            "title": "Result Statement",
+            "type": "string"
+          }
+        },
+        "required": [
+          "assumptions",
+          "result_statement",
+          "accuracy_target",
+          "reduced_accuracy_fraction",
+          "quadrature"
+        ],
+        "title": "ModelInfo",
+        "type": "object"
+      },
+      "Plane": {
+        "additionalProperties": false,
+        "description": "Rectangular slice: centred on `origin_m`, spanning +-half extents along\nthe unit vectors `u` and `v` (perpendicular), sampled at cell centres.",
+        "properties": {
+          "half_extent_u_m": {
+            "exclusiveMinimum": 0.0,
+            "title": "Half Extent U M",
+            "type": "number"
+          },
+          "half_extent_v_m": {
+            "exclusiveMinimum": 0.0,
+            "title": "Half Extent V M",
+            "type": "number"
+          },
+          "origin_m": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Origin M",
+            "type": "array"
+          },
+          "resolution_u": {
+            "maximum": 512.0,
+            "minimum": 2.0,
+            "title": "Resolution U",
+            "type": "integer"
+          },
+          "resolution_v": {
+            "maximum": 512.0,
+            "minimum": 2.0,
+            "title": "Resolution V",
+            "type": "integer"
+          },
+          "u": {
+            "description": "In-plane direction of image columns (dimensionless)",
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "U",
+            "type": "array"
+          },
+          "v": {
+            "description": "In-plane direction of image rows (dimensionless)",
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "V",
+            "type": "array"
+          }
+        },
+        "required": [
+          "origin_m",
+          "u",
+          "v",
+          "half_extent_u_m",
+          "half_extent_v_m",
+          "resolution_u",
+          "resolution_v"
+        ],
+        "title": "Plane",
+        "type": "object"
+      },
+      "PresetInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "default_drive_mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "gradient",
+                  "uniform_x",
+                  "uniform_y",
+                  "uniform_z",
+                  "custom"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Drive Mode"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "drive_modes": {
+            "items": {
+              "enum": [
+                "gradient",
+                "uniform_x",
+                "uniform_y",
+                "uniform_z",
+                "custom"
+              ],
+              "type": "string"
+            },
+            "title": "Drive Modes",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "drive_modes",
+          "default_drive_mode"
+        ],
+        "title": "PresetInfo",
+        "type": "object"
+      },
+      "ProbeRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "points_m": {
+            "items": {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "title": "Points M",
+            "type": "array"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/Scene"
+          }
+        },
+        "required": [
+          "scene",
+          "points_m"
+        ],
+        "title": "ProbeRequest",
+        "type": "object"
+      },
+      "ProbeResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "B_T": {
+            "items": {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "B T",
+            "type": "array"
+          },
+          "B_mag_T": {
+            "items": {
+              "type": "number"
+            },
+            "title": "B Mag T",
+            "type": "array"
+          },
+          "active_coil_ids": {
+            "description": "Enabled coils; empty means there are no active sources",
+            "items": {
+              "type": "string"
+            },
+            "title": "Active Coil Ids",
+            "type": "array"
+          },
+          "inside_winding": {
+            "description": "True: the point is inside a winding; its value is not meaningful",
+            "items": {
+              "type": "boolean"
+            },
+            "title": "Inside Winding",
+            "type": "array"
+          },
+          "per_coil_T": {
+            "additionalProperties": {
+              "items": {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "description": "Contribution of each coil, keyed by coil id",
+            "title": "Per Coil T",
+            "type": "object"
+          },
+          "points_m": {
+            "items": {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Points M",
+            "type": "array"
+          },
+          "reduced_accuracy": {
+            "description": "True: close to the copper; below the accuracy target",
+            "items": {
+              "type": "boolean"
+            },
+            "title": "Reduced Accuracy",
+            "type": "array"
+          },
+          "units": {
+            "const": "T",
+            "title": "Units",
+            "type": "string"
+          }
+        },
+        "required": [
+          "units",
+          "points_m",
+          "B_T",
+          "B_mag_T",
+          "per_coil_T",
+          "active_coil_ids",
+          "inside_winding",
+          "reduced_accuracy"
+        ],
+        "title": "ProbeResponse",
+        "type": "object"
+      },
+      "QuadratureInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "max_order": {
+            "title": "Max Order",
+            "type": "integer"
+          },
+          "tolerance": {
+            "description": "Convergence parameter of the winding quadrature (not an error bound)",
+            "title": "Tolerance",
+            "type": "number"
+          }
+        },
+        "required": [
+          "tolerance",
+          "max_order"
+        ],
+        "title": "QuadratureInfo",
+        "type": "object"
+      },
+      "Scene": {
+        "additionalProperties": false,
+        "properties": {
+          "coils": {
+            "items": {
+              "$ref": "#/components/schemas/Coil"
+            },
+            "maxItems": 32,
+            "title": "Coils",
+            "type": "array"
+          },
+          "drive_mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "gradient",
+                  "uniform_x",
+                  "uniform_y",
+                  "uniform_z",
+                  "custom"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set for arrangements that offer drive modes (the six-coil cube)",
+            "title": "Drive Mode"
+          },
+          "schema_version": {
+            "const": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "workspace": {
+            "$ref": "#/components/schemas/Workspace"
+          }
+        },
+        "required": [
+          "schema_version",
+          "workspace",
+          "coils"
+        ],
+        "title": "Scene",
+        "type": "object"
+      },
+      "SliceCompute": {
+        "additionalProperties": false,
+        "properties": {
+          "basis_hits": {
+            "description": "Coils whose cached unit-current basis was reused",
+            "title": "Basis Hits",
+            "type": "integer"
+          },
+          "basis_misses": {
+            "description": "Coils whose field had to be computed",
+            "title": "Basis Misses",
+            "type": "integer"
+          },
+          "elapsed_ms": {
+            "title": "Elapsed Ms",
+            "type": "number"
+          }
+        },
+        "required": [
+          "elapsed_ms",
+          "basis_hits",
+          "basis_misses"
+        ],
+        "title": "SliceCompute",
+        "type": "object"
+      },
+      "SliceHeader": {
+        "additionalProperties": false,
+        "description": "JSON header of a binary slice frame (see `fluxlab_api.encoding`).\n\nArrays: `B_T` float32 [n_v, n_u, 3], `B_mag_T` float32 [n_v, n_u], `mask`\nuint8 [n_v, n_u] with bit 0 = inside winding (no value) and bit 1 =\nreduced accuracy. Row j, column i is the cell centre at\norigin + (i + 1/2 - n_u/2) du u + (j + 1/2 - n_v/2) dv v.",
+        "properties": {
+          "active_coil_ids": {
+            "description": "Coils summed into this result; empty means no active sources",
+            "items": {
+              "type": "string"
+            },
+            "title": "Active Coil Ids",
+            "type": "array"
+          },
+          "arrays": {
+            "items": {
+              "$ref": "#/components/schemas/ArraySpec"
+            },
+            "title": "Arrays",
+            "type": "array"
+          },
+          "compute": {
+            "$ref": "#/components/schemas/SliceCompute"
+          },
+          "kind": {
+            "const": "slice",
+            "title": "Kind",
+            "type": "string"
+          },
+          "plane": {
+            "$ref": "#/components/schemas/Plane"
+          },
+          "shape": {
+            "description": "[n_v, n_u]",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Shape",
+            "type": "array"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/SliceStats"
+          },
+          "units": {
+            "const": "T",
+            "title": "Units",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "units",
+          "plane",
+          "shape",
+          "active_coil_ids",
+          "stats",
+          "compute",
+          "arrays"
+        ],
+        "title": "SliceHeader",
+        "type": "object"
+      },
+      "SliceRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "coil_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Restrict the field to these coils (per-coil view); null means all enabled coils",
+            "title": "Coil Ids"
+          },
+          "plane": {
+            "$ref": "#/components/schemas/Plane"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/Scene"
+          }
+        },
+        "required": [
+          "scene",
+          "plane"
+        ],
+        "title": "SliceRequest",
+        "type": "object"
+      },
+      "SliceStats": {
+        "additionalProperties": false,
+        "properties": {
+          "B_mag_max_T": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "B Mag Max T"
+          },
+          "B_mag_min_T": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Minimum |B| over valid points; null if there are none",
+            "title": "B Mag Min T"
+          },
+          "n_inside_winding": {
+            "title": "N Inside Winding",
+            "type": "integer"
+          },
+          "n_reduced_accuracy": {
+            "title": "N Reduced Accuracy",
+            "type": "integer"
+          },
+          "n_valid": {
+            "title": "N Valid",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "B_mag_min_T",
+          "B_mag_max_T",
+          "n_valid",
+          "n_inside_winding",
+          "n_reduced_accuracy"
+        ],
+        "title": "SliceStats",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      },
+      "Workspace": {
+        "additionalProperties": false,
+        "description": "Axis-aligned control volume in the world frame (Z up).",
+        "properties": {
+          "bounds_m": {
+            "description": "[lower corner, upper corner]",
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              }
+            ],
+            "title": "Bounds M",
+            "type": "array"
+          },
+          "grid_spacing_m": {
+            "exclusiveMinimum": 0.0,
+            "title": "Grid Spacing M",
+            "type": "number"
+          }
+        },
+        "required": [
+          "bounds_m",
+          "grid_spacing_m"
+        ],
+        "title": "Workspace",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "Local API over the FluxLab EM engine. All quantities SI; keys carry unit suffixes.",
+    "title": "FluxLab API",
+    "version": "0.1.0.dev0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/compute/slice": {
+      "post": {
+        "description": "B on a planar grid, as a binary frame.\n\nEach coil's unit-current field on the grid is cached, so requests that\nchange only currents, polarity or enabled states are a weighted sum.",
+        "operationId": "compute_slice_api_compute_slice_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SliceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/vnd.fluxlab.frame": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Binary frame: JSON `SliceHeader` followed by float32/uint8 arrays (see fluxlab_api.encoding)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Compute Slice",
+        "tags": [
+          "compute"
+        ]
+      }
+    },
+    "/api/health": {
+      "get": {
+        "operationId": "health_api_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health",
+        "tags": [
+          "meta"
+        ]
+      }
+    },
+    "/api/model": {
+      "get": {
+        "description": "Assumptions and accuracy statement behind every field value.",
+        "operationId": "model_api_model_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Model",
+        "tags": [
+          "meta"
+        ]
+      }
+    },
+    "/api/presets": {
+      "get": {
+        "operationId": "list_presets_api_presets_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PresetInfo"
+                  },
+                  "title": "Response List Presets Api Presets Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Presets",
+        "tags": [
+          "scene"
+        ]
+      }
+    },
+    "/api/presets/{preset_id}": {
+      "get": {
+        "description": "A preset as an ordinary, fully editable scene document.",
+        "operationId": "get_preset_api_presets__preset_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "preset_id",
+            "required": true,
+            "schema": {
+              "title": "Preset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "drive_mode",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "gradient",
+                    "uniform_x",
+                    "uniform_y",
+                    "uniform_z"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Drive Mode"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Scene"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Preset",
+        "tags": [
+          "scene"
+        ]
+      }
+    },
+    "/api/probe": {
+      "post": {
+        "description": "B at arbitrary points: combined, per coil, and validity flags. Float64, SI.",
+        "operationId": "probe_field_api_probe_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProbeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProbeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Probe Field",
+        "tags": [
+          "compute"
+        ]
+      }
+    },
+    "/api/profile/on-axis": {
+      "post": {
+        "description": "One coil's axial field along its own axis, next to the closed-form solution for its winding shape.",
+        "operationId": "axis_profile_api_profile_on_axis_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AxisProfileRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AxisProfileResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Axis Profile",
+        "tags": [
+          "compute"
+        ]
+      }
+    },
+    "/api/scene/drive-mode": {
+      "post": {
+        "description": "Apply a drive mode: sets polarity and enabled from coil geometry; currents and geometry are untouched.",
+        "operationId": "set_drive_mode_api_scene_drive_mode_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DriveModeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Scene"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Drive Mode",
+        "tags": [
+          "scene"
+        ]
+      }
+    },
+    "/api/scene/validate": {
+      "post": {
+        "description": "Check a scene against the schema and the engine's model constraints.\n\nReturns the scene unchanged apart from normalising orientation\nquaternions. The server stores nothing.",
+        "operationId": "validate_scene_api_scene_validate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Scene"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Scene"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Validate Scene",
+        "tags": [
+          "scene"
+        ]
+      }
+    }
+  }
+}

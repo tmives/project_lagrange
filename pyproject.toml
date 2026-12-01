@@ -1,0 +1,47 @@
+[project]
+name = "fluxlab-workspace"
+version = "0.1.0.dev0"
+description = "FluxLab development workspace (engine + api). Not a distributable package."
+requires-python = ">=3.11"
+classifiers = ["Private :: Do Not Upload"]
+dependencies = ["fluxlab-engine", "fluxlab-api"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "httpx2>=2",
+    "matplotlib>=3.8",
+    "ruff>=0.6",
+    "pyright>=1.1.380",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["engine", "api"]
+
+[tool.uv.sources]
+fluxlab-engine = { workspace = true }
+fluxlab-api = { workspace = true }
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = ["web"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "NPY"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["fluxlab_engine", "fluxlab_api", "helpers"]
+
+[tool.ruff.lint.per-file-ignores]
+# Physics symbols (I for current, R for radius, N for turns) read better than snake_case.
+"engine/tests/**" = ["E741"]
+"engine/scripts/**" = ["E741"]
+
+[tool.pyright]
+include = ["engine/src", "api/src"]
+pythonVersion = "3.11"
+typeCheckingMode = "standard"
