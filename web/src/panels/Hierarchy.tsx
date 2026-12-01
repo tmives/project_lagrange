@@ -1,0 +1,230 @@
+import { autoSliceHalfExtent, planeNormalAxis, type SlicePlaneName } from "../state/scene";
+import { useApp } from "../state/store";
+import { LengthInput, Row } from "../ui/fields";
+import { NumberInput } from "../ui/NumberInput";
+import { trimNumber } from "../units/units";
+import type { ColorScale } from "../viz/colormaps";
+
+const PLANE_LABELS: Record<SlicePlaneName, string> = {
+  xz: "XZ (vertical, through Y)",
+  yz: "YZ (vertical, through X)",
+  xy: "XY (horizontal, through Z)",
+};
+const AXIS_NAMES = ["X", "Y", "Z"] as const;
+
+function SceneTree() {
+  const scene = useApp((s) => s.scene);
+  const selection = useApp((s) => s.selection);
+  const { select, addCoil, duplicateSelected, deleteCoil, updateDrive } = useApp.getState();
+  if (!scene) return null;
+  const selectedCoil = selection?.kind === "coil" ? selection.id : null;
+
+  return (
+    <section className="panel-section">
+      <h2>Scene</h2>
+      <ul className="tree" role="listbox" aria-label="Scene objects">
+        <li
+          role="option"
+          aria-selected={selection?.kind === "workspace"}
+          className={selection?.kind === "workspace" ? "selected" : ""}
+          onClick={() => select({ kind: "workspace" })}
+          data-testid="tree-workspace"
+        >
+          <span className="tree-icon workspace-icon" />
+          <span className="tree-name">Workspace</span>
+        </li>
+        {scene.coils.map((coil) => (
+          <li
+            key={coil.id}
+            role="option"
+            aria-selected={coil.id === selectedCoil}
+            className={`${coil.id === selectedCoil ? "selected" : ""} ${coil.drive.enabled ? "" : "disabled"}`}
+            onClick={() => select({ kind: "coil", id: coil.id })}
+            data-testid={`tree-coil-${coil.id}`}
+          >
+            <input
+              type="checkbox"
+              checked={coil.drive.enabled}
+              title={coil.drive.enabled ? "Enabled: contributes to the field" : "Disabled: contributes nothing"}
+              aria-label={`${coil.name} enabled`}
+              onClick={(e) => e.stopPropagation()}
+              onChange={(e) => updateDrive(coil.id, { enabled: e.currentTarget.checked })}
+            />
+            <span className="tree-name">{coil.name || coil.id}</span>
+            <span className="tree-meta">
+              {coil.drive.polarity < 0 ? "−" : "+"}
+              {trimNumber(Math.abs(coil.drive.current_A), 3)} A
+            </span>
+          </li>
+        ))}
+      </ul>
+      <div className="button-row">
+        <button type="button" onClick={addCoil} data-testid="add-coil">
+          Add coil
+        </button>
+        <button type="button" onClick={duplicateSelected} disabled={!selectedCoil} data-testid="duplicate-coil">
+          Duplicate
+        </button>
+        <button
+          type="button"
+          onClick={() => selectedCoil && deleteCoil(selectedCoil)}
+          disabled={!selectedCoil}
+          data-testid="delete-coil"
+        >
+          Delete
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function SliceControls() {
+  const scene = useApp((s) => s.scene);
+  const slice = useApp((s) => s.view.slice);
+  const view = useApp((s) => s.view);
+  const lengthUnit = useApp((s) => s.units.length);
+  const { setSliceView, setView } = useApp.getState();
+  if (!scene) return null;
+  const normal = AXIS_NAMES[planeNormalAxis(slice.plane)];
+  const autoExtent = autoSliceHalfExtent(scene);
+
+  return (
+    <section className="panel-section">
+      <h2>Field slice</h2>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={slice.visible}
+          onChange={(e) => setSliceView({ visible: e.currentTarget.checked })}
+          data-testid="slice-visible"
+        />
+        Show |B| heatmap
+      </label>
+
+      <Row label="Field of">
+        <select
+          value={slice.source}
+          onChange={(e) => setSliceView({ source: e.currentTarget.value })}
+          data-testid="slice-source"
+        >
+          <option value="combined">All enabled coils</option>
+          {scene.coils.map((coil) => (
+            <option key={coil.id} value={coil.id}>
+              {coil.name || coil.id} only
+            </option>
+          ))}
+        </select>
+      </Row>
+      <Row label="Plane">
+        <select
+          value={slice.plane}
+          onChange={(e) => setSliceView({ plane: e.currentTarget.value as SlicePlaneName, offset_m: 0 })}
+          data-testid="slice-plane"
+        >
+          {(Object.keys(PLANE_LABELS) as SlicePlaneName[]).map((plane) => (
+            <option key={plane} value={plane}>
+              {PLANE_LABELS[plane]}
+            </option>
+          ))}
+        </select>
+      </Row>
+      <Row label={`${normal} position`} unit={lengthUnit}>
+        <LengthInput
+          label={`Slice ${normal} position`}
+          value_m={slice.offset_m}
+          onCommit_m={(offset_m) => setSliceView({ offset_m })}
+          testId="slice-offset"
+        />
+      </Row>
+      <Row label="Half width" unit={lengthUnit}>
+        <LengthInput
+          label="Slice half width"
+          value_m={slice.halfExtent_m ?? autoExtent}
+          validate_m={(v) => (v > 0 ? null : "Must be greater than zero")}
+          onCommit_m={(halfExtent_m) => setSliceView({ halfExtent_m })}
+          testId="slice-half-width"
+        />
+      </Row>
+      <div className="button-row">
+        <button type="button" onClick={() => setSliceView({ halfExtent_m: null })} disabled={slice.halfExtent_m === null}>
+          Fit to scene
+        </button>
+      </div>
+      <Row label="Resolution">
+        <select
+          value={slice.resolution}
+          onChange={(e) => setSliceView({ resolution: Number(e.currentTarget.value) })}
+          data-testid="slice-resolution"
+        >
+          {[64, 128, 256].map((n) => (
+            <option key={n} value={n}>
+              {n} × {n}
+            </option>
+          ))}
+        </select>
+      </Row>
+      <Row label="Colour scale">
+        <select
+          value={slice.scale}
+          onChange={(e) => setSliceView({ scale: e.currentTarget.value as ColorScale })}
+          data-testid="slice-scale"
+        >
+          <option value="log">Logarithmic</option>
+          <option value="linear">Linear</option>
+        </select>
+      </Row>
+      <Row label="Opacity" unit="%">
+        <NumberInput
+          label="Slice opacity (%)"
+          value={Math.round(slice.opacity * 100)}
+          format={(v) => trimNumber(v, 0)}
+          step={5}
+          validate={(v) => (v >= 5 && v <= 100 ? null : "Between 5 and 100")}
+          onCommit={(v) => setSliceView({ opacity: v / 100 })}
+        />
+      </Row>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={slice.showFlags}
+          onChange={(e) => setSliceView({ showFlags: e.currentTarget.checked })}
+          data-testid="slice-flags"
+        />
+        Mark reduced-accuracy cells
+      </label>
+
+      <h2>Display</h2>
+      <Row label="Coil opacity" unit="%">
+        <NumberInput
+          label="Coil opacity (%)"
+          value={Math.round(view.coilOpacity * 100)}
+          format={(v) => trimNumber(v, 0)}
+          step={5}
+          validate={(v) => (v >= 5 && v <= 100 ? null : "Between 5 and 100")}
+          onCommit={(v) => setView({ coilOpacity: v / 100 })}
+        />
+      </Row>
+      <label className="check">
+        <input type="checkbox" checked={view.showGrid} onChange={(e) => setView({ showGrid: e.currentTarget.checked })} />
+        Dimensioned grid
+      </label>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={view.showWorkspace}
+          onChange={(e) => setView({ showWorkspace: e.currentTarget.checked })}
+        />
+        Workspace outline
+      </label>
+    </section>
+  );
+}
+
+export function Hierarchy() {
+  return (
+    <aside className="panel left" aria-label="Scene and view">
+      <SceneTree />
+      <SliceControls />
+    </aside>
+  );
+}

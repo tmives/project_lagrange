@@ -1,0 +1,165 @@
+// Pure functions over the scene document (SI). No React, no three.js.
+import type { Coil, CoilDrive, CoilGeometry, Plane, Scene, Vec3, Workspace } from "../api/types";
+
+export type SlicePlaneName = "xy" | "xz" | "yz";
+
+const PLANE_AXES: Record<SlicePlaneName, { u: Vec3; v: Vec3; normalAxis: 0 | 1 | 2 }> = {
+  xy: { u: [1, 0, 0], v: [0, 1, 0], normalAxis: 2 },
+  xz: { u: [1, 0, 0], v: [0, 0, 1], normalAxis: 1 },
+  yz: { u: [0, 1, 0], v: [0, 0, 1], normalAxis: 0 },
+};
+
+export function planeNormalAxis(plane: SlicePlaneName): 0 | 1 | 2 {
+  return PLANE_AXES[plane].normalAxis;
+}
+
+export function workspaceCenter(ws: Workspace): Vec3 {
+  const [lo, hi] = ws.bounds_m;
+  return [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
+}
+
+export function workspaceSize(ws: Workspace): Vec3 {
+  const [lo, hi] = ws.bounds_m;
+  return [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
+}
+
+/**
+ * Half-size of a cube, centred on the workspace centre, that contains the
+ * workspace and every coil (each coil bounded by a sphere, so the result
+ * does not depend on coil orientation).
+ */
+export function sceneHalfSize(scene: Scene): number {
+  const center = workspaceCenter(scene.workspace);
+  let half = Math.max(...workspaceSize(scene.workspace)) / 2;
+  for (const coil of scene.coils) {
+    const g = coil.geometry;
+    const reach = Math.hypot(g.outer_radius_m, g.length_m / 2);
+    for (let k = 0; k < 3; k++) {
+      half = Math.max(half, Math.abs(g.position_m[k]! - center[k]!) + reach);
+    }
+  }
+  return half;
+}
+
+/** Default slice half-extent: 1.5x the scene half-size, rounded up to 10 mm. */
+export function autoSliceHalfExtent(scene: Scene): number {
+  return Math.ceil((sceneHalfSize(scene) * 1.5) / 0.01 - 1e-9) * 0.01;
+}
+
+export interface SliceSpec {
+  plane: SlicePlaneName;
+  offset_m: number;
+  /** null: fit to the scene. */
+  halfExtent_m: number | null;
+  resolution: number;
+}
+
+/** The wire-format plane for a slice setting: a square centred on the workspace centre. */
+export function slicePlane(scene: Scene, spec: SliceSpec): Plane {
+  const { u, v, normalAxis } = PLANE_AXES[spec.plane];
+  const origin = workspaceCenter(scene.workspace);
+  origin[normalAxis] = spec.offset_m;
+  const half = spec.halfExtent_m ?? autoSliceHalfExtent(scene);
+  return {
+    origin_m: origin,
+    u,
+    v,
+    half_extent_u_m: half,
+    half_extent_v_m: half,
+    resolution_u: spec.resolution,
+    resolution_v: spec.resolution,
+  };
+}
+
+export function findCoil(scene: Scene, id: string | null): Coil | undefined {
+  return id === null ? undefined : scene.coils.find((c) => c.id === id);
+}
+
+function mapCoil(scene: Scene, id: string, change: (coil: Coil) => Coil): Scene {
+  return { ...scene, coils: scene.coils.map((c) => (c.id === id ? change(c) : c)) };
+}
+
+export function withCoilGeometry(scene: Scene, id: string, patch: Partial<CoilGeometry>): Scene {
+  return mapCoil(scene, id, (c) => ({ ...c, geometry: { ...c.geometry, ...patch } }));
+}
+
+/**
+ * Drive edit. A hand edit of polarity or enabled leaves the arrangement's
+ * drive mode, so a scene that had one becomes "custom". Current edits keep
+ * the mode: modes only prescribe polarity and enabled.
+ */
+export function withCoilDrive(scene: Scene, id: string, patch: Partial<CoilDrive>): Scene {
+  const next = mapCoil(scene, id, (c) => ({ ...c, drive: { ...c.drive, ...patch } }));
+  const leavesMode = "polarity" in patch || "enabled" in patch;
+  return leavesMode && scene.drive_mode != null ? { ...next, drive_mode: "custom" } : next;
+}
+
+export function withCoilName(scene: Scene, id: string, name: string): Scene {
+  return mapCoil(scene, id, (c) => ({ ...c, name }));
+}
+
+export function withWorkspace(scene: Scene, patch: Partial<Workspace>): Scene {
+  return { ...scene, workspace: { ...scene.workspace, ...patch } };
+}
+
+export function nextCoilId(scene: Scene): string {
+  const used = new Set(scene.coils.map((c) => c.id));
+  let n = scene.coils.length + 1;
+  while (used.has(`c${n}`)) n++;
+  return `c${n}`;
+}
+
+/** Placeholder coil (about 100 mm OD, 3 A) at the workspace centre, axis +Z. */
+export function defaultCoil(scene: Scene): Coil {
+  const id = nextCoilId(scene);
+  return {
+    id,
+    name: `Coil ${id.slice(1)}`,
+    geometry: {
+      position_m: workspaceCenter(scene.workspace),
+      orientation_quat_xyzw: [0, 0, 0, 1],
+      inner_radius_m: 0.03,
+      outer_radius_m: 0.05,
+      length_m: 0.03,
+      turns: 200,
+    },
+    drive: { current_A: 3, polarity: 1, enabled: true },
+  };
+}
+
+export function withAddedCoil(scene: Scene, coil: Coil): Scene {
+  return { ...scene, coils: [...scene.coils, coil] };
+}
+
+export function duplicateCoil(scene: Scene, id: string): Coil | undefined {
+  const source = findCoil(scene, id);
+  if (!source) return undefined;
+  return {
+    ...source,
+    id: nextCoilId(scene),
+    name: `${source.name} copy`,
+    geometry: { ...source.geometry },
+    drive: { ...source.drive },
+  };
+}
+
+export function withoutCoil(scene: Scene, id: string): Scene {
+  return { ...scene, coils: scene.coils.filter((c) => c.id !== id) };
+}
+
+export function ampereTurns(coil: Coil): number {
+  return coil.geometry.turns * coil.drive.current_A * coil.drive.polarity;
+}
+
+export function isFilament(g: CoilGeometry): boolean {
+  return g.inner_radius_m === g.outer_radius_m && g.length_m === 0;
+}
+
+/** Problems the UI can state in the user's terms before asking the server. */
+export function geometryProblem(g: CoilGeometry): string | null {
+  if (!(g.inner_radius_m > 0)) return "Inner diameter must be greater than zero.";
+  if (g.outer_radius_m < g.inner_radius_m) return "Outer diameter must be at least the inner diameter.";
+  if (g.length_m < 0) return "Length cannot be negative.";
+  if (!Number.isInteger(g.turns) || g.turns < 1) return "Turns must be a whole number of at least 1.";
+  return null;
+}
