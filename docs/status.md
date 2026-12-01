@@ -62,4 +62,5 @@ Validation
 - G9: cross-check against an axisymmetric FEM solve (FEMM). Not run.
 - G10: comparison with a Hall-probe measurement of a wound coil. Not run; until then the accuracy statement
   is about the model, not about a physical coil.
-- The UI has been exercised in headless Chromium with software WebGL only.
+- The UI has been run in Chromium only: the automated browser tests (software WebGL) and a manual pass in
+  desktop Chrome on Linux. Firefox, Safari and Windows are untested.

@@ -773,3 +773,10 @@ code {
   padding: 1px 5px;
   border-radius: 3px;
 }
+
+/* Dragging in the viewport orbits the camera; it must not select page text. */
+.viewport,
+.toolbar,
+.statusbar {
+  user-select: none;
+}
