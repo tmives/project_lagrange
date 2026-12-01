@@ -596,16 +596,10 @@ table.readout[aria-busy="true"] td {
 }
 
 .label3d.workspace-label {
-  pointer-events: auto;
-}
-
-.label3d.workspace-label button {
-  height: auto;
   padding: 0 5px;
-  font-size: 11px;
-  color: var(--text-dim);
+  border-radius: 3px;
+  color: #a9d1ff;
   background: rgba(21, 24, 29, 0.7);
-  border-color: transparent;
 }
 
 /* Legend */

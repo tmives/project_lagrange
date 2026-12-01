@@ -62,8 +62,6 @@ export function CoilMesh({ coil, selected, opacity, onSelect }: {
   const material = (
     <meshStandardMaterial
       color={color}
-      emissive={selected ? SELECTED : "#000000"}
-      emissiveIntensity={selected ? 0.35 : 0}
       metalness={0.35}
       roughness={0.55}
       side={THREE.DoubleSide}
@@ -118,7 +116,7 @@ export function CoilMesh({ coil, selected, opacity, onSelect }: {
         )}
       </group>
       {rims.map((points, k) => (
-        <Line key={k} points={points} color={selected ? SELECTED : enabled ? "#3d2410" : "#3a3f47"} lineWidth={selected ? 2 : 1} />
+        <Line key={k} points={points} color={selected ? SELECTED : enabled ? "#3d2410" : "#3a3f47"} lineWidth={selected ? 3 : 1} />
       ))}
 
       {enabled && nI !== 0 && (

@@ -96,7 +96,6 @@ function SceneContents() {
           workspace={scene.workspace}
           unit={unit}
           selected={selection?.kind === "workspace"}
-          onSelect={() => select({ kind: "workspace" })}
         />
       )}
       <Axes length={halfSize * 0.35} />
@@ -119,7 +118,7 @@ function SceneContents() {
           onSelect={() => select({ kind: "coil", id: coil.id })}
         />
       ))}
-      <ProbeMarker position={probe} size={halfSize * 0.012} />
+      <ProbeMarker position={probe} size={halfSize * 0.022} />
 
       <GizmoHelper alignment="top-right" margin={[64, 64]}>
         <GizmoViewport axisColors={["#e5534b", "#57ab5a", "#539bf5"]} labelColor="#15181d" />

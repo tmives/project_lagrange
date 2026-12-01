@@ -46,8 +46,10 @@ test("flipping polarity negates the field; disabling the coil removes it", async
 test("display units change the numbers shown, not the model", async ({ page }) => {
   await id(page, "unit-field-G").click();
   await expect(id(page, "probe-total-mag")).toHaveText("89.58");
+  await expect(id(page, "tree-workspace")).toContainText("101.6 mm cube");
   await id(page, "unit-length-in").click();
   await expect(id(page, "coil-od")).toHaveValue("3.937");
+  await expect(id(page, "tree-workspace")).toContainText("4 in cube");
   await expect(id(page, "workspace-size")).toHaveCount(0);
 
   await id(page, "tree-workspace").click();

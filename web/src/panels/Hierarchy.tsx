@@ -1,8 +1,8 @@
-import { autoSliceHalfExtent, planeNormalAxis, type SlicePlaneName } from "../state/scene";
+import { autoSliceHalfExtent, planeNormalAxis, type SlicePlaneName, workspaceSize } from "../state/scene";
 import { useApp } from "../state/store";
 import { LengthInput, Row } from "../ui/fields";
 import { NumberInput } from "../ui/NumberInput";
-import { trimNumber } from "../units/units";
+import { formatLength, type LengthUnit, trimNumber } from "../units/units";
 import type { ColorScale } from "../viz/colormaps";
 
 const PLANE_LABELS: Record<SlicePlaneName, string> = {
@@ -12,9 +12,15 @@ const PLANE_LABELS: Record<SlicePlaneName, string> = {
 };
 const AXIS_NAMES = ["X", "Y", "Z"] as const;
 
+function workspaceSummary(size: readonly number[], unit: LengthUnit): string {
+  const sides = size.map((v) => formatLength(v, unit));
+  return sides.every((side) => side === sides[0]) ? `${sides[0]} ${unit} cube` : `${sides.join(" × ")} ${unit}`;
+}
+
 function SceneTree() {
   const scene = useApp((s) => s.scene);
   const selection = useApp((s) => s.selection);
+  const units = useApp((s) => s.units);
   const { select, addCoil, duplicateSelected, deleteCoil, updateDrive } = useApp.getState();
   if (!scene) return null;
   const selectedCoil = selection?.kind === "coil" ? selection.id : null;
@@ -32,6 +38,7 @@ function SceneTree() {
         >
           <span className="tree-icon workspace-icon" />
           <span className="tree-name">Workspace</span>
+          <span className="tree-meta">{workspaceSummary(workspaceSize(scene.workspace), units.length)}</span>
         </li>
         {scene.coils.map((coil) => (
           <li
