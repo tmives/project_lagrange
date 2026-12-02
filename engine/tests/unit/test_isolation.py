@@ -28,7 +28,7 @@ def test_only_the_adapter_imports_magpylib():
 
 def test_engine_imports_nothing_from_the_web_stack_and_does_no_io():
     allowed = {"fluxlab_engine", "numpy", "scipy", "magpylib", "__future__", "dataclasses", "collections",
-               "typing", "hashlib", "threading", "math"}
+               "typing", "hashlib", "threading", "math", "enum"}
     for path in SRC.rglob("*.py"):
         extra = _imports(path) - allowed
         assert not extra, f"{path.relative_to(SRC)} imports {sorted(extra)}"
