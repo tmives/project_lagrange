@@ -13,7 +13,7 @@ versions and none of them is started.
 | M2 API | Done except WebSocket jobs | Schema, conversion, HTTP endpoints, binary frames, basis cache, generated TypeScript types. No WebSocket job channel: see gaps. |
 | M3 Single-coil slice | Done | All eight acceptance checks below. |
 | M4 Multi-coil and presets | Mostly done | Scene tree with add, duplicate, delete; all five presets editable; drive-mode selector; per-coil or combined slice; per-coil probe table. No drag handles in the viewport. |
-| M5 Visualisation completeness | Partly done | Axis-aligned magnitude slices with legend, masks and flags; arrow grids on the slice plane or through the workspace, with linear or log length and adjustable density; mm/in and mT/G. No arbitrary-plane UI or field lines. |
+| M5 Visualisation completeness | Partly done | Axis-aligned magnitude slices with legend, masks and flags; arrow grids on the slice plane or through the workspace, with linear or log length and adjustable density; animated charged particles (below); mm/in and mT/G. No arbitrary-plane UI. Field lines are in review separately. |
 | M6 Hardening | Partly done | Assumptions dialog and docs. No coarse-on-drag preview, project save/load or enforced performance budgets. |
 
 ## M3 acceptance checks
@@ -28,6 +28,26 @@ versions and none of them is started.
 | The winding cross-section renders as "no data" | `web/tests/colormaps.test.ts`, `api/tests` (no number is sent) |
 | A probe within about 1.6 mm of the copper is flagged | `web/e2e`, `api/tests`, gate G5 |
 | Browser smoke test: load, edit current, probe updates | `web/e2e/single-coil.spec.ts` |
+
+## Particle animation
+
+Charged test particles moving under the magnetic force q v × B of the coils, animated in the viewport
+([ADR 0003](decisions/0003-particle-animation.md)). Switch it on in the left panel under Particles, "Show
+moving particles".
+
+| What | State |
+|---|---|
+| Model | Electron, positron or proton at a chosen kinetic energy (default: electron, 100 eV). Magnetic force only: no electric field, no gravity, no collisions, no force between particles. Assumptions P1–P5 are in the Assumptions dialog. |
+| Start points | Through the workspace, on the slice plane, or at the probe; random directions; 1 to 2000 particles; "New particles" draws others. |
+| Boundaries | A particle stops where it leaves the workspace or reaches any winding, then starts again from its start point. |
+| Playback | Play and pause, speed ×0.25 to ×4, trails off, short or long. The legend states the time scale (about 4 ns of flight per second for the default) and the flight time shown. |
+| Field | Follows "Field of" (all enabled coils or one coil). Current, polarity and enable changes reuse the cached lattice: about 0.1 s per update for 200 particles; 0.3–1.3 s the first time a geometry is seen. |
+| Validity | Positions near the copper are drawn in the flag colour. The legend reports the measured difference between the interpolated field used for paths and the field itself (0.1–0.25 % of the strongest field on the presets). |
+| Verified by | `engine/tests/unit/test_particles.py` (closed forms: gyroradius, sense of rotation, helix pitch, speed conservation, time reversal, convergence order, magnetic mirror), `test_lattice.py`, `api/tests/test_particles_http.py`, `web/tests/particles.test.ts`, `web/e2e/particles.spec.ts` |
+
+Known limits: paths are drawings, less accurate than displayed field values; paths through a field null
+(gradient mode, anti-Helmholtz) are chaotic and show the kind of motion, not one particle's position; there
+is no directed source and no electric field.
 
 ## Gaps to finish V0.1
 

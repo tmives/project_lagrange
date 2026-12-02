@@ -14,6 +14,8 @@ static magnetic field of circular air-core coils in 3D, with numbers that can be
 - See |B| on a slice plane and the direction of B as arrows, on that plane or through the workspace. Read B
   at a probe point with each coil's contribution, and compare a coil's on-axis field with its closed-form
   solution.
+- Watch charged particles (electrons by default) move through the field under the magnetic force, with
+  play, pause, speed and trail controls.
 - Start from a preset: single coil, opposing pair, Helmholtz pair, anti-Helmholtz pair, or a six-coil cube
   with selectable drive modes (gradient, or uniform along X, Y or Z).
 - Work in mm or inches, mT or gauss. The model is SI throughout.
@@ -24,7 +26,11 @@ relative to that model. Points close to the copper are flagged as reduced accura
 winding have no value. The assumptions are listed in the app (Assumptions button) and in
 [docs/em-model.md](docs/em-model.md).
 
-FluxLab 0.1 does not compute forces, heating, electrical behaviour, dynamics or control.
+The moving particles are test charges that feel q v × B and nothing else: no electric field, no collisions,
+no effect on each other. Their paths are a picture of the field, less accurate than a displayed value
+([ADR 0003](docs/decisions/0003-particle-animation.md)).
+
+FluxLab 0.1 does not compute forces on magnetic objects, heating, electrical behaviour, dynamics or control.
 
 ### Run it
 
@@ -86,14 +92,14 @@ print(probe(scene.coils, [[0.0, 0.0, 0.0]]).B)  # tesla
 | `engine/` | `fluxlab_engine`: the physics. NumPy, SciPy and Magpylib; no web code, no I/O. |
 | `api/` | `fluxlab_api`: FastAPI service and the `fluxlab` command. No physics. |
 | `web/` | React + React Three Fiber client. Renders results; computes no physics. |
-| `docs/` | [Architecture](docs/architecture.md), [EM model and validation](docs/em-model.md), [API](docs/api.md), [decisions](docs/decisions/0001-v0.1-foundation.md), [validation report](docs/validation/report.md), [status and gaps](docs/status.md). |
+| `docs/` | [Architecture](docs/architecture.md), [EM model and validation](docs/em-model.md), [API](docs/api.md), decisions ([0001](docs/decisions/0001-v0.1-foundation.md), [0003](docs/decisions/0003-particle-animation.md)), [validation report](docs/validation/report.md), [status and gaps](docs/status.md). |
 | `tools/` | Type generation for the web client. |
 | `examples/` | Engine usage from a script. |
 
 ### Status
 
 V0.1 is in progress. The engine, the API and the single-coil view are in place, along with multi-coil
-editing, the presets and arrow grids. Field lines, arbitrary slice planes, in-viewport handles and project
+editing, the presets, arrow grids and the particle animation. Arbitrary slice planes, in-viewport handles and project
 save/load are not. [docs/status.md](docs/status.md) has the full list.
 
 ## Licence

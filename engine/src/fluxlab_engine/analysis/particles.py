@@ -69,9 +69,10 @@ ASSUMPTIONS: tuple[Assumption, ...] = (
                      f"workspace ({DEFAULT_LATTICE_CELLS} cells along its longest side). That positions a drawing; "
                      "it does not meet the accuracy target of displayed values. The legend states how far the "
                      "interpolated field is from the field itself.",
-               "Paths that pass close to a winding (marked as reduced accuracy) and orbits much smaller than "
-               "a lattice cell: read them as qualitative."),
-    Assumption("P5", "Particles start at random positions with directions spread evenly over the sphere, all "
+               "Paths that pass close to a winding (marked as reduced accuracy), and long paths through a "
+               "field null, where motion is chaotic and the smallest difference in the field changes where a "
+               "particle goes next: read both as qualitative."),
+    Assumption("P5", "Particles start at the chosen points with directions spread evenly over the sphere, all "
                      "with the same kinetic energy. Momentum is relativistic, so any energy is valid.",
                "A real source, which has a direction and a spread of energies."),
 )

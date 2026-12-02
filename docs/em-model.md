@@ -129,3 +129,13 @@ Additional practice:
 ## 6. What V0.1 results mean
 
 A displayed field value is "the magnetostatic field of the configured coils, modelled as uniform current density over their rectangular winding sections, in vacuum, with no background field, evaluated to better than 10⁻⁴ relative accuracy except where flagged close to the copper." Anything else (forces, heating, induced effects, ferromagnetic behaviour) is outside V0.1 and is not implied by the UI.
+
+## 7. Moving particles
+
+The particle animation is a view of the field, not a second physical model of the coils. It adds assumptions P1–P5 ([ADR 0003](decisions/0003-particle-animation.md)): test particles, magnetic force only (no electric field, no gravity, no collisions), vacuum bounded by the workspace and the windings, a field interpolated on a lattice, and a monoenergetic isotropic release.
+
+- **Equation.** dp/dt = q v × B with relativistic p. The force does no work, so with u the unit tangent and s the path length, dx/ds = u and du/ds = (q/p) u × B: the path depends on the field, the sign of the charge and the rigidity p/|q| only, and time is t = s/v.
+- **Scales.** A 100 eV electron has v = 5.93×10⁶ m/s and p/|q| = 3.37×10⁻⁵ T m: a gyroradius of 3.8 mm and a period of 4.0 ns in the 8.96 mT at the centre of the default coil. A proton of the same energy has p/|q| = 1.4×10⁻³ T m and is barely deflected. In the 17 ns that electron takes to cross the workspace, gravity changes its velocity by 2×10⁻⁷ m/s, against 5.93×10⁶ m/s; it matters only for particles many orders of magnitude slower.
+- **Integrator.** Half step along u, rotation of u about B at the midpoint by the exact gyration angle, half step along the new u. It conserves speed to rounding, is time-reversible and second order, and reproduces the gyration phase exactly in a uniform field; the drawn radius is short by θ²/12 for a step of θ radians (0.2 % at the default limit of 0.15 rad).
+- **Tests.** Against closed forms in `engine/tests/unit/test_particles.py`: gyroradius and period, sense of rotation by charge sign, helix pitch, straight flight without field, time reversal, convergence order, and the turning point of a magnetic mirror from conservation of μ = p⊥²/B (within 2 %).
+- **Accuracy.** The interpolated field differs from the field itself by 0.1–0.25 % of the strongest field in the workspace on the presets, measured per request and shown in the legend. Regular paths agree with an eight-times finer integration to about 10 µm. Paths through a field null are chaotic and are qualitative only. No particle result meets the 10⁻⁴ target of displayed field values, and none is offered as a number: the view has no probe.

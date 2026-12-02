@@ -1,7 +1,7 @@
 # FluxLab architecture (V0.1)
 
 How the code in this repository is put together. The decisions behind it are in
-[ADR 0001](decisions/0001-v0.1-foundation.md); the physics is in [em-model.md](em-model.md); the wire format is in
+[ADR 0001](decisions/0001-v0.1-foundation.md) and [ADR 0003](decisions/0003-particle-animation.md); the physics is in [em-model.md](em-model.md); the wire format is in
 [api.md](api.md).
 
 ```
@@ -12,13 +12,14 @@ How the code in this repository is put together. The decisions behind it are in
 │  panels/  editors, readouts  │ JSON, │  convert   wire  ⇄  engine dataclasses     │
 │  viewport/ 3D scene, Z up    │ binary│  cache     per-coil basis cache            │
 │  viz/     slice, arrows,     │ frames│  encoding  binary frames                   │
-│           legend             │       │  routes/   presets, probe, slice, arrows,  │
-│  units/   display units      │◀──────│            profile                         │
+│           particles, legend  │       │  routes/   presets, probe, slice, arrows,  │
+│  units/   display units      │◀──────│            profile, particles              │
 └──────────────────────────────┘       ├────────────────────────────────────────────┤
                                        │ engine/  fluxlab_engine (no web, no I/O)   │
                                        │  model/     Pose, CircularCoil, Scene      │
                                        │  fields/    Biot–Savart, kernel backend    │
-                                       │  analysis/  grids, basis, probe, validity  │
+                                       │  analysis/  grids, basis, probe, validity, │
+                                       │             lattice, particles             │
                                        │  presets    five scenes, drive modes       │
                                        │  reference/ closed forms (tests, reports)  │
                                        └────────────────────────────────────────────┘
@@ -48,6 +49,10 @@ How the code in this repository is put together. The decisions behind it are in
   integrals.
 - `analysis/` — what views are made of: plane grids and box lattices, validity masks, probes with per-coil
   breakdown, the on-axis profile with its closed-form comparison, and the basis cache.
+- `analysis/lattice.py` and `analysis/particles.py` — the particle view. `FieldLattice` samples B at the nodes
+  of a lattice through the basis cache and interpolates between them; `particles.py` integrates the paths of
+  charged test particles in it, stops them at the box and at windings, and states the view's assumptions
+  (P1–P5) as data. The integrator takes any function of position as its field.
 - `presets.py` — single coil, opposing pair, Helmholtz, anti-Helmholtz and six-coil cube, built around the
   workspace, plus the four drive modes of the cube.
 - `assumptions.py` — the assumptions and the accuracy statement as data, so the UI and the documents show
@@ -69,8 +74,8 @@ The cache is bounded by memory and evicts least-recently-used entries. Measured 
 ## API
 
 FastAPI application created by `fluxlab_api.main.create_app`. Routes are plain functions that convert the
-request, call the engine, and encode the result. Field arrays travel as binary frames (float32 values, uint8
-mask); probes and profiles travel as JSON in float64. The OpenAPI document is the contract: the web client's
+request, call the engine, and encode the result. Field arrays and particle paths travel as binary frames
+(float32 values, uint8 mask, uint32 offsets); probes and profiles travel as JSON in float64. The OpenAPI document is the contract: the web client's
 types are generated from it, and a test fails when the committed copy is out of date.
 
 `fluxlab serve` runs the API with uvicorn on 127.0.0.1 and, if `web/dist` exists, serves the built UI from the
@@ -92,7 +97,11 @@ same origin.
   and are at most 0.9 of the sample spacing long. A sample inside a winding gets no arrow, a
   reduced-accuracy value is drawn in the flag colour, and a sample at a field null (below 1e-12 of the
   largest |B| on the grid) gets no arrow because its direction would be rounding noise.
-- `panels/` — toolbar, scene tree, slice controls, coil and workspace editors, probe table, on-axis chart,
+- `viz/particles.ts`, `viz/ParticleLayer.tsx`, `state/useParticles.ts` — the particle animation. The server
+  sends finished paths; `particles.ts` reads positions off them for the current reading of the animation
+  clock (`state/particleClock.ts`), and the layer draws them as round point sprites with a trail. Playing,
+  pausing, speed and trail length change nothing on the server. The client does no integration.
+- `panels/` — toolbar, scene tree, slice controls, particle controls, coil and workspace editors, probe table, on-axis chart,
   status bar, assumptions dialog.
 
 ## Tests
@@ -100,10 +109,10 @@ same origin.
 | Layer | Where | What |
 |---|---|---|
 | Physics gates G1–G8 | `engine/tests/gates` | Closed forms, an independent kernel, field invariants, multi-coil identities, presets |
-| Engine units | `engine/tests/unit` | Poses, coils, quadrature, grids, basis cache, probe, masks, drive modes, import isolation |
+| Engine units | `engine/tests/unit` | Poses, coils, quadrature, grids, basis cache, probe, masks, drive modes, field lattice, particle paths against closed forms, import isolation |
 | Golden fixtures | `engine/tests/golden`, `api/tests/test_golden_http.py` | Frozen (scene, points, B) values, checked in the engine and again over HTTP |
 | API contract | `api/tests` | Schema strictness, endpoints, binary frames, cache behaviour, OpenAPI copy up to date |
-| Web units | `web/tests` | Unit conversion and formatting, colour mapping and legend ticks, arrow layout, frame decoding, scene edits, store |
+| Web units | `web/tests` | Unit conversion and formatting, colour mapping and legend ticks, arrow layout, particle playback, frame decoding, scene edits, store |
 | End to end | `web/e2e` | The built UI against the real server in a headless browser |
 
 ## Not in V0.1

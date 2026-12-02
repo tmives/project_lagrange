@@ -107,7 +107,7 @@ export function ParticleLegend({ scene, showSource }: { scene: Scene; showSource
         )}
         {shortened && (
           <div data-testid="legend-particles-shortened">
-            orbits this tight are followed for {length(header.path_length_m)} of path only
+            followed for {length(header.path_length_m)} of path only, to keep this many positions manageable
           </div>
         )}
         {stats.n_checked > 0 && strongest > 0 && (

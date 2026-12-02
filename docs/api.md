@@ -56,6 +56,8 @@ from it with `tools/gen-types.sh`, and an API test fails if the copy is stale).
 | `POST /api/profile/on-axis` | B along one coil's axis, with the closed-form value and the maximum deviation. |
 | `POST /api/compute/slice` | B on a planar grid, as a binary frame (below). `coil_ids` restricts the sum to some coils. |
 | `POST /api/compute/arrows` | B vectors on a lattice of points, as a binary frame (below): a `plane` as for a slice, or a `box`. At most 32768 samples. |
+| `POST /api/compute/particles` | Paths of charged test particles under q v × B, as a binary frame (below). At most 2000 particles and 1 000 000 positions. |
+| `GET /api/particles/model` | Assumptions P1–P5 of the particle view, its result statement, and the particles known by name with charge and mass. |
 
 A probe point inside a winding has `inside_winding: true` and `null` in place of every field value at that
 point (total and per coil). A value with `reduced_accuracy: true` is reported but does not meet the accuracy
@@ -63,7 +65,8 @@ target.
 
 ## Binary frame
 
-`POST /api/compute/slice` and `POST /api/compute/arrows` return `application/vnd.fluxlab.frame`:
+`POST /api/compute/slice`, `POST /api/compute/arrows` and `POST /api/compute/particles` return
+`application/vnd.fluxlab.frame`:
 
 | Bytes | Content |
 |---|---|
@@ -107,6 +110,44 @@ Entries are in C order of the header's `shape`: `[n_v, n_u]` on a plane, `[n_z, 
 first axis of the plane (`u`) or X runs fastest. The header echoes the `plane` or `box` used (the other is
 null) and gives `spacing_m`, the smallest distance between neighbouring samples, along with the same `stats`,
 contributing coil ids and compute information as a slice. Arrow grids use the basis cache like slices do.
+
+### Particles
+
+`POST /api/compute/particles` takes the scene, optional `coil_ids`, and:
+
+| Field | Meaning |
+|---|---|
+| `particle` | `{"charge_C", "mass_kg", "kinetic_energy_J"}`: signed charge, rest mass, kinetic energy. All particles of a request are alike. |
+| `starts` | `{"kind": "region"}` (anywhere in the region), `{"kind": "plane", "origin_m", "u", "v", "half_extent_u_m", "half_extent_v_m"}` (on a rectangle), or `{"kind": "point", "point_m"}`. Positions are random within the choice; directions are isotropic. |
+| `count` | Particles to release, 1 to 2000. |
+| `path_length_m` | Path length after which a particle still in flight is no longer followed. |
+| `region` | `{"lower_m", "upper_m"}`, the box in which particles are followed. Default: the workspace. |
+| `lattice_cells` | Cells along the longest side of the region of the lattice the field is interpolated on, 4 to 64. Default 32. |
+| `random_seed` | Default 0. The same request with the same seed returns the same paths. |
+
+Each particle feels the magnetic force of the selected coils only (no electric field) and stops where it
+leaves the region, where it reaches a winding of any coil in the scene, or at the path limit. The frame is
+ragged, one run of positions per particle:
+
+| Array | dtype | Shape | Meaning |
+|---|---|---|---|
+| `points_m` | float32 | (n_vertices, 3) | Positions in metres, world frame, all particles back to back |
+| `mask` | uint8 | (n_vertices,) | Bit 1: reduced accuracy. Bit 0 is never set: no position lies inside a winding |
+| `particle_offsets` | uint32 | (n_particles + 1,) | Particle k is positions `particle_offsets[k]` to `particle_offsets[k + 1] - 1` |
+| `particle_end` | uint8 | (n_particles,) | Why it stopped, as an index into the header's `end_names`: `box`, `winding`, `path_limit` |
+
+Consecutive positions of a particle are `step_m` of path and `frame_interval_s` of time apart; the last
+position of a particle that was stopped is closer. Speed is constant and the same for all particles
+(`speed_m_per_s`), so position f of every particle is the same instant.
+
+The header also gives `rigidity_T_m`, the gyroradius and gyration period where the field is strongest (null
+without a field), the lattice used, counts by reason of stopping (`end_counts`), start candidates that were
+rejected and drawn again (`starts_rejected`), `n_particles` (below `n_requested` when no valid start point
+exists), `path_length_m` (below `path_length_requested_m` when the request would exceed 2048 positions per
+particle or 1 000 000 in all), and `stats`: the field range on the lattice, and `interpolation_error_T`, the
+largest difference found between the interpolated field the paths were computed in and the field itself, over
+`n_checked` points. Paths are less accurate than displayed field values; see
+[ADR 0003](decisions/0003-particle-animation.md).
 
 ## Configuration
 
