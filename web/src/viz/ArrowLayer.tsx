@@ -26,9 +26,9 @@ function arrowGeometry(inflate = 0): THREE.BufferGeometry {
   const neck = 0.12 - inflate;
   const tip = 0.5 + 2.5 * inflate;
   // Cylinders and cones are built along +y; rotateX turns them onto +z.
-  const shaft = new THREE.CylinderGeometry(shaftRadius, shaftRadius, neck - tail, 10);
+  const shaft = new THREE.CylinderGeometry(shaftRadius, shaftRadius, neck - tail, 8);
   shaft.rotateX(Math.PI / 2).translate(0, 0, (neck + tail) / 2);
-  const head = new THREE.ConeGeometry(headRadius, tip - neck, 14);
+  const head = new THREE.ConeGeometry(headRadius, tip - neck, 12);
   head.rotateX(Math.PI / 2).translate(0, 0, (tip + neck) / 2);
   const merged = mergeGeometries([shaft, head]);
   shaft.dispose();
