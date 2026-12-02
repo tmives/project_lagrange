@@ -49,6 +49,12 @@ export function AssumptionsDialog({ onClose }: { onClose: () => void }) {
                 about 1.6 mm for a 30 mm long winding.
               </li>
               <li>Inside a winding there is no value.</li>
+              <li>
+                Field lines are drawings, traced on an interpolated copy of the field that agrees with it to{" "}
+                {formatSignificant(model.field_line_accuracy_target * 100, 1)} %. A line stops at a winding, at the edge
+                of the traced region, where it closes on itself or at a field null. How closely lines are spaced
+                follows their start points, not the field strength.
+              </li>
             </ul>
           </>
         ) : (

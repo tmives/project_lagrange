@@ -6,7 +6,8 @@
 import { useEffect, useMemo } from "react";
 
 import { api, ApiError, type ArrowGrid } from "../api/client";
-import { findCoil, slicePlane, workspaceLattice } from "./scene";
+import type { Bounds, Seeds } from "../api/types";
+import { findCoil, slicePlane, traceBounds, workspaceLattice } from "./scene";
 import { type Results, useApp } from "./store";
 
 const DEBOUNCE_MS = 80;
@@ -40,6 +41,7 @@ export function useCompute(): void {
   const scene = useApp((s) => s.scene);
   const sliceView = useApp((s) => s.view.slice);
   const arrowView = useApp((s) => s.view.arrows);
+  const lineView = useApp((s) => s.view.lines);
   const probePosition = useApp((s) => s.probePosition_m);
   const selection = useApp((s) => s.selection);
   const setResult = useApp((s) => s.setResult);
@@ -85,6 +87,31 @@ export function useCompute(): void {
     const coilIds = source === "combined" ? null : [source];
     return run("arrows", (signal) => api.arrows(current, JSON.parse(arrowGridKey) as ArrowGrid, coilIds, signal));
   }, [coils, arrowGridKey, arrowsVisible, source, setResult]);
+
+  const { visible: linesVisible, seeding, coilCount, planeDensity: seedsPerSide, volumeDensity: seedsPerEdge } = lineView;
+
+  // The seeds and the traced region as a string, as for the slice.
+  const linesKey = useMemo(() => {
+    if (!scene) return null;
+    const seeds: Seeds =
+      seeding === "coils"
+        ? { kind: "coil_bores", count: coilCount }
+        : seeding === "slice"
+          ? { kind: "plane", plane: slicePlane(scene, { plane: planeName, offset_m, halfExtent_m, resolution: seedsPerSide }) }
+          : { kind: "box", box: workspaceLattice(scene.workspace, seedsPerEdge) };
+    return JSON.stringify({ seeds, bounds: traceBounds(scene) });
+  }, [scene, seeding, coilCount, planeName, offset_m, halfExtent_m, seedsPerSide, seedsPerEdge]);
+
+  useEffect(() => {
+    const current = useApp.getState().scene;
+    if (!current || !coils || linesKey === null || !linesVisible) {
+      setResult("lines", { data: null, status: "idle", error: null });
+      return;
+    }
+    const coilIds = source === "combined" ? null : [source];
+    const { seeds, bounds } = JSON.parse(linesKey) as { seeds: Seeds; bounds: Bounds };
+    return run("lines", (signal) => api.fieldLines(current, seeds, bounds, coilIds, signal));
+  }, [coils, linesKey, linesVisible, source, setResult]);
 
   useEffect(() => {
     const current = useApp.getState().scene;

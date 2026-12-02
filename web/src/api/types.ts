@@ -18,6 +18,11 @@ export type ProbeResponse = Schemas["ProbeResponse"];
 export type AxisProfileResponse = Schemas["AxisProfileResponse"];
 export type SliceHeader = Schemas["SliceHeader"];
 export type ArrowsHeader = Schemas["ArrowsHeader"];
+export type FieldLinesHeader = Schemas["FieldLinesHeader"];
+export type Seeds = Schemas["FieldLinesRequest"]["seeds"];
+export type Bounds = Schemas["Bounds"];
+export type LineEndName = FieldLinesHeader["line_end_names"][number];
+export type SeedStatusName = FieldLinesHeader["seed_status_names"][number];
 export type ModelInfo = Schemas["ModelInfo"];
 export type Health = Schemas["Health"];
 
