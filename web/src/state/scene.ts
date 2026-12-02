@@ -1,5 +1,5 @@
 // Pure functions over the scene document (SI). No React, no three.js.
-import type { Coil, CoilDrive, CoilGeometry, Plane, Scene, Vec3, Workspace } from "../api/types";
+import type { Box, Coil, CoilDrive, CoilGeometry, Plane, Scene, Vec3, Workspace } from "../api/types";
 
 export type SlicePlaneName = "xy" | "xz" | "yz";
 
@@ -69,6 +69,17 @@ export function slicePlane(scene: Scene, spec: SliceSpec): Plane {
     resolution_u: spec.resolution,
     resolution_v: spec.resolution,
   };
+}
+
+/**
+ * Arrow lattice filling the workspace: `density` samples along its longest
+ * side and as many along the others as keeps the cells closest to cubes.
+ */
+export function workspaceLattice(ws: Workspace, density: number): Box {
+  const size = workspaceSize(ws);
+  const pitch = Math.max(...size) / density;
+  const count = (k: 0 | 1 | 2) => Math.max(1, Math.round(size[k] / pitch));
+  return { lower_m: ws.bounds_m[0], upper_m: ws.bounds_m[1], counts: [count(0), count(1), count(2)] };
 }
 
 export function findCoil(scene: Scene, id: string | null): Coil | undefined {

@@ -2,7 +2,7 @@
 // truth; display units and view settings live beside it and never alter it.
 import { create } from "zustand";
 
-import type { SliceResult } from "../api/client";
+import type { ArrowsResult, SliceResult } from "../api/client";
 import type {
   AxisProfileResponse,
   Coil,
@@ -16,6 +16,7 @@ import type {
   Workspace,
 } from "../api/types";
 import { DEFAULT_UNITS, type DisplayUnits } from "../units/units";
+import type { ArrowScale } from "../viz/arrows";
 import type { ColorScale } from "../viz/colormaps";
 import {
   defaultCoil,
@@ -46,8 +47,24 @@ export interface SliceView {
   source: string;
 }
 
+/** Bounds of the arrow density settings (arrows along one side of the grid). */
+export const ARROW_DENSITY = { plane: { min: 3, max: 41 }, volume: { min: 3, max: 21 } } as const;
+
+export interface ArrowView {
+  visible: boolean;
+  /** "slice": a grid on the slice plane. "volume": a lattice filling the workspace. */
+  placement: "slice" | "volume";
+  /** Arrows per side on the slice plane. */
+  planeDensity: number;
+  /** Arrows along the longest side of the workspace. */
+  volumeDensity: number;
+  /** How arrow length follows |B|. */
+  scale: ArrowScale;
+}
+
 export interface ViewSettings {
   slice: SliceView;
+  arrows: ArrowView;
   coilOpacity: number;
   showGrid: boolean;
   showWorkspace: boolean;
@@ -65,6 +82,13 @@ export const DEFAULT_VIEW: ViewSettings = {
     showFlags: true,
     source: "combined",
   },
+  arrows: {
+    visible: false,
+    placement: "slice",
+    planeDensity: 15,
+    volumeDensity: 7,
+    scale: "log",
+  },
   coilOpacity: 0.45,
   showGrid: true,
   showWorkspace: true,
@@ -81,12 +105,13 @@ export interface Async<T> {
 
 export interface Results {
   slice: Async<SliceResult>;
+  arrows: Async<ArrowsResult>;
   probe: Async<ProbeResponse>;
   profile: Async<AxisProfileResponse>;
 }
 
 const IDLE = { data: null, status: "idle", error: null } as const;
-const EMPTY_RESULTS: Results = { slice: IDLE, probe: IDLE, profile: IDLE };
+const EMPTY_RESULTS: Results = { slice: IDLE, arrows: IDLE, probe: IDLE, profile: IDLE };
 
 export interface AppState {
   scene: Scene | null;
@@ -120,7 +145,8 @@ export interface AppState {
   deleteCoil: (id: string) => void;
   setUnits: (patch: Partial<DisplayUnits>) => void;
   setSliceView: (patch: Partial<SliceView>) => void;
-  setView: (patch: Partial<Omit<ViewSettings, "slice">>) => void;
+  setArrowView: (patch: Partial<ArrowView>) => void;
+  setView: (patch: Partial<Omit<ViewSettings, "slice" | "arrows">>) => void;
   setProbePosition: (position: Vec3) => void;
   setCamera: (preset: CameraPreset) => void;
   setResult: <K extends keyof Results>(kind: K, patch: Partial<Results[K]>) => void;
@@ -195,6 +221,7 @@ export const useApp = create<AppState>()((set) => ({
 
   setUnits: (patch) => set((s) => ({ units: { ...s.units, ...patch } })),
   setSliceView: (patch) => set((s) => ({ view: { ...s.view, slice: { ...s.view.slice, ...patch } } })),
+  setArrowView: (patch) => set((s) => ({ view: { ...s.view, arrows: { ...s.view.arrows, ...patch } } })),
   setView: (patch) => set((s) => ({ view: { ...s.view, ...patch } })),
   setProbePosition: (probePosition_m) => set({ probePosition_m }),
   setCamera: (preset) => set((s) => ({ camera: { preset, nonce: s.camera.nonce + 1 } })),

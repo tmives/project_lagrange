@@ -2,7 +2,9 @@
 import { decodeFrame } from "./frame";
 import type {
   AppliedDriveMode,
+  ArrowsHeader,
   AxisProfileResponse,
+  Box,
   Health,
   ModelInfo,
   Plane,
@@ -86,6 +88,21 @@ export interface SliceResult {
   mask: Uint8Array;
 }
 
+/** Where an arrow grid is sampled: a plane (as for a slice) or a box. */
+export type ArrowGrid = { plane: Plane } | { box: Box };
+
+export interface ArrowsResult {
+  header: ArrowsHeader;
+  /** Sample positions [m], [n, 3]. */
+  points: Float32Array;
+  /** B [T] at each sample, [n, 3]; NaN inside a winding. */
+  vector: Float32Array;
+  /** |B| [T], [n]; NaN inside a winding. */
+  magnitude: Float32Array;
+  /** Bit 0: inside a winding (no value). Bit 1: reduced accuracy. */
+  mask: Uint8Array;
+}
+
 export const MASK_INSIDE_WINDING = 1;
 export const MASK_REDUCED_ACCURACY = 2;
 
@@ -124,5 +141,28 @@ export const api = {
       throw new ApiError("Slice frame is missing an expected array", 200);
     }
     return { header, magnitude, vector, mask };
+  },
+
+  async arrows(
+    scene: Scene,
+    grid: ArrowGrid,
+    coilIds: string[] | null,
+    signal?: AbortSignal,
+  ): Promise<ArrowsResult> {
+    const response = await post("/api/compute/arrows", { scene, ...grid, coil_ids: coilIds }, signal);
+    const { header, arrays } = decodeFrame<ArrowsHeader>(await response.arrayBuffer());
+    const points = arrays["points_m"];
+    const vector = arrays["B_T"];
+    const magnitude = arrays["B_mag_T"];
+    const mask = arrays["mask"];
+    if (
+      !(points instanceof Float32Array) ||
+      !(vector instanceof Float32Array) ||
+      !(magnitude instanceof Float32Array) ||
+      !(mask instanceof Uint8Array)
+    ) {
+      throw new ApiError("Arrow frame is missing an expected array", 200);
+    }
+    return { header, points, vector, magnitude, mask };
   },
 };
