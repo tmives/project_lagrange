@@ -234,8 +234,12 @@ def compute_field_lines(request: S.FieldLinesRequest, http: Request) -> Response
     compute = S.FieldLinesCompute(elapsed_ms=(time.perf_counter() - start) * 1e3, table_hits=field.table_hits,
                                   table_misses=field.table_misses, iterations=lines.iterations)
 
-    end_names = [LINE_END_NAMES[code] for code in sorted(LineEnd)]
-    status_names = [SEED_STATUS_NAMES[code] for code in sorted(SeedStatus)]
+    end_names: list[S.LineEndName] = [LINE_END_NAMES[code] for code in sorted(LineEnd)]
+    status_names: list[S.SeedStatusName] = [SEED_STATUS_NAMES[code] for code in sorted(SeedStatus)]
+    end_counts: dict[S.LineEndName, int] = {
+        name: int((lines.ends == code).sum()) for code, name in enumerate(end_names)}
+    status_counts: dict[S.SeedStatusName, int] = {
+        name: int((lines.seed_status == code).sum()) for code, name in enumerate(status_names)}
     arrays = [
         ("points_m", lines.points.astype(np.float32)),
         ("B_mag_T", lines.magnitude.astype(np.float32)),
@@ -259,8 +263,8 @@ def compute_field_lines(request: S.FieldLinesRequest, http: Request) -> Response
         n_vertices=len(lines.points),
         line_end_names=end_names,
         seed_status_names=status_names,
-        line_end_counts={name: int((lines.ends == code).sum()) for code, name in enumerate(end_names)},
-        seed_status_counts={name: int((lines.seed_status == code).sum()) for code, name in enumerate(status_names)},
+        line_end_counts=end_counts,
+        seed_status_counts=status_counts,
         active_coil_ids=[request.scene.coils[k].id for k in field.contributing],
         stats=S.FieldLineStats(
             B_mag_min_T=float(lines.magnitude.min()) if has_vertices else None,
