@@ -23,3 +23,7 @@ def cube(client) -> dict:
 def xz_plane(half_extent_m: float = 0.1, resolution: int = 32) -> dict:
     return {"origin_m": [0, 0, 0], "u": [1, 0, 0], "v": [0, 0, 1], "half_extent_u_m": half_extent_m,
             "half_extent_v_m": half_extent_m, "resolution_u": resolution, "resolution_v": resolution}
+
+
+def box(half_m: float = 0.05, counts: tuple[int, int, int] = (5, 5, 5)) -> dict:
+    return {"lower_m": [-half_m] * 3, "upper_m": [half_m] * 3, "counts": list(counts)}

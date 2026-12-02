@@ -4,6 +4,30 @@
  */
 
 export interface paths {
+    "/api/compute/arrows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Compute Arrows
+         * @description B vectors on a lattice of points (a plane or a box), as a binary frame.
+         *
+         *     The frame lists the sample points themselves, so a client draws one arrow
+         *     per sample without knowing how the lattice was laid out. The basis cache
+         *     applies as for slices.
+         */
+        post: operations["compute_arrows_api_compute_arrows_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/compute/slice": {
         parameters: {
             query?: never;
@@ -210,6 +234,65 @@ export interface components {
             /** Shape */
             shape: number[];
         };
+        /**
+         * ArrowsHeader
+         * @description JSON header of a binary arrow-grid frame (see `fluxlab_api.encoding`).
+         *
+         *     Arrays, one entry per sample in C order of `shape`: `points_m` float32
+         *     [n, 3], `B_T` float32 [n, 3], `B_mag_T` float32 [n], and `mask` uint8 [n]
+         *     with bit 0 = inside winding (no value) and bit 1 = reduced accuracy.
+         */
+        ArrowsHeader: {
+            /**
+             * Active Coil Ids
+             * @description Coils summed into this result; empty means no active sources
+             */
+            active_coil_ids: string[];
+            /** Arrays */
+            arrays: components["schemas"]["ArraySpec"][];
+            /** @description The sampled box, or null for a plane */
+            box: components["schemas"]["Box"] | null;
+            compute: components["schemas"]["FieldCompute"];
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "arrows";
+            /** @description The sampled plane, or null for a box */
+            plane: components["schemas"]["Plane"] | null;
+            /**
+             * Shape
+             * @description [n_v, n_u] on a plane, [n_z, n_y, n_x] in a box
+             */
+            shape: number[];
+            /**
+             * Spacing M
+             * @description Smallest distance between neighbouring samples
+             */
+            spacing_m: number;
+            stats: components["schemas"]["FieldStats"];
+            /**
+             * Units
+             * @constant
+             */
+            units: "T";
+        };
+        /**
+         * ArrowsRequest
+         * @description Field vectors on a lattice: either a plane (as for a slice) or a box.
+         */
+        ArrowsRequest: {
+            /** @description Sample a 3D lattice; exclusive with `plane` */
+            box?: components["schemas"]["Box"] | null;
+            /**
+             * Coil Ids
+             * @description Restrict the field to these coils (per-coil view); null means all enabled coils
+             */
+            coil_ids?: string[] | null;
+            /** @description Sample a planar grid; exclusive with `box` */
+            plane?: components["schemas"]["Plane"] | null;
+            scene: components["schemas"]["Scene"];
+        };
         /** AssumptionInfo */
         AssumptionInfo: {
             /** Breaks When */
@@ -268,6 +351,34 @@ export interface components {
              * @constant
              */
             units: "T";
+        };
+        /**
+         * Box
+         * @description Axis-aligned box in the world frame, divided into equal cells and
+         *     sampled at the cell centres.
+         */
+        Box: {
+            /**
+             * Counts
+             * @description Samples along X, Y and Z
+             */
+            counts: [
+                number,
+                number,
+                number
+            ];
+            /** Lower M */
+            lower_m: [
+                number,
+                number,
+                number
+            ];
+            /** Upper M */
+            upper_m: [
+                number,
+                number,
+                number
+            ];
         };
         /** Coil */
         Coil: {
@@ -335,6 +446,37 @@ export interface components {
              */
             mode: "gradient" | "uniform_x" | "uniform_y" | "uniform_z";
             scene: components["schemas"]["Scene"];
+        };
+        /** FieldCompute */
+        FieldCompute: {
+            /**
+             * Basis Hits
+             * @description Coils whose cached unit-current basis was reused
+             */
+            basis_hits: number;
+            /**
+             * Basis Misses
+             * @description Coils whose field had to be computed
+             */
+            basis_misses: number;
+            /** Elapsed Ms */
+            elapsed_ms: number;
+        };
+        /** FieldStats */
+        FieldStats: {
+            /** B Mag Max T */
+            B_mag_max_T: number | null;
+            /**
+             * B Mag Min T
+             * @description Minimum |B| over valid points; null if there are none
+             */
+            B_mag_min_T: number | null;
+            /** N Inside Winding */
+            n_inside_winding: number;
+            /** N Reduced Accuracy */
+            n_reduced_accuracy: number;
+            /** N Valid */
+            n_valid: number;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -514,21 +656,6 @@ export interface components {
             schema_version: 1;
             workspace: components["schemas"]["Workspace"];
         };
-        /** SliceCompute */
-        SliceCompute: {
-            /**
-             * Basis Hits
-             * @description Coils whose cached unit-current basis was reused
-             */
-            basis_hits: number;
-            /**
-             * Basis Misses
-             * @description Coils whose field had to be computed
-             */
-            basis_misses: number;
-            /** Elapsed Ms */
-            elapsed_ms: number;
-        };
         /**
          * SliceHeader
          * @description JSON header of a binary slice frame (see `fluxlab_api.encoding`).
@@ -546,7 +673,7 @@ export interface components {
             active_coil_ids: string[];
             /** Arrays */
             arrays: components["schemas"]["ArraySpec"][];
-            compute: components["schemas"]["SliceCompute"];
+            compute: components["schemas"]["FieldCompute"];
             /**
              * Kind
              * @constant
@@ -558,7 +685,7 @@ export interface components {
              * @description [n_v, n_u]
              */
             shape: number[];
-            stats: components["schemas"]["SliceStats"];
+            stats: components["schemas"]["FieldStats"];
             /**
              * Units
              * @constant
@@ -574,22 +701,6 @@ export interface components {
             coil_ids?: string[] | null;
             plane: components["schemas"]["Plane"];
             scene: components["schemas"]["Scene"];
-        };
-        /** SliceStats */
-        SliceStats: {
-            /** B Mag Max T */
-            B_mag_max_T: number | null;
-            /**
-             * B Mag Min T
-             * @description Minimum |B| over valid points; null if there are none
-             */
-            B_mag_min_T: number | null;
-            /** N Inside Winding */
-            n_inside_winding: number;
-            /** N Reduced Accuracy */
-            n_reduced_accuracy: number;
-            /** N Valid */
-            n_valid: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -637,6 +748,39 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    compute_arrows_api_compute_arrows_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArrowsRequest"];
+            };
+        };
+        responses: {
+            /** @description Binary frame: JSON `ArrowsHeader` followed by float32/uint8 arrays (see fluxlab_api.encoding) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.fluxlab.frame": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     compute_slice_api_compute_slice_post: {
         parameters: {
             query?: never;

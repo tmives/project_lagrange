@@ -15,6 +15,7 @@ import {
   slicePlane,
   withCoilDrive,
   withCoilGeometry,
+  workspaceLattice,
 } from "../src/state/scene";
 import { DEFAULT_VIEW, useApp } from "../src/state/store";
 
@@ -105,6 +106,19 @@ describe("scene extents and slice plane", () => {
   });
 });
 
+describe("arrow lattice in the workspace", () => {
+  it("fills a cubic workspace with the same count on every axis", () => {
+    const ws = scene().workspace;
+    expect(workspaceLattice(ws, 7)).toEqual({ lower_m: ws.bounds_m[0], upper_m: ws.bounds_m[1], counts: [7, 7, 7] });
+  });
+
+  it("keeps cells near cubic in a flat workspace and never drops an axis", () => {
+    const flat = { bounds_m: [[-0.1, -0.05, -0.001], [0.1, 0.05, 0.001]], grid_spacing_m: 0.01 } as Scene["workspace"];
+    expect(workspaceLattice(flat, 9).counts).toEqual([9, 5, 1]);
+    expect(workspaceLattice(flat, 21).counts).toEqual([21, 11, 1]);
+  });
+});
+
 describe("scene edits", () => {
   it("are immutable and leave other coils untouched", () => {
     const before = scene([coil("c1"), coil("c2")]);
@@ -168,6 +182,24 @@ describe("store", () => {
     useApp.getState().setSliceView({ plane: "xy", scale: "linear", opacity: 0.5 });
     useApp.getState().setProbePosition([0.01, 0, 0]);
     useApp.getState().setCamera("top");
+    expect(useApp.getState().scene).toBe(reference);
+  });
+
+  it("arrow settings never alter the scene document, and each placement keeps its own density", () => {
+    const reference = useApp.getState().scene;
+    const slice = useApp.getState().view.slice;
+    expect(useApp.getState().view.arrows).toEqual(DEFAULT_VIEW.arrows);
+    expect(DEFAULT_VIEW.arrows.visible).toBe(false);
+    useApp.getState().setArrowView({ visible: true, scale: "linear", planeDensity: 21 });
+    useApp.getState().setArrowView({ placement: "volume" });
+    expect(useApp.getState().view.arrows).toEqual({
+      visible: true,
+      placement: "volume",
+      planeDensity: 21,
+      volumeDensity: DEFAULT_VIEW.arrows.volumeDensity,
+      scale: "linear",
+    });
+    expect(useApp.getState().view.slice).toBe(slice);
     expect(useApp.getState().scene).toBe(reference);
   });
 

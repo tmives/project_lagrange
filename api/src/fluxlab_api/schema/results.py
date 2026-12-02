@@ -9,7 +9,7 @@ from typing import Literal
 from pydantic import Field
 
 from fluxlab_api.schema.scene import DriveMode, Vec3, WireModel
-from fluxlab_api.schema.views import Plane
+from fluxlab_api.schema.views import Box, Plane
 
 
 class Health(WireModel):
@@ -79,7 +79,7 @@ class ArraySpec(WireModel):
     nbytes: int
 
 
-class SliceStats(WireModel):
+class FieldStats(WireModel):
     B_mag_min_T: float | None = Field(description="Minimum |B| over valid points; null if there are none")
     B_mag_max_T: float | None
     n_valid: int
@@ -87,7 +87,7 @@ class SliceStats(WireModel):
     n_reduced_accuracy: int
 
 
-class SliceCompute(WireModel):
+class FieldCompute(WireModel):
     elapsed_ms: float
     basis_hits: int = Field(description="Coils whose cached unit-current basis was reused")
     basis_misses: int = Field(description="Coils whose field had to be computed")
@@ -107,6 +107,26 @@ class SliceHeader(WireModel):
     plane: Plane
     shape: list[int] = Field(description="[n_v, n_u]")
     active_coil_ids: list[str] = Field(description="Coils summed into this result; empty means no active sources")
-    stats: SliceStats
-    compute: SliceCompute
+    stats: FieldStats
+    compute: FieldCompute
+    arrays: list[ArraySpec]
+
+
+class ArrowsHeader(WireModel):
+    """JSON header of a binary arrow-grid frame (see `fluxlab_api.encoding`).
+
+    Arrays, one entry per sample in C order of `shape`: `points_m` float32
+    [n, 3], `B_T` float32 [n, 3], `B_mag_T` float32 [n], and `mask` uint8 [n]
+    with bit 0 = inside winding (no value) and bit 1 = reduced accuracy.
+    """
+
+    kind: Literal["arrows"]
+    units: Literal["T"]
+    plane: Plane | None = Field(description="The sampled plane, or null for a box")
+    box: Box | None = Field(description="The sampled box, or null for a plane")
+    shape: list[int] = Field(description="[n_v, n_u] on a plane, [n_z, n_y, n_x] in a box")
+    spacing_m: float = Field(description="Smallest distance between neighbouring samples")
+    active_coil_ids: list[str] = Field(description="Coils summed into this result; empty means no active sources")
+    stats: FieldStats
+    compute: FieldCompute
     arrays: list[ArraySpec]

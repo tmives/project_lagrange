@@ -1,8 +1,9 @@
 import numpy as np
 import pytest
 
-from fluxlab_engine import PlaneGrid
+from fluxlab_engine import BoxGrid, PlaneGrid, evaluate
 from fluxlab_engine.analysis.grids import points_key
+from helpers import bench_coil
 
 
 def test_points_are_cell_centred_rows_along_v():
@@ -54,3 +55,54 @@ def test_keys_identify_content():
     p = np.arange(12.0).reshape(4, 3)
     assert points_key(p) == points_key(p.copy())
     assert points_key(p) != points_key(p.reshape(2, 2, 3))
+
+
+def test_plane_spacing_is_the_smaller_cell_pitch():
+    assert PlaneGrid((0, 0, 0), (1, 0, 0), (0, 0, 1), 0.2, 0.1, 4, 4).spacing == pytest.approx(0.05)
+    assert PlaneGrid.axis_aligned("xy", 0.0, 0.08, 16).spacing == pytest.approx(0.01)
+
+
+def test_box_points_are_cell_centred_with_x_fastest():
+    g = BoxGrid((0, 0, 0), (0.4, 0.2, 0.3), (4, 2, 3))
+    p = g.points()
+    assert p.shape == (3, 2, 4, 3) and g.shape == (3, 2, 4)
+    np.testing.assert_allclose(p[0, 0, :, 0], [0.05, 0.15, 0.25, 0.35])
+    np.testing.assert_allclose(p[0, :, 0, 1], [0.05, 0.15])
+    np.testing.assert_allclose(p[:, 0, 0, 2], [0.05, 0.15, 0.25])
+    np.testing.assert_allclose(p.reshape(-1, 3)[1], [0.15, 0.05, 0.05])
+    assert g.spacing == pytest.approx(0.1)
+    # Cell-centred: no sample on a face, and one cell along an axis samples the mid-plane.
+    assert (p > g.lower).all() and (p < g.upper).all()
+    np.testing.assert_allclose(BoxGrid((-1, -1, 2), (1, 1, 4), (2, 2, 1)).points()[..., 2], 3.0)
+
+
+def test_box_rejects_empty_or_unsampled_boxes():
+    for lower, upper, counts in [
+        ((0, 0, 0), (1, 1, 0), (2, 2, 2)),
+        ((0, 0, 0), (1, -1, 1), (2, 2, 2)),
+        ((0, 0, 0), (1, 1, np.inf), (2, 2, 2)),
+        ((0, 0, 0), (1, 1, 1), (2, 0, 2)),
+        ((0, 0, 0), (1, 1, 1), (2, 2)),
+    ]:
+        with pytest.raises(ValueError):
+            BoxGrid(lower, upper, counts)
+
+
+def test_box_keys_identify_content():
+    a = BoxGrid((0, 0, 0), (1, 1, 1), (4, 4, 4))
+    assert a.key() == BoxGrid((0, 0, 0), (1, 1, 1), (4, 4, 4)).key()
+    assert len({a.key(), BoxGrid((0, 0, 0), (1, 1, 1), (4, 4, 5)).key(),
+                BoxGrid((0, 0, 0), (1, 1, 1.001), (4, 4, 4)).key(),
+                BoxGrid((0, 0, 1e-9), (1, 1, 1), (4, 4, 4)).key()}) == 4
+
+
+def test_lattice_samples_in_the_copper_are_masked_and_the_rim_is_flagged():
+    """What an arrow grid relies on: every lattice sample carries its validity."""
+    grid = BoxGrid((-0.06, -0.06, -0.03), (0.06, 0.06, 0.03), (48, 48, 9))
+    sample = evaluate([bench_coil()], grid.points())
+    x, y, z = np.moveaxis(grid.points(), -1, 0)
+    rho = np.hypot(x, y)
+    np.testing.assert_array_equal(sample.inside_winding, (rho >= 0.03) & (rho <= 0.05) & (np.abs(z) <= 0.015))
+    assert sample.inside_winding.any() and sample.reduced_accuracy.any()
+    assert not (sample.inside_winding & sample.reduced_accuracy).any()
+    assert np.isfinite(sample.B[~sample.inside_winding]).all()

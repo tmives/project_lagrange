@@ -1,0 +1,133 @@
+// Layout of an arrow grid: which samples get an arrow, pointing where, and how
+// long. The arrows and their legend are both made from these functions, so
+// the picture and its description cannot disagree.
+import { type ArrowsResult, MASK_INSIDE_WINDING, MASK_REDUCED_ACCURACY } from "../api/client";
+import { type ColorRange, colorRange, type ColorScale, normalizeValue } from "./colormaps";
+
+export type ArrowScale = ColorScale;
+
+/** Longest arrow as a fraction of the sample spacing, so that neighbours cannot overlap. */
+export const ARROW_FILL = 0.9;
+/**
+ * Log scale: length of an arrow at or below the bottom of the range, as a
+ * fraction of the longest. Above zero so that weak field still shows its direction.
+ */
+export const LOG_MIN_LENGTH = 0.2;
+/**
+ * A vector smaller than this fraction of the largest on the grid is the
+ * rounding residue of a cancelled sum (a field null). Its direction is noise,
+ * so no arrow is drawn.
+ */
+export const NULL_FRACTION = 1e-12;
+
+/** True where the field is too small, against the largest on the grid, to have a direction. */
+export function isFieldNull(magnitude: number, range: ColorRange): boolean {
+  return !(magnitude > NULL_FRACTION * range.max);
+}
+
+/**
+ * Arrow length for |B| = `magnitude`, as a fraction of the longest arrow.
+ * Linear: proportional to |B|. Log: from LOG_MIN_LENGTH at the bottom of the
+ * range (and below it) to 1 at the top.
+ */
+export function arrowLengthFraction(magnitude: number, range: ColorRange): number {
+  const t = normalizeValue(magnitude, range);
+  return range.scale === "linear" ? t : LOG_MIN_LENGTH + (1 - LOG_MIN_LENGTH) * t;
+}
+
+export interface ArrowSamples {
+  /** Sample positions [m], [n, 3]. */
+  points: Float32Array;
+  /** B [T], [n, 3]. */
+  vector: Float32Array;
+  /** |B| [T], [n]. */
+  magnitude: Float32Array;
+  /** Bit 0: inside a winding. Bit 1: reduced accuracy. */
+  mask: Uint8Array;
+}
+
+export interface ArrowGlyphs {
+  count: number;
+  /** Arrow centres [m], [count, 3]: each arrow is centred on its sample. */
+  positions: Float32Array;
+  /** Unit direction of B, [count, 3]. */
+  directions: Float32Array;
+  /** Arrow lengths [m], [count]. */
+  lengths: Float32Array;
+  /** 1 where the value is of reduced accuracy, [count]. */
+  flagged: Uint8Array;
+  /** Samples without an arrow because they are inside a winding. */
+  nInsideWinding: number;
+  /** Samples without an arrow because the field vanishes there. */
+  nNull: number;
+  nFlagged: number;
+}
+
+/**
+ * One arrow per sample that has a field direction to show. A sample inside a
+ * winding never gets one, whatever its arrays contain; neither does a sample
+ * at a field null.
+ */
+export function arrowGlyphs(samples: ArrowSamples, range: ColorRange | null, maxLength_m: number): ArrowGlyphs {
+  const { points, vector, magnitude, mask } = samples;
+  const n = mask.length;
+  const positions = new Float32Array(3 * n);
+  const directions = new Float32Array(3 * n);
+  const lengths = new Float32Array(n);
+  const flagged = new Uint8Array(n);
+  let count = 0;
+  let nInsideWinding = 0;
+  let nNull = 0;
+  let nFlagged = 0;
+
+  for (let k = 0; k < n; k++) {
+    const flags = mask[k]!;
+    if (flags & MASK_INSIDE_WINDING) {
+      nInsideWinding++;
+      continue;
+    }
+    const bx = vector[3 * k]!;
+    const by = vector[3 * k + 1]!;
+    const bz = vector[3 * k + 2]!;
+    const norm = Math.hypot(bx, by, bz);
+    const value = magnitude[k]!;
+    if (range === null || !Number.isFinite(norm) || !Number.isFinite(value) || isFieldNull(value, range) || !(norm > 0)) {
+      nNull++;
+      continue;
+    }
+    positions.set(points.subarray(3 * k, 3 * k + 3), 3 * count);
+    directions[3 * count] = bx / norm;
+    directions[3 * count + 1] = by / norm;
+    directions[3 * count + 2] = bz / norm;
+    lengths[count] = maxLength_m * arrowLengthFraction(value, range);
+    if (flags & MASK_REDUCED_ACCURACY) {
+      flagged[count] = 1;
+      nFlagged++;
+    }
+    count++;
+  }
+
+  return {
+    count,
+    positions: positions.subarray(0, 3 * count),
+    directions: directions.subarray(0, 3 * count),
+    lengths: lengths.subarray(0, count),
+    flagged: flagged.subarray(0, count),
+    nInsideWinding,
+    nNull,
+    nFlagged,
+  };
+}
+
+export interface ArrowLayout {
+  /** The |B| range that arrow lengths span; null if there is no field to draw. */
+  range: ColorRange | null;
+  glyphs: ArrowGlyphs;
+}
+
+/** The arrows of a computed arrow grid on the given length scale. */
+export function arrowLayout(result: ArrowsResult, scale: ArrowScale): ArrowLayout {
+  const { stats, spacing_m } = result.header;
+  const range = colorRange(stats.B_mag_min_T, stats.B_mag_max_T, scale);
+  return { range, glyphs: arrowGlyphs(result, range, ARROW_FILL * spacing_m) };
+}

@@ -5,8 +5,8 @@
 // dropped rather than left on screen as if it were current.
 import { useEffect, useMemo } from "react";
 
-import { api, ApiError } from "../api/client";
-import { findCoil, slicePlane } from "./scene";
+import { api, ApiError, type ArrowGrid } from "../api/client";
+import { findCoil, slicePlane, workspaceLattice } from "./scene";
 import { type Results, useApp } from "./store";
 
 const DEBOUNCE_MS = 80;
@@ -39,6 +39,7 @@ function run<K extends keyof Results>(
 export function useCompute(): void {
   const scene = useApp((s) => s.scene);
   const sliceView = useApp((s) => s.view.slice);
+  const arrowView = useApp((s) => s.view.arrows);
   const probePosition = useApp((s) => s.probePosition_m);
   const selection = useApp((s) => s.selection);
   const setResult = useApp((s) => s.setResult);
@@ -62,6 +63,28 @@ export function useCompute(): void {
     const coilIds = source === "combined" ? null : [source];
     return run("slice", (signal) => api.slice(current, JSON.parse(planeKey), coilIds, signal));
   }, [coils, planeKey, visible, source, setResult]);
+
+  const { visible: arrowsVisible, placement, planeDensity, volumeDensity } = arrowView;
+
+  // As for the slice: the sampled lattice as a string.
+  const arrowGridKey = useMemo(() => {
+    if (!scene) return null;
+    const grid: ArrowGrid =
+      placement === "slice"
+        ? { plane: slicePlane(scene, { plane: planeName, offset_m, halfExtent_m, resolution: planeDensity }) }
+        : { box: workspaceLattice(scene.workspace, volumeDensity) };
+    return JSON.stringify(grid);
+  }, [scene, placement, planeName, offset_m, halfExtent_m, planeDensity, volumeDensity]);
+
+  useEffect(() => {
+    const current = useApp.getState().scene;
+    if (!current || !coils || arrowGridKey === null || !arrowsVisible) {
+      setResult("arrows", { data: null, status: "idle", error: null });
+      return;
+    }
+    const coilIds = source === "combined" ? null : [source];
+    return run("arrows", (signal) => api.arrows(current, JSON.parse(arrowGridKey) as ArrowGrid, coilIds, signal));
+  }, [coils, arrowGridKey, arrowsVisible, source, setResult]);
 
   useEffect(() => {
     const current = useApp.getState().scene;

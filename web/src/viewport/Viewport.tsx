@@ -7,6 +7,7 @@ import * as THREE from "three";
 
 import { sceneHalfSize, workspaceCenter } from "../state/scene";
 import { type CameraPreset, useApp } from "../state/store";
+import { ArrowLayer } from "../viz/ArrowLayer";
 import { Legend } from "../viz/Legend";
 import { SliceLayer } from "../viz/SliceLayer";
 import { Axes } from "./Axes";
@@ -75,6 +76,7 @@ function SceneContents() {
   const unit = useApp((s) => s.units.length);
   const probe = useApp((s) => s.probePosition_m);
   const slice = useApp((s) => s.results.slice.data);
+  const arrows = useApp((s) => s.results.arrows.data);
   const { select, setProbePosition } = useApp.getState();
   if (!scene) return null;
 
@@ -109,6 +111,7 @@ function SceneContents() {
           onProbe={setProbePosition}
         />
       )}
+      {view.arrows.visible && arrows && <ArrowLayer result={arrows} scale={view.arrows.scale} />}
       {scene.coils.map((coil) => (
         <CoilMesh
           key={coil.id}

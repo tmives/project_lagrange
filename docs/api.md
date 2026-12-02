@@ -55,6 +55,7 @@ from it with `tools/gen-types.sh`, and an API test fails if the copy is stale).
 | `POST /api/probe` | B at up to 1000 points: total, per coil, and validity flags per point. |
 | `POST /api/profile/on-axis` | B along one coil's axis, with the closed-form value and the maximum deviation. |
 | `POST /api/compute/slice` | B on a planar grid, as a binary frame (below). `coil_ids` restricts the sum to some coils. |
+| `POST /api/compute/arrows` | B vectors on a lattice of points, as a binary frame (below): a `plane` as for a slice, or a `box`. At most 32768 samples. |
 
 A probe point inside a winding has `inside_winding: true` and `null` in place of every field value at that
 point (total and per coil). A value with `reduced_accuracy: true` is reported but does not meet the accuracy
@@ -62,7 +63,7 @@ target.
 
 ## Binary frame
 
-`POST /api/compute/slice` returns `application/vnd.fluxlab.frame`:
+`POST /api/compute/slice` and `POST /api/compute/arrows` return `application/vnd.fluxlab.frame`:
 
 | Bytes | Content |
 |---|---|
@@ -83,6 +84,29 @@ payload) and `nbytes`. A slice carries:
 Samples are cell-centred: row 0 is the lowest `v`, column 0 the lowest `u`. The header also carries the plane
 actually used, `stats` over valid samples (minimum and maximum magnitude, counts per mask), the ids of the
 coils that contributed, and compute time with basis-cache hits and misses.
+
+### Arrow grids
+
+`POST /api/compute/arrows` takes the scene, optional `coil_ids`, and exactly one of:
+
+- `plane`: the same object as for a slice; `resolution_u` × `resolution_v` samples.
+- `box`: `{"lower_m": [x, y, z], "upper_m": [x, y, z], "counts": [n_x, n_y, n_z]}`, an axis-aligned box divided
+  into equal cells (1 to 64 along each axis) and sampled at the cell centres.
+
+The frame lists the samples themselves, so a client draws one arrow per entry without reconstructing the
+lattice:
+
+| Array | dtype | Shape | Meaning |
+|---|---|---|---|
+| `points_m` | float32 | (n, 3) | Sample positions in metres, world frame |
+| `B_T` | float32 | (n, 3) | Field vector in tesla; NaN inside a winding |
+| `B_mag_T` | float32 | (n,) | Field magnitude in tesla; NaN inside a winding |
+| `mask` | uint8 | (n,) | Bit 0: inside a winding (no data). Bit 1: reduced accuracy |
+
+Entries are in C order of the header's `shape`: `[n_v, n_u]` on a plane, `[n_z, n_y, n_x]` in a box, so the
+first axis of the plane (`u`) or X runs fastest. The header echoes the `plane` or `box` used (the other is
+null) and gives `spacing_m`, the smallest distance between neighbouring samples, along with the same `stats`,
+contributing coil ids and compute information as a slice. Arrow grids use the basis cache like slices do.
 
 ## Configuration
 

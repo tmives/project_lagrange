@@ -4,7 +4,7 @@ import copy
 
 import numpy as np
 import pytest
-from conftest import xz_plane
+from conftest import box, xz_plane
 
 from fluxlab_api.encoding import MEDIA_TYPE, decode_frame
 
@@ -19,6 +19,13 @@ def _probe(client, scene, points):
 
 def _slice(client, scene, plane=None, coil_ids=None):
     r = client.post("/api/compute/slice", json={"scene": scene, "plane": plane or xz_plane(), "coil_ids": coil_ids})
+    assert r.status_code == 200, r.text
+    assert r.headers["content-type"] == MEDIA_TYPE
+    return decode_frame(r.content)
+
+
+def _arrows(client, scene, plane=None, box=None, coil_ids=None):
+    r = client.post("/api/compute/arrows", json={"scene": scene, "plane": plane, "box": box, "coil_ids": coil_ids})
     assert r.status_code == 200, r.text
     assert r.headers["content-type"] == MEDIA_TYPE
     return decode_frame(r.content)
@@ -258,6 +265,109 @@ def test_slice_of_selected_coils(client, cube):
 ])
 def test_invalid_planes_are_rejected(client, single, change):
     r = client.post("/api/compute/slice", json={"scene": single, "plane": {**xz_plane(), **change}})
+    assert r.status_code == 422
+
+
+def test_arrows_on_a_plane_are_the_slice_samples_with_their_positions(client, single):
+    plane = xz_plane(0.08, 16)
+    header, arrays = _arrows(client, single, plane=plane)
+    assert header["kind"] == "arrows" and header["units"] == "T"
+    assert header["plane"] == plane and header["box"] is None
+    assert header["shape"] == [16, 16] and header["spacing_m"] == pytest.approx(0.01)
+    assert header["active_coil_ids"] == ["c1"]
+    assert arrays["points_m"].shape == (256, 3) and arrays["points_m"].dtype == np.float32
+    assert arrays["B_T"].shape == (256, 3) and arrays["B_mag_T"].shape == (256,)
+    assert arrays["mask"].shape == (256,) and arrays["mask"].dtype == np.uint8
+
+    slice_header, slice_arrays = _slice(client, single, plane)
+    np.testing.assert_array_equal(arrays["B_T"], slice_arrays["B_T"].reshape(-1, 3))
+    np.testing.assert_array_equal(arrays["mask"], slice_arrays["mask"].reshape(-1))
+    assert header["stats"] == slice_header["stats"]
+
+    # Row 0 is the lowest v (z), column 0 the lowest u (x); x runs fastest.
+    np.testing.assert_allclose(arrays["points_m"][0], [-0.075, 0, -0.075], atol=1e-7)
+    np.testing.assert_allclose(arrays["points_m"][1], [-0.065, 0, -0.075], atol=1e-7)
+    np.testing.assert_allclose(arrays["points_m"][16], [-0.075, 0, -0.065], atol=1e-7)
+
+
+def test_arrows_in_a_box_match_the_probe_at_their_own_points(client, single):
+    region = box(0.05, (4, 3, 5))
+    header, arrays = _arrows(client, single, box=region)
+    assert header["box"] == region and header["plane"] is None
+    assert header["shape"] == [5, 3, 4] and header["spacing_m"] == pytest.approx(0.02)
+    assert arrays["points_m"].shape == (60, 3)
+    np.testing.assert_allclose(arrays["points_m"][0], [-0.0375, -0.1 / 3, -0.04], atol=1e-7)
+    np.testing.assert_allclose(arrays["points_m"][1] - arrays["points_m"][0], [0.025, 0, 0], atol=1e-7)
+
+    valid = (arrays["mask"] & 1) == 0
+    assert valid.any()
+    exact = _probe(client, single, arrays["points_m"][valid].astype(float).tolist())
+    np.testing.assert_allclose(arrays["B_T"][valid], np.array(exact["B_T"], dtype=float), rtol=2e-4, atol=1e-9)
+    np.testing.assert_allclose(arrays["B_mag_T"][valid], np.linalg.norm(arrays["B_T"][valid].astype(float), axis=1),
+                               rtol=1e-6)
+
+
+def test_arrows_have_no_vector_inside_the_winding_and_flag_the_rim(client, single):
+    """No arrow can be drawn in the copper: those samples carry NaN and mask bit 0."""
+    header, arrays = _arrows(client, single, box=box(0.06, (40, 40, 9)))
+    mask = arrays["mask"]
+    inside, reduced = (mask & 1).astype(bool), (mask & 2).astype(bool)
+    x, y, z = arrays["points_m"].astype(float).T
+    rho = np.hypot(x, y)
+    # Compared away from the winding surface, where float32 positions could round across it.
+    clear = (np.abs(rho - 0.03) > 1e-6) & (np.abs(rho - 0.05) > 1e-6) & (np.abs(np.abs(z) - 0.015) > 1e-6)
+    expected = (rho >= 0.03) & (rho <= 0.05) & (np.abs(z) <= 0.015)
+    np.testing.assert_array_equal(inside[clear], expected[clear])
+    assert inside.any() and reduced.any() and not (inside & reduced).any() and mask.max() <= 2
+    assert np.isnan(arrays["B_T"][inside]).all() and np.isnan(arrays["B_mag_T"][inside]).all()
+    assert np.isfinite(arrays["B_T"][~inside]).all() and np.isfinite(arrays["points_m"]).all()
+    stats = header["stats"]
+    assert stats["n_inside_winding"] == int(inside.sum())
+    assert stats["n_reduced_accuracy"] == int(reduced.sum())
+    assert stats["n_valid"] == mask.size - int(inside.sum())
+    assert stats["B_mag_max_T"] == pytest.approx(float(arrays["B_mag_T"][~inside].max()), rel=1e-6)
+
+
+def test_arrows_reuse_the_cached_basis_and_follow_coil_selection(client, cube):
+    region = box(0.05, (6, 6, 6))
+    first, a1 = _arrows(client, cube, box=region)
+    assert (first["compute"]["basis_hits"], first["compute"]["basis_misses"]) == (0, 6)
+
+    edited = copy.deepcopy(cube)
+    for coil in edited["coils"]:
+        coil["drive"]["current_A"] *= 0.5
+    second, a2 = _arrows(client, edited, box=region)
+    assert (second["compute"]["basis_hits"], second["compute"]["basis_misses"]) == (6, 0)
+    np.testing.assert_allclose(a2["B_T"], a1["B_T"] * 0.5, rtol=1e-5, atol=1e-12)
+
+    only, a3 = _arrows(client, cube, box=region, coil_ids=["c2"])
+    assert only["active_coil_ids"] == ["c2"] and only["compute"]["basis_misses"] == 0
+    exact = _probe(client, cube, a3["points_m"].astype(float).tolist())["per_coil_T"]["c2"]
+    np.testing.assert_allclose(a3["B_T"], np.array(exact, dtype=float), rtol=2e-4, atol=1e-9)
+
+    r = client.post("/api/compute/arrows", json={"scene": cube, "box": region, "coil_ids": ["zz"]})
+    assert r.status_code == 422 and "zz" in r.json()["detail"]
+
+
+def test_arrows_without_active_sources_are_zero_not_missing(client, single):
+    single["coils"][0]["drive"]["enabled"] = False
+    header, arrays = _arrows(client, single, box=box())
+    assert header["active_coil_ids"] == [] and not arrays["B_T"].any() and not arrays["mask"].any()
+    assert header["stats"]["B_mag_max_T"] == 0
+
+
+@pytest.mark.parametrize("body", [
+    {},
+    {"plane": xz_plane(0.1, 8), "box": box()},
+    {"plane": xz_plane(0.1, 256)},
+    {"box": box(0.05, (33, 32, 32))},
+    {"box": box(0.05, (65, 2, 2))},
+    {"box": box(0.05, (0, 2, 2))},
+    {"box": {"lower_m": [0, 0, 0], "upper_m": [0.1, 0.1, 0], "counts": [2, 2, 2]}},
+    {"box": {"lower_m": [0, 0, 0], "upper_m": [0.1, 0.1, 0.1], "counts": [2, 2]}},
+])
+def test_invalid_arrow_grids_are_rejected(client, single, body):
+    r = client.post("/api/compute/arrows", json={"scene": single, **body})
     assert r.status_code == 422
 
 

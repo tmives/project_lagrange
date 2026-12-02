@@ -7,7 +7,7 @@ never imports web or API code.
 
 from fluxlab_engine.analysis.axis_profile import AxisProfile, on_axis_profile
 from fluxlab_engine.analysis.basis import BasisCache, CoilBasis, FieldSample, evaluate, geometry_key
-from fluxlab_engine.analysis.grids import PlaneGrid
+from fluxlab_engine.analysis.grids import BoxGrid, PlaneGrid
 from fluxlab_engine.analysis.probe import ProbeResult, probe
 from fluxlab_engine.analysis.sampling import Validity, validity
 from fluxlab_engine.fields.backend import FieldBackend
@@ -23,6 +23,7 @@ __all__ = [
     "AdaptiveDiscretization",
     "AxisProfile",
     "BasisCache",
+    "BoxGrid",
     "CircularCoil",
     "CoilBasis",
     "Discretization",

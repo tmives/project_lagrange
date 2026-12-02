@@ -13,7 +13,7 @@ versions and none of them is started.
 | M2 API | Done except WebSocket jobs | Schema, conversion, HTTP endpoints, binary frames, basis cache, generated TypeScript types. No WebSocket job channel: see gaps. |
 | M3 Single-coil slice | Done | All eight acceptance checks below. |
 | M4 Multi-coil and presets | Mostly done | Scene tree with add, duplicate, delete; all five presets editable; drive-mode selector; per-coil or combined slice; per-coil probe table. No drag handles in the viewport. |
-| M5 Visualisation completeness | Partly done | Axis-aligned magnitude slices with legend, masks and flags; mm/in and mT/G. No arbitrary-plane UI, arrow grids or field lines. |
+| M5 Visualisation completeness | Partly done | Axis-aligned magnitude slices with legend, masks and flags; arrow grids on the slice plane or through the workspace, with linear or log length and adjustable density; mm/in and mT/G. No arbitrary-plane UI or field lines. |
 | M6 Hardening | Partly done | Assumptions dialog and docs. No coarse-on-drag preview, project save/load or enforced performance budgets. |
 
 ## M3 acceptance checks
@@ -33,10 +33,10 @@ versions and none of them is started.
 
 Field views
 
-- Arrow (vector) grids with linear or log length and adjustable density.
 - Field lines with seeding and colour by |B|. The prototype tracer took about 5 s for 48 lines on six coils
   against a 1 s budget; it needs tracing on a cached grid or a compiled kernel.
-- Slices on arbitrary planes. The API accepts any plane; the UI offers XY, XZ and YZ with an offset.
+- Slices on arbitrary planes, and arrows on them. The API accepts any plane; the UI offers XY, XZ and YZ
+  with an offset.
 - Field components (Bx, By, Bz) as slice quantities; only |B| is drawn.
 
 Interaction

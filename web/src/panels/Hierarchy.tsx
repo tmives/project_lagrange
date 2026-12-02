@@ -1,8 +1,9 @@
 import { autoSliceHalfExtent, planeNormalAxis, type SlicePlaneName, workspaceSize } from "../state/scene";
-import { useApp } from "../state/store";
+import { ARROW_DENSITY, type ArrowView, useApp } from "../state/store";
 import { LengthInput, Row } from "../ui/fields";
 import { NumberInput } from "../ui/NumberInput";
 import { formatLength, type LengthUnit, trimNumber } from "../units/units";
+import type { ArrowScale } from "../viz/arrows";
 import type { ColorScale } from "../viz/colormaps";
 
 const PLANE_LABELS: Record<SlicePlaneName, string> = {
@@ -89,11 +90,14 @@ function SliceControls() {
   const scene = useApp((s) => s.scene);
   const slice = useApp((s) => s.view.slice);
   const view = useApp((s) => s.view);
+  const arrows = view.arrows;
   const lengthUnit = useApp((s) => s.units.length);
-  const { setSliceView, setView } = useApp.getState();
+  const { setSliceView, setArrowView, setView } = useApp.getState();
   if (!scene) return null;
   const normal = AXIS_NAMES[planeNormalAxis(slice.plane)];
   const autoExtent = autoSliceHalfExtent(scene);
+  const onPlane = arrows.placement === "slice";
+  const densityLimits = onPlane ? ARROW_DENSITY.plane : ARROW_DENSITY.volume;
 
   return (
     <section className="panel-section">
@@ -199,6 +203,57 @@ function SliceControls() {
         />
         Mark reduced-accuracy cells
       </label>
+
+      <h2>Field arrows</h2>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={arrows.visible}
+          onChange={(e) => setArrowView({ visible: e.currentTarget.checked })}
+          data-testid="arrows-visible"
+        />
+        Show B arrows
+      </label>
+      <Row label="Placement">
+        <select
+          value={arrows.placement}
+          onChange={(e) => setArrowView({ placement: e.currentTarget.value as ArrowView["placement"] })}
+          data-testid="arrows-placement"
+        >
+          <option value="slice">Slice plane</option>
+          <option value="volume">Workspace</option>
+        </select>
+      </Row>
+      <Row label="Density" unit="/side">
+        <NumberInput
+          // Keyed by placement so a half-typed value never carries over to the other setting.
+          key={arrows.placement}
+          label={onPlane ? "Arrows per side of the slice" : "Arrows along the longest workspace side"}
+          testId="arrows-density"
+          integer
+          value={onPlane ? arrows.planeDensity : arrows.volumeDensity}
+          format={(v) => trimNumber(v, 0)}
+          validate={(v) =>
+            v >= densityLimits.min && v <= densityLimits.max
+              ? null
+              : `Between ${densityLimits.min} and ${densityLimits.max}`
+          }
+          onCommit={(v) => setArrowView(onPlane ? { planeDensity: v } : { volumeDensity: v })}
+        />
+      </Row>
+      <Row label="Length scale">
+        <select
+          value={arrows.scale}
+          onChange={(e) => setArrowView({ scale: e.currentTarget.value as ArrowScale })}
+          data-testid="arrows-scale"
+        >
+          <option value="log">Logarithmic</option>
+          <option value="linear">Linear</option>
+        </select>
+      </Row>
+      <p className="hint">
+        Direction and strength of B for the coils chosen under “Field of”. No arrow is drawn inside a winding.
+      </p>
 
       <h2>Display</h2>
       <Row label="Coil opacity" unit="%">

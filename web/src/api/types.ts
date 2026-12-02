@@ -12,10 +12,12 @@ export type Workspace = Schemas["Workspace"];
 export type DriveMode = NonNullable<Scene["drive_mode"]>;
 export type AppliedDriveMode = Schemas["DriveModeRequest"]["mode"];
 export type Plane = Schemas["Plane"];
+export type Box = Schemas["Box"];
 export type PresetInfo = Schemas["PresetInfo"];
 export type ProbeResponse = Schemas["ProbeResponse"];
 export type AxisProfileResponse = Schemas["AxisProfileResponse"];
 export type SliceHeader = Schemas["SliceHeader"];
+export type ArrowsHeader = Schemas["ArrowsHeader"];
 export type ModelInfo = Schemas["ModelInfo"];
 export type Health = Schemas["Health"];
 
