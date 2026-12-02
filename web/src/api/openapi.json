@@ -43,6 +43,143 @@
         "title": "ArraySpec",
         "type": "object"
       },
+      "ArrowsHeader": {
+        "additionalProperties": false,
+        "description": "JSON header of a binary arrow-grid frame (see `fluxlab_api.encoding`).\n\nArrays, one entry per sample in C order of `shape`: `points_m` float32\n[n, 3], `B_T` float32 [n, 3], `B_mag_T` float32 [n], and `mask` uint8 [n]\nwith bit 0 = inside winding (no value) and bit 1 = reduced accuracy.",
+        "properties": {
+          "active_coil_ids": {
+            "description": "Coils summed into this result; empty means no active sources",
+            "items": {
+              "type": "string"
+            },
+            "title": "Active Coil Ids",
+            "type": "array"
+          },
+          "arrays": {
+            "items": {
+              "$ref": "#/components/schemas/ArraySpec"
+            },
+            "title": "Arrays",
+            "type": "array"
+          },
+          "box": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Box"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The sampled box, or null for a plane"
+          },
+          "compute": {
+            "$ref": "#/components/schemas/FieldCompute"
+          },
+          "kind": {
+            "const": "arrows",
+            "title": "Kind",
+            "type": "string"
+          },
+          "plane": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Plane"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The sampled plane, or null for a box"
+          },
+          "shape": {
+            "description": "[n_v, n_u] on a plane, [n_z, n_y, n_x] in a box",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Shape",
+            "type": "array"
+          },
+          "spacing_m": {
+            "description": "Smallest distance between neighbouring samples",
+            "title": "Spacing M",
+            "type": "number"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/FieldStats"
+          },
+          "units": {
+            "const": "T",
+            "title": "Units",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "units",
+          "plane",
+          "box",
+          "shape",
+          "spacing_m",
+          "active_coil_ids",
+          "stats",
+          "compute",
+          "arrays"
+        ],
+        "title": "ArrowsHeader",
+        "type": "object"
+      },
+      "ArrowsRequest": {
+        "additionalProperties": false,
+        "description": "Field vectors on a lattice: either a plane (as for a slice) or a box.",
+        "properties": {
+          "box": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Box"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Sample a 3D lattice; exclusive with `plane`"
+          },
+          "coil_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Restrict the field to these coils (per-coil view); null means all enabled coils",
+            "title": "Coil Ids"
+          },
+          "plane": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Plane"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Sample a planar grid; exclusive with `box`"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/Scene"
+          }
+        },
+        "required": [
+          "scene"
+        ],
+        "title": "ArrowsRequest",
+        "type": "object"
+      },
       "AssumptionInfo": {
         "additionalProperties": false,
         "properties": {
@@ -166,6 +303,77 @@
           "accuracy_target"
         ],
         "title": "AxisProfileResponse",
+        "type": "object"
+      },
+      "Box": {
+        "additionalProperties": false,
+        "description": "Axis-aligned box in the world frame, divided into equal cells and\nsampled at the cell centres.",
+        "properties": {
+          "counts": {
+            "description": "Samples along X, Y and Z",
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "maximum": 64.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "maximum": 64.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "maximum": 64.0,
+                "minimum": 1.0,
+                "type": "integer"
+              }
+            ],
+            "title": "Counts",
+            "type": "array"
+          },
+          "lower_m": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Lower M",
+            "type": "array"
+          },
+          "upper_m": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Upper M",
+            "type": "array"
+          }
+        },
+        "required": [
+          "lower_m",
+          "upper_m",
+          "counts"
+        ],
+        "title": "Box",
         "type": "object"
       },
       "Coil": {
@@ -325,6 +533,81 @@
           "mode"
         ],
         "title": "DriveModeRequest",
+        "type": "object"
+      },
+      "FieldCompute": {
+        "additionalProperties": false,
+        "properties": {
+          "basis_hits": {
+            "description": "Coils whose cached unit-current basis was reused",
+            "title": "Basis Hits",
+            "type": "integer"
+          },
+          "basis_misses": {
+            "description": "Coils whose field had to be computed",
+            "title": "Basis Misses",
+            "type": "integer"
+          },
+          "elapsed_ms": {
+            "title": "Elapsed Ms",
+            "type": "number"
+          }
+        },
+        "required": [
+          "elapsed_ms",
+          "basis_hits",
+          "basis_misses"
+        ],
+        "title": "FieldCompute",
+        "type": "object"
+      },
+      "FieldStats": {
+        "additionalProperties": false,
+        "properties": {
+          "B_mag_max_T": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "B Mag Max T"
+          },
+          "B_mag_min_T": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Minimum |B| over valid points; null if there are none",
+            "title": "B Mag Min T"
+          },
+          "n_inside_winding": {
+            "title": "N Inside Winding",
+            "type": "integer"
+          },
+          "n_reduced_accuracy": {
+            "title": "N Reduced Accuracy",
+            "type": "integer"
+          },
+          "n_valid": {
+            "title": "N Valid",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "B_mag_min_T",
+          "B_mag_max_T",
+          "n_valid",
+          "n_inside_winding",
+          "n_reduced_accuracy"
+        ],
+        "title": "FieldStats",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -805,32 +1088,6 @@
         "title": "Scene",
         "type": "object"
       },
-      "SliceCompute": {
-        "additionalProperties": false,
-        "properties": {
-          "basis_hits": {
-            "description": "Coils whose cached unit-current basis was reused",
-            "title": "Basis Hits",
-            "type": "integer"
-          },
-          "basis_misses": {
-            "description": "Coils whose field had to be computed",
-            "title": "Basis Misses",
-            "type": "integer"
-          },
-          "elapsed_ms": {
-            "title": "Elapsed Ms",
-            "type": "number"
-          }
-        },
-        "required": [
-          "elapsed_ms",
-          "basis_hits",
-          "basis_misses"
-        ],
-        "title": "SliceCompute",
-        "type": "object"
-      },
       "SliceHeader": {
         "additionalProperties": false,
         "description": "JSON header of a binary slice frame (see `fluxlab_api.encoding`).\n\nArrays: `B_T` float32 [n_v, n_u, 3], `B_mag_T` float32 [n_v, n_u], `mask`\nuint8 [n_v, n_u] with bit 0 = inside winding (no value) and bit 1 =\nreduced accuracy. Row j, column i is the cell centre at\norigin + (i + 1/2 - n_u/2) du u + (j + 1/2 - n_v/2) dv v.",
@@ -851,7 +1108,7 @@
             "type": "array"
           },
           "compute": {
-            "$ref": "#/components/schemas/SliceCompute"
+            "$ref": "#/components/schemas/FieldCompute"
           },
           "kind": {
             "const": "slice",
@@ -870,7 +1127,7 @@
             "type": "array"
           },
           "stats": {
-            "$ref": "#/components/schemas/SliceStats"
+            "$ref": "#/components/schemas/FieldStats"
           },
           "units": {
             "const": "T",
@@ -921,55 +1178,6 @@
           "plane"
         ],
         "title": "SliceRequest",
-        "type": "object"
-      },
-      "SliceStats": {
-        "additionalProperties": false,
-        "properties": {
-          "B_mag_max_T": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "B Mag Max T"
-          },
-          "B_mag_min_T": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Minimum |B| over valid points; null if there are none",
-            "title": "B Mag Min T"
-          },
-          "n_inside_winding": {
-            "title": "N Inside Winding",
-            "type": "integer"
-          },
-          "n_reduced_accuracy": {
-            "title": "N Reduced Accuracy",
-            "type": "integer"
-          },
-          "n_valid": {
-            "title": "N Valid",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "B_mag_min_T",
-          "B_mag_max_T",
-          "n_valid",
-          "n_inside_winding",
-          "n_reduced_accuracy"
-        ],
-        "title": "SliceStats",
         "type": "object"
       },
       "ValidationError": {
@@ -1079,6 +1287,49 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/compute/arrows": {
+      "post": {
+        "description": "B vectors on a lattice of points (a plane or a box), as a binary frame.\n\nThe frame lists the sample points themselves, so a client draws one arrow\nper sample without knowing how the lattice was laid out. The basis cache\napplies as for slices.",
+        "operationId": "compute_arrows_api_compute_arrows_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArrowsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/vnd.fluxlab.frame": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Binary frame: JSON `ArrowsHeader` followed by float32/uint8 arrays (see fluxlab_api.encoding)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Compute Arrows",
+        "tags": [
+          "compute"
+        ]
+      }
+    },
     "/api/compute/slice": {
       "post": {
         "description": "B on a planar grid, as a binary frame.\n\nEach coil's unit-current field on the grid is cached, so requests that\nchange only currents, polarity or enabled states are a weighted sum.",

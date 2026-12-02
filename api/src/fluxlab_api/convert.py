@@ -7,7 +7,7 @@ from typing import Literal, cast
 import numpy as np
 
 from fluxlab_api import schema as S
-from fluxlab_engine import CircularCoil, PlaneGrid, Pose
+from fluxlab_engine import BoxGrid, CircularCoil, PlaneGrid, Pose
 from fluxlab_engine import Scene as EngineScene
 from fluxlab_engine import Workspace as EngineWorkspace
 
@@ -81,6 +81,18 @@ def plane_from_engine(grid: PlaneGrid) -> S.Plane:
         half_extent_u_m=grid.half_extent_u, half_extent_v_m=grid.half_extent_v,
         resolution_u=grid.n_u, resolution_v=grid.n_v,
     )
+
+
+def box_to_engine(doc: S.Box) -> BoxGrid:
+    try:
+        return BoxGrid(np.array(doc.lower_m, dtype=float), np.array(doc.upper_m, dtype=float), doc.counts)
+    except ValueError as e:
+        raise SceneError(str(e)) from e
+
+
+def box_from_engine(grid: BoxGrid) -> S.Box:
+    n_x, n_y, n_z = grid.counts
+    return S.Box(lower_m=tuple(grid.lower.tolist()), upper_m=tuple(grid.upper.tolist()), counts=(n_x, n_y, n_z))
 
 
 def coil_indices(doc: S.Scene, coil_ids: list[str] | None) -> list[int] | None:

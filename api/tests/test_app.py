@@ -29,12 +29,13 @@ def test_without_a_built_ui_the_root_says_how_to_get_one(client):
     assert client.get("/api/docs").status_code == 200
 
 
-def test_openapi_publishes_the_slice_frame_header(client):
+def test_openapi_publishes_the_frame_headers(client):
     doc = client.get("/api/openapi.json").json()
     schemas = doc["components"]["schemas"]
-    assert {"Scene", "Coil", "SliceHeader", "SliceStats", "ArraySpec", "ProbeResponse"} <= set(schemas)
-    slice_ok = doc["paths"]["/api/compute/slice"]["post"]["responses"]["200"]
-    assert list(slice_ok["content"]) == ["application/vnd.fluxlab.frame"]
+    assert {"Scene", "Coil", "SliceHeader", "ArrowsHeader", "FieldStats", "ArraySpec", "ProbeResponse"} <= set(schemas)
+    for path in ("/api/compute/slice", "/api/compute/arrows"):
+        ok = doc["paths"][path]["post"]["responses"]["200"]
+        assert list(ok["content"]) == ["application/vnd.fluxlab.frame"]
 
 
 def test_committed_openapi_matches_the_app(client):

@@ -5,12 +5,14 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from fluxlab_api.schema.scene import Finite, Scene, Vec3, WireModel
 
 MAX_RESOLUTION = 512
 MAX_PROBE_POINTS = 1000
+MAX_ARROWS_PER_AXIS = 64
+MAX_ARROWS = 32768
 
 
 class Plane(WireModel):
@@ -31,6 +33,40 @@ class SliceRequest(WireModel):
     plane: Plane
     coil_ids: list[str] | None = Field(
         default=None, description="Restrict the field to these coils (per-coil view); null means all enabled coils")
+
+
+ArrowCount = Annotated[int, Field(ge=1, le=MAX_ARROWS_PER_AXIS)]
+
+
+class Box(WireModel):
+    """Axis-aligned box in the world frame, divided into equal cells and
+    sampled at the cell centres."""
+
+    lower_m: Vec3
+    upper_m: Vec3
+    counts: tuple[ArrowCount, ArrowCount, ArrowCount] = Field(description="Samples along X, Y and Z")
+
+
+class ArrowsRequest(WireModel):
+    """Field vectors on a lattice: either a plane (as for a slice) or a box."""
+
+    scene: Scene
+    plane: Plane | None = Field(default=None, description="Sample a planar grid; exclusive with `box`")
+    box: Box | None = Field(default=None, description="Sample a 3D lattice; exclusive with `plane`")
+    coil_ids: list[str] | None = Field(
+        default=None, description="Restrict the field to these coils (per-coil view); null means all enabled coils")
+
+    @model_validator(mode="after")
+    def _one_bounded_lattice(self) -> ArrowsRequest:
+        if self.plane is not None and self.box is None:
+            n = self.plane.resolution_u * self.plane.resolution_v
+        elif self.box is not None and self.plane is None:
+            n = self.box.counts[0] * self.box.counts[1] * self.box.counts[2]
+        else:
+            raise ValueError("give exactly one of `plane` and `box`")
+        if n > MAX_ARROWS:
+            raise ValueError(f"{n} samples requested; an arrow grid has at most {MAX_ARROWS}")
+        return self
 
 
 class ProbeRequest(WireModel):

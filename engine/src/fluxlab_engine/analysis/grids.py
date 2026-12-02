@@ -87,6 +87,11 @@ class PlaneGrid:
     def shape(self) -> tuple[int, int]:
         return (self.n_v, self.n_u)
 
+    @property
+    def spacing(self) -> float:
+        """Smallest distance between neighbouring samples [m]."""
+        return min(2 * self.half_extent_u / self.n_u, 2 * self.half_extent_v / self.n_v)
+
     def coordinates(self) -> tuple[np.ndarray, np.ndarray]:
         """In-plane cell-centre coordinates (along u, along v) relative to `origin`."""
         cu = (np.arange(self.n_u) + 0.5) * (2 * self.half_extent_u / self.n_u) - self.half_extent_u
@@ -103,3 +108,57 @@ class PlaneGrid:
             self.origin, self.u, self.v,
             [self.half_extent_u, self.half_extent_v, float(self.n_u), float(self.n_v)],
         ]))
+
+
+@dataclass(frozen=True, eq=False)
+class BoxGrid:
+    """Cell-centred sampling lattice in an axis-aligned box.
+
+    The box from `lower` to `upper` is divided into n_x x n_y x n_z equal
+    cells and sampled at the cell centres, so no sample lies on a face of the
+    box. Sample (k, j, i) is the centre of cell i along x, j along y and k
+    along z.
+    """
+
+    lower: np.ndarray
+    upper: np.ndarray
+    counts: tuple[int, int, int]  # (n_x, n_y, n_z)
+
+    def __post_init__(self) -> None:
+        lower = np.asarray(self.lower, dtype=float).reshape(3)
+        upper = np.asarray(self.upper, dtype=float).reshape(3)
+        if not (np.all(np.isfinite(lower)) and np.all(np.isfinite(upper))):
+            raise ValueError("box corners must be finite")
+        if np.any(upper <= lower):
+            raise ValueError("box upper corner must exceed its lower corner on every axis")
+        counts = tuple(int(n) for n in self.counts)
+        if len(counts) != 3 or min(counts) < 1:
+            raise ValueError("box sample counts must be three integers >= 1")
+        object.__setattr__(self, "lower", lower)
+        object.__setattr__(self, "upper", upper)
+        object.__setattr__(self, "counts", counts)
+
+    @property
+    def shape(self) -> tuple[int, int, int]:
+        n_x, n_y, n_z = self.counts
+        return (n_z, n_y, n_x)
+
+    @property
+    def spacing(self) -> float:
+        """Smallest distance between neighbouring samples [m]."""
+        return float(np.min((self.upper - self.lower) / self.counts))
+
+    def coordinates(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Cell-centre world coordinates along x, y and z."""
+        cx, cy, cz = (lo + (np.arange(n) + 0.5) * (hi - lo) / n
+                      for lo, hi, n in zip(self.lower, self.upper, self.counts, strict=True))
+        return cx, cy, cz
+
+    def points(self) -> np.ndarray:
+        """World points, shape (n_z, n_y, n_x, 3)."""
+        cx, cy, cz = self.coordinates()
+        z, y, x = np.meshgrid(cz, cy, cx, indexing="ij")
+        return np.stack([x, y, z], axis=-1)
+
+    def key(self) -> str:
+        return points_key(np.concatenate([self.lower, self.upper, np.asarray(self.counts, dtype=float)]))

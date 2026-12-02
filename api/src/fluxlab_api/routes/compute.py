@@ -8,6 +8,8 @@ from fastapi import APIRouter, Request, Response
 from fluxlab_api import schema as S
 from fluxlab_api.convert import (
     SceneError,
+    box_from_engine,
+    box_to_engine,
     coil_indices,
     coil_to_engine,
     plane_from_engine,
@@ -15,7 +17,7 @@ from fluxlab_api.convert import (
     scene_to_engine,
 )
 from fluxlab_api.encoding import MEDIA_TYPE, encode_frame, layout
-from fluxlab_engine import BasisCache, evaluate, on_axis_profile, probe
+from fluxlab_engine import BasisCache, BoxGrid, FieldSample, PlaneGrid, evaluate, on_axis_profile, probe
 from fluxlab_engine.assumptions import ACCURACY_TARGET
 
 router = APIRouter(prefix="/api", tags=["compute"])
@@ -51,13 +53,49 @@ def probe_field(request: S.ProbeRequest) -> S.ProbeResponse:
     )
 
 
+def _frame_response(description: str) -> dict:
+    return {200: {
+        "description": description,
+        "content": {MEDIA_TYPE: {"schema": {"type": "string", "format": "binary"}}},
+    }}
+
+
+def _evaluate_timed(cache: BasisCache, coils, grid: PlaneGrid | BoxGrid,
+                    include: list[int] | None) -> tuple[FieldSample, S.FieldCompute]:
+    start = time.perf_counter()
+    hits, misses = cache.hits, cache.misses
+    sample = evaluate(coils, grid.points(), cache, grid.key(), include)
+    elapsed_ms = (time.perf_counter() - start) * 1e3
+    # Counter deltas; approximate if other requests run concurrently.
+    return sample, S.FieldCompute(elapsed_ms=elapsed_ms, basis_hits=cache.hits - hits,
+                                  basis_misses=cache.misses - misses)
+
+
+def _wire_arrays(sample: FieldSample) -> tuple[np.ndarray, np.ndarray, np.ndarray, S.FieldStats]:
+    """Field, magnitude and mask as sent, plus their statistics.
+
+    No number is sent for samples inside a winding: NaN, plus bit 0 of the mask.
+    """
+    valid = ~sample.inside_winding
+    field = np.where(valid[..., None], sample.B, np.nan)
+    magnitude = np.where(valid, sample.magnitude, np.nan)
+    mask = (sample.inside_winding * MASK_INSIDE_WINDING
+            + sample.reduced_accuracy * MASK_REDUCED_ACCURACY).astype(np.uint8)
+    stats = S.FieldStats(
+        B_mag_min_T=float(magnitude[valid].min()) if valid.any() else None,
+        B_mag_max_T=float(magnitude[valid].max()) if valid.any() else None,
+        n_valid=int(valid.sum()),
+        n_inside_winding=int(sample.inside_winding.sum()),
+        n_reduced_accuracy=int(sample.reduced_accuracy.sum()),
+    )
+    return field.astype(np.float32), magnitude.astype(np.float32), mask, stats
+
+
 @router.post(
     "/compute/slice",
     response_class=Response,
-    responses={200: {
-        "description": "Binary frame: JSON `SliceHeader` followed by float32/uint8 arrays (see fluxlab_api.encoding)",
-        "content": {MEDIA_TYPE: {"schema": {"type": "string", "format": "binary"}}},
-    }},
+    responses=_frame_response(
+        "Binary frame: JSON `SliceHeader` followed by float32/uint8 arrays (see fluxlab_api.encoding)"),
 )
 def compute_slice(request: S.SliceRequest, http: Request) -> Response:
     """B on a planar grid, as a binary frame.
@@ -65,43 +103,67 @@ def compute_slice(request: S.SliceRequest, http: Request) -> Response:
     Each coil's unit-current field on the grid is cached, so requests that
     change only currents, polarity or enabled states are a weighted sum.
     """
-    cache: BasisCache = http.app.state.basis_cache
     scene = scene_to_engine(request.scene)
     grid = plane_to_engine(request.plane)
     include = coil_indices(request.scene, request.coil_ids)
+    sample, compute = _evaluate_timed(http.app.state.basis_cache, scene.coils, grid, include)
 
-    start = time.perf_counter()
-    hits, misses = cache.hits, cache.misses
-    sample = evaluate(scene.coils, grid.points(), cache, grid.key(), include)
-    elapsed_ms = (time.perf_counter() - start) * 1e3
-
-    valid = ~sample.inside_winding
-    # No number is sent for samples inside a winding: NaN, plus bit 0 of the mask.
-    field = np.where(valid[..., None], sample.B, np.nan)
-    magnitude = np.where(valid, sample.magnitude, np.nan)
-    mask = (sample.inside_winding * MASK_INSIDE_WINDING
-            + sample.reduced_accuracy * MASK_REDUCED_ACCURACY).astype(np.uint8)
-    arrays = [
-        ("B_T", field.astype(np.float32)),
-        ("B_mag_T", magnitude.astype(np.float32)),
-        ("mask", mask),
-    ]
+    field, magnitude, mask, stats = _wire_arrays(sample)
+    arrays = [("B_T", field), ("B_mag_T", magnitude), ("mask", mask)]
     header = S.SliceHeader(
         kind="slice",
         units="T",
         plane=plane_from_engine(grid),
         shape=list(grid.shape),
         active_coil_ids=[request.scene.coils[k].id for k in sample.contributing],
-        stats=S.SliceStats(
-            B_mag_min_T=float(magnitude[valid].min()) if valid.any() else None,
-            B_mag_max_T=float(magnitude[valid].max()) if valid.any() else None,
-            n_valid=int(valid.sum()),
-            n_inside_winding=int(sample.inside_winding.sum()),
-            n_reduced_accuracy=int(sample.reduced_accuracy.sum()),
-        ),
-        # Counter deltas; approximate if other requests run concurrently.
-        compute=S.SliceCompute(elapsed_ms=elapsed_ms, basis_hits=cache.hits - hits,
-                               basis_misses=cache.misses - misses),
+        stats=stats,
+        compute=compute,
+        arrays=[S.ArraySpec(**spec) for spec in layout(arrays)],
+    )
+    return Response(encode_frame(header.model_dump(), arrays), media_type=MEDIA_TYPE)
+
+
+@router.post(
+    "/compute/arrows",
+    response_class=Response,
+    responses=_frame_response(
+        "Binary frame: JSON `ArrowsHeader` followed by float32/uint8 arrays (see fluxlab_api.encoding)"),
+)
+def compute_arrows(request: S.ArrowsRequest, http: Request) -> Response:
+    """B vectors on a lattice of points (a plane or a box), as a binary frame.
+
+    The frame lists the sample points themselves, so a client draws one arrow
+    per sample without knowing how the lattice was laid out. The basis cache
+    applies as for slices.
+    """
+    scene = scene_to_engine(request.scene)
+    grid: PlaneGrid | BoxGrid
+    if request.plane is not None:
+        grid = plane_to_engine(request.plane)
+    elif request.box is not None:
+        grid = box_to_engine(request.box)
+    else:
+        raise SceneError("give exactly one of `plane` and `box`")
+    include = coil_indices(request.scene, request.coil_ids)
+    sample, compute = _evaluate_timed(http.app.state.basis_cache, scene.coils, grid, include)
+
+    field, magnitude, mask, stats = _wire_arrays(sample)
+    arrays = [
+        ("points_m", grid.points().reshape(-1, 3).astype(np.float32)),
+        ("B_T", field.reshape(-1, 3)),
+        ("B_mag_T", magnitude.reshape(-1)),
+        ("mask", mask.reshape(-1)),
+    ]
+    header = S.ArrowsHeader(
+        kind="arrows",
+        units="T",
+        plane=plane_from_engine(grid) if isinstance(grid, PlaneGrid) else None,
+        box=box_from_engine(grid) if isinstance(grid, BoxGrid) else None,
+        shape=list(grid.shape),
+        spacing_m=grid.spacing,
+        active_coil_ids=[request.scene.coils[k].id for k in sample.contributing],
+        stats=stats,
+        compute=compute,
         arrays=[S.ArraySpec(**spec) for spec in layout(arrays)],
     )
     return Response(encode_frame(header.model_dump(), arrays), media_type=MEDIA_TYPE)
