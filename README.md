@@ -11,8 +11,9 @@ static magnetic field of circular air-core coils in 3D, with numbers that can be
 
 - Place coils (inner and outer diameter, length, turns, current, polarity, position, axis) around a
   workspace, 4 in (101.6 mm) cubic by default.
-- See |B| on a slice plane, read B at a probe point with each coil's contribution, and compare a coil's
-  on-axis field with its closed-form solution.
+- See |B| on a slice plane and the direction of B as arrows, on that plane or through the workspace. Read B
+  at a probe point with each coil's contribution, and compare a coil's on-axis field with its closed-form
+  solution.
 - Start from a preset: single coil, opposing pair, Helmholtz pair, anti-Helmholtz pair, or a six-coil cube
   with selectable drive modes (gradient, or uniform along X, Y or Z).
 - Work in mm or inches, mT or gauss. The model is SI throughout.
@@ -92,7 +93,7 @@ print(probe(scene.coils, [[0.0, 0.0, 0.0]]).B)  # tesla
 ### Status
 
 V0.1 is in progress. The engine, the API and the single-coil view are in place, along with multi-coil
-editing and the presets. Arrow grids, field lines, arbitrary slice planes, in-viewport handles and project
+editing, the presets and arrow grids. Field lines, arbitrary slice planes, in-viewport handles and project
 save/load are not. [docs/status.md](docs/status.md) has the full list.
 
 ## Licence

@@ -11,8 +11,9 @@ How the code in this repository is put together. The decisions behind it are in
 │  state/   scene document     │──────▶│  schema/   Pydantic scene and view models  │
 │  panels/  editors, readouts  │ JSON, │  convert   wire  ⇄  engine dataclasses     │
 │  viewport/ 3D scene, Z up    │ binary│  cache     per-coil basis cache            │
-│  viz/     slice, legend      │ frames│  encoding  binary frames                   │
-│  units/   display units      │◀──────│  routes/   presets, probe, slice, profile  │
+│  viz/     slice, arrows,     │ frames│  encoding  binary frames                   │
+│           legend             │       │  routes/   presets, probe, slice, arrows,  │
+│  units/   display units      │◀──────│            profile                         │
 └──────────────────────────────┘       ├────────────────────────────────────────────┤
                                        │ engine/  fluxlab_engine (no web, no I/O)   │
                                        │  model/     Pose, CircularCoil, Scene      │
@@ -45,8 +46,8 @@ How the code in this repository is put together. The decisions behind it are in
   world. The loop kernel sits behind the `FieldBackend` protocol; `magpylib_kernel.py` is the only module
   that imports Magpylib. The tests run the whole pipeline against a second kernel built on SciPy elliptic
   integrals.
-- `analysis/` — what views are made of: plane grids, validity masks, probes with per-coil breakdown, the
-  on-axis profile with its closed-form comparison, and the basis cache.
+- `analysis/` — what views are made of: plane grids and box lattices, validity masks, probes with per-coil
+  breakdown, the on-axis profile with its closed-form comparison, and the basis cache.
 - `presets.py` — single coil, opposing pair, Helmholtz, anti-Helmholtz and six-coil cube, built around the
   workspace, plus the four drive modes of the cube.
 - `assumptions.py` — the assumptions and the accuracy statement as data, so the UI and the documents show
@@ -79,12 +80,18 @@ same origin.
 
 - `state/store.ts` — one zustand store: the scene document, selection, display units, view settings and the
   latest results. Scene edits are pure functions in `state/scene.ts`.
-- `state/useCompute.ts` — recomputes the slice, the probe and the on-axis profile when their inputs change.
+- `state/useCompute.ts` — recomputes the slice, the arrow grid, the probe and the on-axis profile when their
+  inputs change.
   Requests are debounced and the newest one wins: an older request still in flight is aborted, and a failed
   request clears its result so that a stale picture cannot stay on screen.
 - `viewport/` — the 3D scene: Z-up camera with view presets, workspace box, dimensioned grid, coils as
   translucent annular solids with an arrow for the direction of B at the coil centre, probe marker.
-- `viz/` — the slice texture and its legend, both driven by the same colour-mapping functions.
+- `viz/` — the slice texture and its legend, both driven by the same colour-mapping functions, and the arrow
+  grid. `arrows.ts` decides which samples get an arrow and how long it is; the instanced arrows in the
+  viewport and the arrow legend are both made from it. Arrows are centred on their samples, point along B,
+  and are at most 0.9 of the sample spacing long. A sample inside a winding gets no arrow, a
+  reduced-accuracy value is drawn in the flag colour, and a sample at a field null (below 1e-12 of the
+  largest |B| on the grid) gets no arrow because its direction would be rounding noise.
 - `panels/` — toolbar, scene tree, slice controls, coil and workspace editors, probe table, on-axis chart,
   status bar, assumptions dialog.
 
@@ -96,7 +103,7 @@ same origin.
 | Engine units | `engine/tests/unit` | Poses, coils, quadrature, grids, basis cache, probe, masks, drive modes, import isolation |
 | Golden fixtures | `engine/tests/golden`, `api/tests/test_golden_http.py` | Frozen (scene, points, B) values, checked in the engine and again over HTTP |
 | API contract | `api/tests` | Schema strictness, endpoints, binary frames, cache behaviour, OpenAPI copy up to date |
-| Web units | `web/tests` | Unit conversion and formatting, colour mapping and legend ticks, frame decoding, scene edits, store |
+| Web units | `web/tests` | Unit conversion and formatting, colour mapping and legend ticks, arrow layout, frame decoding, scene edits, store |
 | End to end | `web/e2e` | The built UI against the real server in a headless browser |
 
 ## Not in V0.1
