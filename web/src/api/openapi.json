@@ -7,7 +7,8 @@
           "dtype": {
             "enum": [
               "float32",
-              "uint8"
+              "uint8",
+              "uint32"
             ],
             "title": "Dtype",
             "type": "string"
@@ -305,6 +306,76 @@
         "title": "AxisProfileResponse",
         "type": "object"
       },
+      "BoreSeeds": {
+        "additionalProperties": false,
+        "description": "Seeds spread evenly over the bore mid-planes of the contributing coils:\nthe flux each coil links, whatever the arrangement.",
+        "properties": {
+          "count": {
+            "description": "Total number of seeds, shared equally between the coils",
+            "maximum": 512.0,
+            "minimum": 1.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "kind": {
+            "const": "coil_bores",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "count"
+        ],
+        "title": "BoreSeeds",
+        "type": "object"
+      },
+      "Bounds": {
+        "additionalProperties": false,
+        "description": "Axis-aligned box in the world frame.",
+        "properties": {
+          "lower_m": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Lower M",
+            "type": "array"
+          },
+          "upper_m": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Upper M",
+            "type": "array"
+          }
+        },
+        "required": [
+          "lower_m",
+          "upper_m"
+        ],
+        "title": "Bounds",
+        "type": "object"
+      },
       "Box": {
         "additionalProperties": false,
         "description": "Axis-aligned box in the world frame, divided into equal cells and\nsampled at the cell centres.",
@@ -374,6 +445,26 @@
           "counts"
         ],
         "title": "Box",
+        "type": "object"
+      },
+      "BoxSeeds": {
+        "additionalProperties": false,
+        "description": "One seed at each cell centre of a box lattice.",
+        "properties": {
+          "box": {
+            "$ref": "#/components/schemas/Box"
+          },
+          "kind": {
+            "const": "box",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "box"
+        ],
+        "title": "BoxSeeds",
         "type": "object"
       },
       "Coil": {
@@ -561,6 +652,322 @@
         "title": "FieldCompute",
         "type": "object"
       },
+      "FieldLineStats": {
+        "additionalProperties": false,
+        "properties": {
+          "B_mag_max_T": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "B Mag Max T"
+          },
+          "B_mag_min_T": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Minimum |B| over the line vertices; null if there are none",
+            "title": "B Mag Min T"
+          },
+          "n_reduced_accuracy": {
+            "description": "Vertices flagged as reduced accuracy",
+            "title": "N Reduced Accuracy",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "B_mag_min_T",
+          "B_mag_max_T",
+          "n_reduced_accuracy"
+        ],
+        "title": "FieldLineStats",
+        "type": "object"
+      },
+      "FieldLinesCompute": {
+        "additionalProperties": false,
+        "properties": {
+          "elapsed_ms": {
+            "title": "Elapsed Ms",
+            "type": "number"
+          },
+          "iterations": {
+            "description": "Batched integration steps taken",
+            "title": "Iterations",
+            "type": "integer"
+          },
+          "table_hits": {
+            "description": "Winding shapes whose cached field table was reused",
+            "title": "Table Hits",
+            "type": "integer"
+          },
+          "table_misses": {
+            "description": "Winding shapes whose field table had to be computed",
+            "title": "Table Misses",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "elapsed_ms",
+          "table_hits",
+          "table_misses",
+          "iterations"
+        ],
+        "title": "FieldLinesCompute",
+        "type": "object"
+      },
+      "FieldLinesHeader": {
+        "additionalProperties": false,
+        "description": "JSON header of a binary field-line frame (see `fluxlab_api.encoding`).\n\nPer vertex, all lines back to back: `points_m` float32 [n, 3], `B_mag_T`\nfloat32 [n], and `mask` uint8 [n] with bit 1 = reduced accuracy (bit 0,\ninside winding, is never set: no vertex lies inside a winding).\n\nPer line: `line_offsets` uint32 [n_lines + 1], line k being vertices\nline_offsets[k] to line_offsets[k + 1] - 1 in the direction of B;\n`line_ends` uint8 [n_lines, 2], why the line stopped at its upstream and\ndownstream end, as an index into `line_end_names`; `line_seed` uint32\n[n_lines], the seed each line was traced from. A closed line repeats its\nfirst vertex at the end.\n\nPer seed: `seed_status` uint8 [n_seeds], an index into\n`seed_status_names`. Seeds that are not \"traced\" have no line.\n\nLines are traced on an interpolated table of the field, not on the\nquadrature behind probes, slices and arrows. `accuracy_target` is the\nrelative accuracy of that table, and so of `B_mag_T`, where not flagged.",
+        "properties": {
+          "accuracy_target": {
+            "description": "Relative accuracy target of the traced field where not flagged",
+            "title": "Accuracy Target",
+            "type": "number"
+          },
+          "active_coil_ids": {
+            "description": "Coils summed into this result; empty means no active sources",
+            "items": {
+              "type": "string"
+            },
+            "title": "Active Coil Ids",
+            "type": "array"
+          },
+          "arrays": {
+            "items": {
+              "$ref": "#/components/schemas/ArraySpec"
+            },
+            "title": "Arrays",
+            "type": "array"
+          },
+          "bounds_m": {
+            "$ref": "#/components/schemas/Bounds",
+            "description": "Box in which the lines were followed"
+          },
+          "closure_m": {
+            "description": "Distance within which the two ends of a line were joined into a loop",
+            "title": "Closure M",
+            "type": "number"
+          },
+          "compute": {
+            "$ref": "#/components/schemas/FieldLinesCompute"
+          },
+          "kind": {
+            "const": "fieldlines",
+            "title": "Kind",
+            "type": "string"
+          },
+          "line_end_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Line ends by reason; two ends per line",
+            "propertyNames": {
+              "enum": [
+                "bounds",
+                "winding",
+                "closed",
+                "length_limit",
+                "field_null"
+              ]
+            },
+            "title": "Line End Counts",
+            "type": "object"
+          },
+          "line_end_names": {
+            "description": "Meaning of the values in `line_ends`",
+            "items": {
+              "enum": [
+                "bounds",
+                "winding",
+                "closed",
+                "length_limit",
+                "field_null"
+              ],
+              "type": "string"
+            },
+            "title": "Line End Names",
+            "type": "array"
+          },
+          "max_length_m": {
+            "description": "Arc length after which a line was cut off, per direction",
+            "title": "Max Length M",
+            "type": "number"
+          },
+          "n_lines": {
+            "title": "N Lines",
+            "type": "integer"
+          },
+          "n_seeds": {
+            "title": "N Seeds",
+            "type": "integer"
+          },
+          "n_vertices": {
+            "title": "N Vertices",
+            "type": "integer"
+          },
+          "seed_status_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "traced",
+                "inside_winding",
+                "outside_bounds",
+                "no_field"
+              ]
+            },
+            "title": "Seed Status Counts",
+            "type": "object"
+          },
+          "seed_status_names": {
+            "description": "Meaning of the values in `seed_status`",
+            "items": {
+              "enum": [
+                "traced",
+                "inside_winding",
+                "outside_bounds",
+                "no_field"
+              ],
+              "type": "string"
+            },
+            "title": "Seed Status Names",
+            "type": "array"
+          },
+          "seeds": {
+            "discriminator": {
+              "mapping": {
+                "box": "#/components/schemas/BoxSeeds",
+                "coil_bores": "#/components/schemas/BoreSeeds",
+                "plane": "#/components/schemas/PlaneSeeds",
+                "points": "#/components/schemas/PointSeeds"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BoreSeeds"
+              },
+              {
+                "$ref": "#/components/schemas/PlaneSeeds"
+              },
+              {
+                "$ref": "#/components/schemas/BoxSeeds"
+              },
+              {
+                "$ref": "#/components/schemas/PointSeeds"
+              }
+            ],
+            "title": "Seeds"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/FieldLineStats"
+          },
+          "units": {
+            "const": "T",
+            "title": "Units",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "units",
+          "seeds",
+          "bounds_m",
+          "max_length_m",
+          "closure_m",
+          "accuracy_target",
+          "n_seeds",
+          "n_lines",
+          "n_vertices",
+          "line_end_names",
+          "seed_status_names",
+          "line_end_counts",
+          "seed_status_counts",
+          "active_coil_ids",
+          "stats",
+          "compute",
+          "arrays"
+        ],
+        "title": "FieldLinesHeader",
+        "type": "object"
+      },
+      "FieldLinesRequest": {
+        "additionalProperties": false,
+        "description": "Field lines through a set of seed points, each followed both ways.",
+        "properties": {
+          "bounds_m": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Bounds"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Box in which lines are followed; null picks a cube around the workspace and every coil"
+          },
+          "coil_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Restrict the field to these coils (per-coil view); null means all enabled coils",
+            "title": "Coil Ids"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/Scene"
+          },
+          "seeds": {
+            "discriminator": {
+              "mapping": {
+                "box": "#/components/schemas/BoxSeeds",
+                "coil_bores": "#/components/schemas/BoreSeeds",
+                "plane": "#/components/schemas/PlaneSeeds",
+                "points": "#/components/schemas/PointSeeds"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BoreSeeds"
+              },
+              {
+                "$ref": "#/components/schemas/PlaneSeeds"
+              },
+              {
+                "$ref": "#/components/schemas/BoxSeeds"
+              },
+              {
+                "$ref": "#/components/schemas/PointSeeds"
+              }
+            ],
+            "title": "Seeds"
+          }
+        },
+        "required": [
+          "scene",
+          "seeds"
+        ],
+        "title": "FieldLinesRequest",
+        "type": "object"
+      },
       "FieldStats": {
         "additionalProperties": false,
         "properties": {
@@ -673,6 +1080,11 @@
             "title": "Assumptions",
             "type": "array"
           },
+          "field_line_accuracy_target": {
+            "description": "Relative accuracy target of the tabulated field that field lines are traced on",
+            "title": "Field Line Accuracy Target",
+            "type": "number"
+          },
           "quadrature": {
             "$ref": "#/components/schemas/QuadratureInfo"
           },
@@ -691,7 +1103,8 @@
           "result_statement",
           "accuracy_target",
           "reduced_accuracy_fraction",
-          "quadrature"
+          "quadrature",
+          "field_line_accuracy_target"
         ],
         "title": "ModelInfo",
         "type": "object"
@@ -786,6 +1199,64 @@
           "resolution_v"
         ],
         "title": "Plane",
+        "type": "object"
+      },
+      "PlaneSeeds": {
+        "additionalProperties": false,
+        "description": "One seed at each cell centre of a planar grid.",
+        "properties": {
+          "kind": {
+            "const": "plane",
+            "title": "Kind",
+            "type": "string"
+          },
+          "plane": {
+            "$ref": "#/components/schemas/Plane"
+          }
+        },
+        "required": [
+          "kind",
+          "plane"
+        ],
+        "title": "PlaneSeeds",
+        "type": "object"
+      },
+      "PointSeeds": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "points",
+            "title": "Kind",
+            "type": "string"
+          },
+          "points_m": {
+            "items": {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            "maxItems": 512,
+            "minItems": 1,
+            "title": "Points M",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "points_m"
+        ],
+        "title": "PointSeeds",
         "type": "object"
       },
       "PresetInfo": {
@@ -1325,6 +1796,49 @@
           }
         },
         "summary": "Compute Arrows",
+        "tags": [
+          "compute"
+        ]
+      }
+    },
+    "/api/compute/fieldlines": {
+      "post": {
+        "description": "Field lines through a set of seeds, as a binary frame of polylines.\n\nEach line is followed from its seed in both directions until it leaves\n`bounds_m`, reaches a winding, closes on itself, runs into a field null\nor reaches the length limit; the frame says which, per end. Lines are\ntraced on a table of each winding shape's field, cached between\nrequests, so moving coils or changing currents recomputes no field.",
+        "operationId": "compute_field_lines_api_compute_fieldlines_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FieldLinesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/vnd.fluxlab.frame": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Binary frame: JSON `FieldLinesHeader` followed by float32/uint8/uint32 arrays (see fluxlab_api.encoding)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Compute Field Lines",
         "tags": [
           "compute"
         ]

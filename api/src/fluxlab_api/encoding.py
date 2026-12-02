@@ -24,7 +24,7 @@ import numpy as np
 MAGIC = b"FLXB"
 MEDIA_TYPE = "application/vnd.fluxlab.frame"
 _ALIGN = 8
-_DTYPES = {"float32": "<f4", "uint8": "u1"}
+_DTYPES = {"float32": "<f4", "uint8": "u1", "uint32": "<u4"}
 
 
 def _pad(n: int) -> int:

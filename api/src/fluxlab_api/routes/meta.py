@@ -29,4 +29,5 @@ def model() -> S.ModelInfo:
         reduced_accuracy_fraction=A.reduced_accuracy_fraction(),
         quadrature=S.QuadratureInfo(tolerance=DEFAULT_DISCRETIZATION.tolerance,
                                     max_order=DEFAULT_DISCRETIZATION.max_order),
+        field_line_accuracy_target=A.FIELD_LINE_ACCURACY_TARGET,
     )

@@ -62,6 +62,10 @@ class TableSettings:
     `flag_cells`: values closer to the winding than this many cells are
     flagged as reduced accuracy (more for an unresolved winding, see
     `flag_clearance`).
+    `headroom`: a table is built to reach this many times as far as asked,
+    so that moving a coil or widening the view seldom needs a new one. Cheap:
+    the grid is logarithmic far from the winding, and the far nodes need
+    only a low quadrature order.
     `quadrature`: how the node values are computed: by default exactly as
     every other value in the engine.
     """
@@ -70,6 +74,7 @@ class TableSettings:
     min_cell_fraction: float = 1.0 / 200.0
     growth: float = 0.03
     flag_cells: float = 4.0
+    headroom: float = 2.0
     quadrature: AdaptiveDiscretization = DEFAULT_DISCRETIZATION
 
     def __post_init__(self) -> None:
@@ -81,6 +86,8 @@ class TableSettings:
             raise ValueError("growth must be in (0, 1)")
         if self.flag_cells < 0:
             raise ValueError("flag_cells must be >= 0")
+        if self.headroom < 1:
+            raise ValueError("headroom must be >= 1")
 
     def cell_size(self, inner_radius: float, outer_radius: float, length: float) -> float:
         """Node spacing [m] at the winding surfaces of the given shape."""
@@ -232,8 +239,8 @@ class TableCache:
     """Thread-safe least-recently-used cache of `MeridianTable`, bounded by bytes.
 
     One entry per winding shape (and settings and kernel). A request that
-    needs a longer reach than the stored table replaces it with a larger one,
-    so tables only grow.
+    needs a longer reach than the stored table replaces it with a larger one
+    (built with `TableSettings.headroom` to spare), so tables only grow.
     """
 
     def __init__(self, max_bytes: int = 64 * 1024 * 1024) -> None:
@@ -266,6 +273,7 @@ class TableCache:
                 self.hits += 1
                 return entry
             self.misses += 1
+        reach_rho, reach_z = settings.headroom * reach_rho, settings.headroom * reach_z
         if entry is not None:
             reach_rho, reach_z = max(reach_rho, entry.axis_rho.reach), max(reach_z, entry.axis_z.reach)
         # Built outside the lock: concurrent misses on one shape may build

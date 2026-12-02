@@ -131,6 +131,7 @@ class FieldLines:
     ends: np.ndarray  # (n_lines, 2) LineEnd at the upstream (against B) and downstream end
     seed_status: np.ndarray  # (n_seeds,) SeedStatus
     max_length: float  # [m], per direction
+    closure: float  # [m]
     iterations: int  # batched steps taken, including retried ones
 
     @property
@@ -397,7 +398,7 @@ def trace_field_lines(field: SceneField, seeds, lower, upper,
         reduced_accuracy=np.concatenate(flags) if points else np.zeros(0, dtype=bool),
         offsets=np.concatenate([[0], np.cumsum(lengths)]).astype(np.intp),
         seed_index=np.array(line_seed, dtype=np.intp), ends=np.array(line_ends, dtype=np.uint8).reshape(-1, 2),
-        seed_status=status, max_length=max_length, iterations=iterations,
+        seed_status=status, max_length=max_length, closure=closure, iterations=iterations,
     )
 
 
