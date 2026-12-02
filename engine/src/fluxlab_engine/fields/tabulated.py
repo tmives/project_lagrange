@@ -74,7 +74,7 @@ class TableSettings:
     min_cell_fraction: float = 1.0 / 200.0
     growth: float = 0.03
     flag_cells: float = 4.0
-    headroom: float = 2.0
+    headroom: float = 4.0
     quadrature: AdaptiveDiscretization = DEFAULT_DISCRETIZATION
 
     def __post_init__(self) -> None:

@@ -1,6 +1,6 @@
 """Tabulated field: the grid, the table's symmetries, the cache and the scene sum.
 
-Accuracy against the quadrature is gate G9.
+Accuracy against the quadrature is gate G11.
 """
 
 import numpy as np
@@ -125,7 +125,12 @@ def test_a_larger_region_grows_the_table_and_a_smaller_one_reuses_it():
     coil = bench_coil()
     TabulatedField([coil], [-0.06] * 3, [0.06] * 3, cache=cache)
     small = cache.nbytes
-    grown = TabulatedField([coil], [-0.2] * 3, [0.2] * 3, cache=cache)
+    headroom = TableSettings().headroom
+    within = 0.06 * 0.5 * (1.0 + headroom)
+    moved = TabulatedField([coil], [-within] * 3, [within] * 3, cache=cache)
+    assert moved.table_hits == 1 and cache.nbytes == small
+    beyond = 0.06 * 3.0 * headroom
+    grown = TabulatedField([coil], [-beyond] * 3, [beyond] * 3, cache=cache)
     assert grown.table_misses == 1 and len(cache) == 1 and cache.nbytes > small
     reused = TabulatedField([coil], [-0.06] * 3, [0.06] * 3, cache=cache)
     assert reused.table_hits == 1 and len(cache) == 1

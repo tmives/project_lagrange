@@ -1,4 +1,4 @@
-"""Gate G9: the tabulated field used for tracing field lines.
+"""Gate G11: the tabulated field used for tracing field lines.
 
 Reference: the engine's own quadrature, `field_B`, which gates G1 to G8
 validate. The table is an interpolated copy of it, so this gate measures
