@@ -9,7 +9,8 @@ from it with `tools/gen-types.sh`, and an API test fails if the copy is stale).
 - **SI on the wire.** Every dimensional key carries its unit as a suffix: `position_m`, `current_A`, `B_T`,
   `elapsed_ms`. Display units (mm, in, mT, G) exist only in the UI.
 - **Stateless.** Every compute request carries the whole scene. The server keeps no scene between requests;
-  its only state is the basis cache, which is keyed by content and safe to lose.
+  its only state is two caches (per-coil basis arrays, and field tables for field lines), which are keyed by
+  content and safe to lose.
 - **Strict.** Unknown keys are rejected. Schema errors and physically invalid scenes both return HTTP 422
   with a `detail` that says what is wrong.
 - **World frame.** Right-handed, Z up. A coil's axis is its orientation quaternion (x, y, z, w) applied to +Z.
@@ -47,7 +48,7 @@ from it with `tools/gen-types.sh`, and an API test fails if the copy is stale).
 | Method and path | Purpose |
 |---|---|
 | `GET /api/health` | Versions, kernel name, schema version. |
-| `GET /api/model` | Assumptions A1–A5, the result statement, accuracy target and reduced-accuracy fraction, as shown in the UI's assumptions dialog. |
+| `GET /api/model` | Assumptions A1–A5, the result statement, accuracy target, reduced-accuracy fraction and the accuracy target of the field table behind field lines, as shown in the UI's assumptions dialog. |
 | `GET /api/presets` | The available presets and their drive modes. |
 | `GET /api/presets/{id}?drive_mode=` | A preset as a scene document. |
 | `POST /api/scene/validate` | Check a scene; returns it normalised or 422 with the reason. |
@@ -56,6 +57,7 @@ from it with `tools/gen-types.sh`, and an API test fails if the copy is stale).
 | `POST /api/profile/on-axis` | B along one coil's axis, with the closed-form value and the maximum deviation. |
 | `POST /api/compute/slice` | B on a planar grid, as a binary frame (below). `coil_ids` restricts the sum to some coils. |
 | `POST /api/compute/arrows` | B vectors on a lattice of points, as a binary frame (below): a `plane` as for a slice, or a `box`. At most 32768 samples. |
+| `POST /api/compute/fieldlines` | Field lines through a set of start points, as a binary frame of polylines (below). At most 512 lines. |
 
 A probe point inside a winding has `inside_winding: true` and `null` in place of every field value at that
 point (total and per coil). A value with `reduced_accuracy: true` is reported but does not meet the accuracy
@@ -63,7 +65,8 @@ target.
 
 ## Binary frame
 
-`POST /api/compute/slice` and `POST /api/compute/arrows` return `application/vnd.fluxlab.frame`:
+`POST /api/compute/slice`, `POST /api/compute/arrows` and `POST /api/compute/fieldlines` return
+`application/vnd.fluxlab.frame`:
 
 | Bytes | Content |
 |---|---|
@@ -72,8 +75,8 @@ target.
 | 8… | JSON header (UTF-8), space-padded so the payload starts on an 8-byte boundary |
 | … | Arrays, little-endian, C order, each starting on an 8-byte boundary |
 
-The header's `arrays` list gives each array's `name`, `dtype`, `shape`, `offset` (from the start of the
-payload) and `nbytes`. A slice carries:
+The header's `arrays` list gives each array's `name`, `dtype` (`float32`, `uint8` or `uint32`), `shape`,
+`offset` (from the start of the payload) and `nbytes`. A slice carries:
 
 | Array | dtype | Shape | Meaning |
 |---|---|---|---|
@@ -108,9 +111,50 @@ first axis of the plane (`u`) or X runs fastest. The header echoes the `plane` o
 null) and gives `spacing_m`, the smallest distance between neighbouring samples, along with the same `stats`,
 contributing coil ids and compute information as a slice. Arrow grids use the basis cache like slices do.
 
+### Field lines
+
+`POST /api/compute/fieldlines` takes the scene, optional `coil_ids`, and:
+
+- `seeds`, the start points, one of
+  - `{"kind": "coil_bores", "count": n}`: n points shared equally between the contributing coils, spread
+    over each bore's mid-plane;
+  - `{"kind": "plane", "plane": {...}}`: the cell centres of a plane grid, as for a slice;
+  - `{"kind": "box", "box": {...}}`: the cell centres of a box lattice, as for arrows;
+  - `{"kind": "points", "points_m": [[x, y, z], ...]}`: explicit points.
+- `bounds_m`: `{"lower_m": [x, y, z], "upper_m": [x, y, z]}`, the box in which lines are followed, or `null`
+  for a cube around the workspace and every coil.
+
+Each start point is followed both ways along B until the line leaves `bounds_m`, reaches a winding, closes
+on itself, runs into a field null or reaches the length limit. The frame carries all lines back to back:
+
+| Array | dtype | Shape | Meaning |
+|---|---|---|---|
+| `points_m` | float32 | (n, 3) | Line vertices in metres, world frame |
+| `B_mag_T` | float32 | (n,) | Field magnitude at each vertex in tesla |
+| `mask` | uint8 | (n,) | Bit 1: reduced accuracy. Bit 0 is never set: no vertex lies inside a winding |
+| `line_offsets` | uint32 | (n_lines + 1,) | Line k is vertices `line_offsets[k]` to `line_offsets[k + 1] - 1`, in the direction of B |
+| `line_ends` | uint8 | (n_lines, 2) | Why the line stopped at its upstream and downstream end: an index into the header's `line_end_names` |
+| `line_seed` | uint32 | (n_lines,) | Index of the start point each line was traced from |
+| `seed_status` | uint8 | (n_seeds,) | What became of each start point: an index into `seed_status_names` |
+
+`line_end_names` is `bounds`, `winding`, `closed`, `length_limit`, `field_null`; `seed_status_names` is
+`traced`, `inside_winding`, `outside_bounds`, `no_field`. Start points that are not `traced` have no line.
+A closed line repeats its first vertex at its end.
+
+The header also gives the `seeds` and `bounds_m` used, `max_length_m` (the length limit per direction),
+`closure_m` (how near its own other end a line must pass to count as closed), counts per line end and per
+seed status, `stats` over the vertices, the contributing coil ids, and compute time with field-table hits
+and misses.
+
+**Accuracy.** Lines are traced on an interpolated table of each winding shape's field, not on the quadrature
+behind the probe, slices and arrows. The header's `accuracy_target` (1e-3) is the relative accuracy of that
+table, and therefore of `B_mag_T` here, where not flagged. Use `POST /api/probe` for values. Tables depend
+only on a winding's shape, so moving coils or changing currents reuses them.
+
 ## Configuration
 
 | Environment variable | Default | Meaning |
 |---|---|---|
 | `FLUXLAB_BASIS_CACHE_MB` | 256 | Memory limit of the basis cache. |
+| `FLUXLAB_TABLE_CACHE_MB` | 64 | Memory limit of the field tables used for field lines. |
 | `FLUXLAB_WEB_DIST` | `web/dist` in the repository | Directory of the built UI to serve at `/`. |

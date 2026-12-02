@@ -102,9 +102,54 @@ An earlier revision of this document quoted ≤ 5×10⁻⁵ beyond 5 % of a wind
 - **Near the winding** (within 5.4 % of a winding dimension at default settings) the engine sets `reduced_accuracy`. The value is shown but flagged. Raising the order cap to 128 shrinks this zone to 2.7 % at 1.5–2× the compute time.
 - **Elsewhere** the target is ≤ 10⁻⁴ local relative error with respect to the stated model (decision D5). Measured worst case on five coil shapes: 1.4×10⁻⁵.
 
-## 5. Validation strategy
+## 5. Field lines
 
-Validation is gated: a later gate is not trusted until earlier gates pass. Gates G1–G8 are the tests in `engine/tests/gates` and run in CI on every change. The "Measured" column is from the first validated run; the [validation report](validation/report.md) has the current numbers.
+A field line is the curve tangent to B through a start point. Field lines show the shape and direction of the field; they are not a way to read values. This section is the one place in V0.1 where a displayed quantity does not come straight from the quadrature of §3, so it states what is different. The reasons for each choice are in [ADR 0002](decisions/0002-field-lines.md).
+
+### Field table
+
+Tracing asks for B at a few points, thousands of times. The quadrature of §3 is too slow for that (about 5 s for 48 lines around six coils). A circular coil's field is axisymmetric, so per ampere-turn it is two functions, b_ρ(ρ, z) and b_z(ρ, z), in the coil's own frame. The engine samples both once per winding shape with the default quadrature and interpolates with a cubic B-spline (`fluxlab_engine.fields.tabulated`). A scene's field is the sum of its coils' tables, each evaluated in that coil's frame and scaled by its ampere-turns.
+
+- **Grid.** Nodes are uniform across the winding (1/40 of its smaller dimension, and not finer than 1/200 of the outer radius) and their spacing grows by 3 % of the distance from the nearest winding surface. The spline is taken in node-index space, where that grid is uniform. A table for the bench coil is 2.6 MB.
+- **What it depends on.** Inner radius, outer radius and length only. Not pose, turns or current: identical coils share a table, and moving a coil computes no field.
+- **Symmetry.** The table covers ρ ≥ 0, z ≥ 0 and is mirrored, so B_ρ = 0 on the axis and the mid-plane symmetry hold exactly.
+- **Filaments** are not tabulated: the closed-form loop field is evaluated directly.
+- **Beyond the table** the quadrature is used, so a point is never clamped to the table's edge.
+
+**Accuracy.** The target is 10⁻³ relative to the quadrature at every point the table does not flag, ten times looser than the 10⁻⁴ of §4. Gate G11 enforces it on seven winding shapes (the five of §3, a single-layer solenoid and a flat spiral), with points concentrated near the copper. Measured maxima range from 7×10⁻⁵ (long solenoids) to 9×10⁻⁴ (bench coil, flat spiral, depending on the sample), so the margin is small for thick windings. For several coils the error is bounded relative to the sum of the coils' field magnitudes, not relative to the magnitude of the sum, which has nulls.
+
+**Flags.** B has a kink at the winding surface (∇×B jumps from zero to μ0 J) that a smooth spline cannot follow; its error decays over a few cells. Table values closer to the copper than four cells are flagged as reduced accuracy, in addition to every point the quadrature flags. Gate G11 checks that the table's flag is a superset of the quadrature's.
+
+### Tracer
+
+Lines are integrated in both directions from each start point by classical fourth-order Runge–Kutta on the unit vector B/|B|, so the step is an arc length (`fluxlab_engine.analysis.fieldlines`). All lines advance together.
+
+The step is chosen so that the line turns by about 3° per step: RK4's error falls with the fifth power of that angle, and the steps are the vertices that get drawn. It is bounded between 1/4000 and 1/40 of the side of the traced cube, and is never longer than half the distance to the nearest winding, so a line cannot jump over copper. A step that turns out to bend more than twice the target is retried at half the length.
+
+A line ends where it
+
+| End | Meaning | Treatment |
+|---|---|---|
+| leaves the traced region | The cube the fitted slice spans | Clipped to the face |
+| reaches a winding | The model has no validated field inside copper (§4) | Clipped to the surface; that vertex is flagged |
+| meets its own other end | A closed loop | Detected when the two ends pass within 1/100 of the cube side, heading towards each other; both ends are joined at the meeting point |
+| reaches a field null | B has no direction there | Detected as \|B\| below 10⁻¹² of the largest value at the start points, or as a reversal of direction within the smallest step |
+| has run twice the cube side in one direction | The line neither closes nor leaves | Cut off and reported |
+
+A start point inside a winding, outside the traced region or where the field is zero gives no line, and is reported as such.
+
+**Step error.** Against the same lines traced with every step limit ten times finer, the median distance is 0.01–0.14 mm in cubes 160–380 mm across (48 default lines per preset; [validation report](validation/report.md)). Two kinds of line are less reproducible: one that passes a winding corner within a few hundredths of a millimetre ends on the winding or misses it depending on the step, and one that winds around the scene many times accumulates error (1.6 mm over 0.9 m in the gradient cube).
+
+### How to read field lines
+
+- **Closed loops are the exception in 3D.** ∇·B = 0 forbids a line from starting or ending in free space, but does not make it close. In an axisymmetric arrangement every line lies in a meridian plane and closes around the winding. In the six-coil gradient cube, lines off the symmetry planes spiral without closing; they are cut off at the length limit and reported.
+- **Lines that end at a winding continue through the copper in reality.** They are not drawn there because the turn-averaged field inside the winding is not validated.
+- **Spacing is not strength.** How close neighbouring lines are follows the start points. The textbook reading (denser lines, stronger field) holds only for start points chosen in proportion to flux. Strength is in the colour.
+- **Colour is |B| from the table**, good to 10⁻³ where not flagged. The probe gives the 10⁻⁴ value.
+
+## 6. Validation strategy
+
+Validation is gated: a later gate is not trusted until earlier gates pass. Gates G1–G8 and G11 are the tests in `engine/tests/gates` and run in CI on every change. The "Measured" column is from the first validated run; the [validation report](validation/report.md) has the current numbers.
 
 | Gate | What | Reference | Tolerance (relative) | Measured |
 |---|---|---|---|---|
@@ -118,6 +163,7 @@ Validation is gated: a later gate is not trusted until earlier gates pass. Gates
 | G8 | Presets | Each preset's characteristic quantity (cube null at centre and Maxwell gradient, uniform modes, Helmholtz centre value and flatness) | per preset | pass |
 | G9 | External cross-check | FEMM axisymmetric model of the bench coil; published coil data | 1e-3 | not started |
 | G10 | Physical measurement (when hardware exists) | Hall-probe scan of a built coil | instrument-limited | not started |
+| G11 | Field table used for field lines (§5), seven winding shapes and three posed presets | The engine's own quadrature, which G1–G8 validate | 1e-3 on unflagged points; the table's flag must cover the quadrature's | **9×10⁻⁴** worst shape; **7×10⁻⁵** best |
 
 Additional practice:
 
@@ -126,6 +172,6 @@ Additional practice:
 - **Sample where the error is.** Accuracy near the copper must be measured with points concentrated near the copper and on several coil shapes. A uniform sample over the workspace on one shape hid a roughly 10× error on the bench coil, and far larger errors on elongated coils, in the first revision of this work.
 - **Validation report.** `engine/scripts/validation_report.py` regenerates the accuracy and timing tables plus plots, so evidence is reproducible, not asserted.
 
-## 6. What V0.1 results mean
+## 7. What V0.1 results mean
 
-A displayed field value is "the magnetostatic field of the configured coils, modelled as uniform current density over their rectangular winding sections, in vacuum, with no background field, evaluated to better than 10⁻⁴ relative accuracy except where flagged close to the copper." Anything else (forces, heating, induced effects, ferromagnetic behaviour) is outside V0.1 and is not implied by the UI.
+A displayed field value is "the magnetostatic field of the configured coils, modelled as uniform current density over their rectangular winding sections, in vacuum, with no background field, evaluated to better than 10⁻⁴ relative accuracy except where flagged close to the copper." A field line is a drawing of that field's direction, traced on a copy of it that is good to 10⁻³ (§5); its colour is not a value to quote. Anything else (forces, heating, induced effects, ferromagnetic behaviour) is outside V0.1 and is not implied by the UI.

@@ -13,7 +13,7 @@ versions and none of them is started.
 | M2 API | Done except WebSocket jobs | Schema, conversion, HTTP endpoints, binary frames, basis cache, generated TypeScript types. No WebSocket job channel: see gaps. |
 | M3 Single-coil slice | Done | All eight acceptance checks below. |
 | M4 Multi-coil and presets | Mostly done | Scene tree with add, duplicate, delete; all five presets editable; drive-mode selector; per-coil or combined slice; per-coil probe table. No drag handles in the viewport. |
-| M5 Visualisation completeness | Partly done | Axis-aligned magnitude slices with legend, masks and flags; arrow grids on the slice plane or through the workspace, with linear or log length and adjustable density; mm/in and mT/G. No arbitrary-plane UI or field lines. |
+| M5 Visualisation completeness | Mostly done | Axis-aligned magnitude slices with legend, masks and flags; arrow grids on the slice plane or through the workspace, with linear or log length and adjustable density; field lines from the coil bores, the slice plane or the workspace, coloured by \|B\| or plain, with a legend of where and why lines end; mm/in and mT/G. No arbitrary-plane UI. |
 | M6 Hardening | Partly done | Assumptions dialog and docs. No coarse-on-drag preview, project save/load or enforced performance budgets. |
 
 ## M3 acceptance checks
@@ -29,12 +29,33 @@ versions and none of them is started.
 | A probe within about 1.6 mm of the copper is flagged | `web/e2e`, `api/tests`, gate G5 |
 | Browser smoke test: load, edit current, probe updates | `web/e2e/single-coil.spec.ts` |
 
+## Field lines
+
+Enable with "Show field lines" in the left panel's Field lines section. Decisions and their trade-offs are
+in [ADR 0002](decisions/0002-field-lines.md); measurements are in the
+[validation report](validation/report.md).
+
+| Check | Result | How it is verified |
+|---|---|---|
+| 48 lines on the six-coil cube inside the 1 s budget | About 0.5 s the first time (one field table built), 0.12 s afterwards; the prototype took about 5 s | Validation report; `web/e2e` checks that edits reuse the table |
+| Lines follow B | Tangent to the quadrature's field along every line; agree with a trace on the quadrature itself | `engine/tests/unit/test_fieldlines.py` |
+| Field table accuracy | Below 1e-3 of the quadrature wherever not flagged, on seven winding shapes (measured 7e-5 to 9e-4) | Gate G11 |
+| No line inside copper | Lines are clipped at the winding surface; start points inside a winding give no line and are counted | Engine and API tests, `web/e2e` |
+| Reduced accuracy is shown | Stretches near the copper are drawn in the flag colour; the table flags at least what the quadrature flags | Gate G11, `web/tests/fieldlines.test.ts` |
+| Colour means \|B\| | Same scale as the heatmap while it is shown, own colour bar otherwise | `web/tests/fieldlines.test.ts`, `web/e2e` |
+| Every line end is explained | Edge of the traced region, winding, closed loop, field null or length limit, counted in the legend | API tests, `web/e2e` |
+
+Known limits: values on a line come from the table (1e-3), not the quadrature (1e-4), so lines are for
+shape and direction and the probe is for numbers. Line spacing follows the start points, not the field
+strength. A line that passes a winding corner within a few hundredths of a millimetre can end on the
+winding or miss it depending on the step size.
+
 ## Gaps to finish V0.1
 
 Field views
 
-- Field lines with seeding and colour by |B|. The prototype tracer took about 5 s for 48 lines on six coils
-  against a 1 s budget; it needs tracing on a cached grid or a compiled kernel.
+- Field lines are in (see below). Not in: start points on an arbitrary plane, picking a line to read values
+  along it, and line spacing that encodes field strength.
 - Slices on arbitrary planes, and arrows on them. The API accepts any plane; the UI offers XY, XZ and YZ
   with an offset.
 - Field components (Bx, By, Bz) as slice quantities; only |B| is drawn.
@@ -59,7 +80,8 @@ Project
 
 Validation
 
-- G9: cross-check against an axisymmetric FEM solve (FEMM). Not run.
+- G9: cross-check against an axisymmetric FEM solve (FEMM). Not run. (G11, the field table behind field
+  lines, is in place and runs in CI.)
 - G10: comparison with a Hall-probe measurement of a wound coil. Not run; until then the accuracy statement
   is about the model, not about a physical coil.
 - The UI has been run in Chromium only: the automated browser tests (software WebGL) and a manual pass in
