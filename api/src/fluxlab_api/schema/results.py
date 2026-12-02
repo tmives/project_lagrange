@@ -73,7 +73,7 @@ class AxisProfileResponse(WireModel):
 
 class ArraySpec(WireModel):
     name: str
-    dtype: Literal["float32", "uint8"]
+    dtype: Literal["float32", "uint8", "uint32"]
     shape: list[int]
     offset: int = Field(description="Byte offset from the start of the frame payload")
     nbytes: int

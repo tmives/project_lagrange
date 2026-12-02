@@ -20,7 +20,7 @@ import fluxlab_api
 from fluxlab_api import schema as S
 from fluxlab_api.cache import make_basis_cache
 from fluxlab_api.convert import SceneError
-from fluxlab_api.routes import compute, meta, scene
+from fluxlab_api.routes import compute, meta, particles, scene
 
 
 def default_web_dist() -> Path | None:
@@ -54,13 +54,15 @@ def create_app(web_dist: Path | None = None, serve_web: bool = True) -> FastAPI:
     app.include_router(meta.router)
     app.include_router(scene.router)
     app.include_router(compute.router)
+    app.include_router(particles.router)
 
     def openapi() -> dict:
         if app.openapi_schema is None:
             doc = get_openapi(title=app.title, version=app.version, description=app.description, routes=app.routes)
-            # The slice and arrow routes return binary frames; publish their
-            # JSON header schemas so clients can generate types for them.
-            _, extra = models_json_schema([(S.SliceHeader, "serialization"), (S.ArrowsHeader, "serialization")],
+            # The slice, arrow and particle routes return binary frames;
+            # publish their JSON header schemas so clients can generate types for them.
+            headers = (S.SliceHeader, S.ArrowsHeader, S.ParticlesHeader)
+            _, extra = models_json_schema([(header, "serialization") for header in headers],
                                           ref_template="#/components/schemas/{model}")
             for name, definition in extra.get("$defs", {}).items():
                 doc["components"]["schemas"].setdefault(name, definition)

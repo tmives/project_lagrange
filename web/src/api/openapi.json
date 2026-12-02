@@ -7,7 +7,8 @@
           "dtype": {
             "enum": [
               "float32",
-              "uint8"
+              "uint8",
+              "uint32"
             ],
             "title": "Dtype",
             "type": "string"
@@ -696,6 +697,517 @@
         "title": "ModelInfo",
         "type": "object"
       },
+      "Particle": {
+        "additionalProperties": false,
+        "description": "One kind of test particle. All particles of a request are alike.",
+        "properties": {
+          "charge_C": {
+            "description": "Signed charge; must not be zero",
+            "title": "Charge C",
+            "type": "number"
+          },
+          "kinetic_energy_J": {
+            "description": "Kinetic energy, constant along the path because B does no work",
+            "exclusiveMinimum": 0.0,
+            "title": "Kinetic Energy J",
+            "type": "number"
+          },
+          "mass_kg": {
+            "description": "Rest mass",
+            "exclusiveMinimum": 0.0,
+            "title": "Mass Kg",
+            "type": "number"
+          }
+        },
+        "required": [
+          "charge_C",
+          "mass_kg",
+          "kinetic_energy_J"
+        ],
+        "title": "Particle",
+        "type": "object"
+      },
+      "ParticleFieldStats": {
+        "additionalProperties": false,
+        "properties": {
+          "B_mag_max_T": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "B Mag Max T"
+          },
+          "B_mag_min_T": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Smallest |B| at the lattice nodes outside the windings; null if there are none",
+            "title": "B Mag Min T"
+          },
+          "interpolation_error_T": {
+            "description": "Largest difference found between the interpolated field and the field itself",
+            "title": "Interpolation Error T",
+            "type": "number"
+          },
+          "n_checked": {
+            "description": "Points at which that difference was measured; 0 if none could be",
+            "title": "N Checked",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "B_mag_min_T",
+          "B_mag_max_T",
+          "interpolation_error_T",
+          "n_checked"
+        ],
+        "title": "ParticleFieldStats",
+        "type": "object"
+      },
+      "ParticleLattice": {
+        "additionalProperties": false,
+        "properties": {
+          "cells": {
+            "description": "Cells along X, Y and Z",
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "title": "Cells",
+            "type": "array"
+          },
+          "pitch_m": {
+            "description": "Largest distance between neighbouring nodes",
+            "title": "Pitch M",
+            "type": "number"
+          }
+        },
+        "required": [
+          "cells",
+          "pitch_m"
+        ],
+        "title": "ParticleLattice",
+        "type": "object"
+      },
+      "ParticleModelInfo": {
+        "additionalProperties": false,
+        "description": "What the particle view assumes, and the particles the engine knows by name.",
+        "properties": {
+          "assumptions": {
+            "items": {
+              "$ref": "#/components/schemas/AssumptionInfo"
+            },
+            "title": "Assumptions",
+            "type": "array"
+          },
+          "default_lattice_cells": {
+            "title": "Default Lattice Cells",
+            "type": "integer"
+          },
+          "max_particles": {
+            "title": "Max Particles",
+            "type": "integer"
+          },
+          "result_statement": {
+            "title": "Result Statement",
+            "type": "string"
+          },
+          "species": {
+            "items": {
+              "$ref": "#/components/schemas/SpeciesInfo"
+            },
+            "title": "Species",
+            "type": "array"
+          }
+        },
+        "required": [
+          "assumptions",
+          "result_statement",
+          "species",
+          "default_lattice_cells",
+          "max_particles"
+        ],
+        "title": "ParticleModelInfo",
+        "type": "object"
+      },
+      "ParticleRegion": {
+        "additionalProperties": false,
+        "description": "Axis-aligned box in the world frame in which particles are followed.",
+        "properties": {
+          "lower_m": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Lower M",
+            "type": "array"
+          },
+          "upper_m": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Upper M",
+            "type": "array"
+          }
+        },
+        "required": [
+          "lower_m",
+          "upper_m"
+        ],
+        "title": "ParticleRegion",
+        "type": "object"
+      },
+      "ParticlesHeader": {
+        "additionalProperties": false,
+        "description": "JSON header of a binary particle frame (see `fluxlab_api.encoding`).\n\nPer vertex, all particles back to back: `points_m` float32 [n, 3] and\n`mask` uint8 [n] with bit 1 = reduced accuracy (bit 0, inside winding, is\nnever set: no vertex lies inside a winding).\n\nPer particle: `particle_offsets` uint32 [n_particles + 1], particle k\nbeing vertices particle_offsets[k] to particle_offsets[k + 1] - 1 in the\norder it passes them, and `particle_end` uint8 [n_particles], why it\nstopped, as an index into `end_names`.\n\nConsecutive vertices of a particle are `step_m` apart along its path and\n`frame_interval_s` apart in time (the last vertex of a particle that left\nthe region or reached a winding is closer). All particles have the same\nspeed, so vertex f of every particle is the same instant.\n\nPositions follow from an interpolated copy of the field, not from the\nquadrature behind probes, slices and arrows; `stats` says how far apart\nthe two were found to be.",
+        "properties": {
+          "active_coil_ids": {
+            "description": "Coils summed into the field; empty means no active sources",
+            "items": {
+              "type": "string"
+            },
+            "title": "Active Coil Ids",
+            "type": "array"
+          },
+          "arrays": {
+            "items": {
+              "$ref": "#/components/schemas/ArraySpec"
+            },
+            "title": "Arrays",
+            "type": "array"
+          },
+          "compute": {
+            "$ref": "#/components/schemas/FieldCompute"
+          },
+          "end_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Particles by why they stopped",
+            "propertyNames": {
+              "enum": [
+                "box",
+                "winding",
+                "path_limit"
+              ]
+            },
+            "title": "End Counts",
+            "type": "object"
+          },
+          "end_names": {
+            "description": "Meaning of the values in `particle_end`",
+            "items": {
+              "enum": [
+                "box",
+                "winding",
+                "path_limit"
+              ],
+              "type": "string"
+            },
+            "title": "End Names",
+            "type": "array"
+          },
+          "frame_interval_s": {
+            "description": "Time between consecutive vertices of a particle",
+            "title": "Frame Interval S",
+            "type": "number"
+          },
+          "gyroperiod_min_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Time of one gyration where the field is strongest",
+            "title": "Gyroperiod Min S"
+          },
+          "gyroradius_min_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Gyroradius where the field is strongest, for motion across the field; null without a field",
+            "title": "Gyroradius Min M"
+          },
+          "kind": {
+            "const": "particles",
+            "title": "Kind",
+            "type": "string"
+          },
+          "lattice": {
+            "$ref": "#/components/schemas/ParticleLattice"
+          },
+          "n_particles": {
+            "description": "Particles released; below `n_requested` if start points were scarce",
+            "title": "N Particles",
+            "type": "integer"
+          },
+          "n_reduced_accuracy": {
+            "description": "Vertices flagged as reduced accuracy",
+            "title": "N Reduced Accuracy",
+            "type": "integer"
+          },
+          "n_requested": {
+            "title": "N Requested",
+            "type": "integer"
+          },
+          "n_vertices": {
+            "title": "N Vertices",
+            "type": "integer"
+          },
+          "particle": {
+            "$ref": "#/components/schemas/Particle"
+          },
+          "path_length_m": {
+            "description": "Path length after which particles were no longer followed; below the request if it would have taken more vertices than a response may carry",
+            "title": "Path Length M",
+            "type": "number"
+          },
+          "random_seed": {
+            "title": "Random Seed",
+            "type": "integer"
+          },
+          "region": {
+            "$ref": "#/components/schemas/ParticleRegion"
+          },
+          "rigidity_T_m": {
+            "description": "Momentum over |charge|: gyroradius times field strength",
+            "title": "Rigidity T M",
+            "type": "number"
+          },
+          "speed_m_per_s": {
+            "description": "Speed of every particle, constant along its path",
+            "title": "Speed M Per S",
+            "type": "number"
+          },
+          "starts": {
+            "discriminator": {
+              "mapping": {
+                "plane": "#/components/schemas/PlaneStarts",
+                "point": "#/components/schemas/PointStarts",
+                "region": "#/components/schemas/RegionStarts"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RegionStarts"
+              },
+              {
+                "$ref": "#/components/schemas/PlaneStarts"
+              },
+              {
+                "$ref": "#/components/schemas/PointStarts"
+              }
+            ],
+            "title": "Starts"
+          },
+          "starts_rejected": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Candidate start points that were discarded and drawn again, by reason",
+            "propertyNames": {
+              "enum": [
+                "outside_region",
+                "inside_winding"
+              ]
+            },
+            "title": "Starts Rejected",
+            "type": "object"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/ParticleFieldStats"
+          },
+          "step_m": {
+            "description": "Path length between consecutive vertices of a particle",
+            "title": "Step M",
+            "type": "number"
+          },
+          "substeps": {
+            "description": "Integration steps per stored vertex",
+            "title": "Substeps",
+            "type": "integer"
+          },
+          "units": {
+            "const": "m",
+            "title": "Units",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "units",
+          "particle",
+          "speed_m_per_s",
+          "rigidity_T_m",
+          "gyroradius_min_m",
+          "gyroperiod_min_s",
+          "region",
+          "starts",
+          "random_seed",
+          "lattice",
+          "step_m",
+          "frame_interval_s",
+          "substeps",
+          "path_length_m",
+          "n_requested",
+          "n_particles",
+          "n_vertices",
+          "n_reduced_accuracy",
+          "starts_rejected",
+          "end_names",
+          "end_counts",
+          "active_coil_ids",
+          "stats",
+          "compute",
+          "arrays"
+        ],
+        "title": "ParticlesHeader",
+        "type": "object"
+      },
+      "ParticlesRequest": {
+        "additionalProperties": false,
+        "description": "Release particles and follow them under the magnetic force q v x B.",
+        "properties": {
+          "coil_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Restrict the field to these coils (per-coil view); null means all enabled coils. Every coil's winding stops particles either way",
+            "title": "Coil Ids"
+          },
+          "count": {
+            "description": "Particles to release",
+            "maximum": 2000.0,
+            "minimum": 1.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "lattice_cells": {
+            "default": 32,
+            "description": "Cells along the longest side of the region of the lattice the field is interpolated on",
+            "maximum": 64.0,
+            "minimum": 4.0,
+            "title": "Lattice Cells",
+            "type": "integer"
+          },
+          "particle": {
+            "$ref": "#/components/schemas/Particle"
+          },
+          "path_length_m": {
+            "description": "Path length after which a particle that is still moving is no longer followed",
+            "exclusiveMinimum": 0.0,
+            "title": "Path Length M",
+            "type": "number"
+          },
+          "random_seed": {
+            "default": 0,
+            "description": "Seed of the start positions and directions; the same seed repeats a run",
+            "maximum": 4294967295.0,
+            "minimum": 0.0,
+            "title": "Random Seed",
+            "type": "integer"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ParticleRegion"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Box in which particles are followed; null means the workspace"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/Scene"
+          },
+          "starts": {
+            "discriminator": {
+              "mapping": {
+                "plane": "#/components/schemas/PlaneStarts",
+                "point": "#/components/schemas/PointStarts",
+                "region": "#/components/schemas/RegionStarts"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RegionStarts"
+              },
+              {
+                "$ref": "#/components/schemas/PlaneStarts"
+              },
+              {
+                "$ref": "#/components/schemas/PointStarts"
+              }
+            ],
+            "title": "Starts"
+          }
+        },
+        "required": [
+          "scene",
+          "particle",
+          "starts",
+          "count",
+          "path_length_m"
+        ],
+        "title": "ParticlesRequest",
+        "type": "object"
+      },
       "Plane": {
         "additionalProperties": false,
         "description": "Rectangular slice: centred on `origin_m`, spanning +-half extents along\nthe unit vectors `u` and `v` (perpendicular), sampled at cell centres.",
@@ -786,6 +1298,124 @@
           "resolution_v"
         ],
         "title": "Plane",
+        "type": "object"
+      },
+      "PlaneStarts": {
+        "additionalProperties": false,
+        "description": "Start points uniformly at random on a rectangle: centred on `origin_m`,\nspanning +-half extents along the perpendicular directions `u` and `v`.\nPoints of the rectangle outside the region are not used.",
+        "properties": {
+          "half_extent_u_m": {
+            "exclusiveMinimum": 0.0,
+            "title": "Half Extent U M",
+            "type": "number"
+          },
+          "half_extent_v_m": {
+            "exclusiveMinimum": 0.0,
+            "title": "Half Extent V M",
+            "type": "number"
+          },
+          "kind": {
+            "const": "plane",
+            "title": "Kind",
+            "type": "string"
+          },
+          "origin_m": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Origin M",
+            "type": "array"
+          },
+          "u": {
+            "description": "First in-plane direction (dimensionless)",
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "U",
+            "type": "array"
+          },
+          "v": {
+            "description": "Second in-plane direction (dimensionless)",
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "V",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "origin_m",
+          "u",
+          "v",
+          "half_extent_u_m",
+          "half_extent_v_m"
+        ],
+        "title": "PlaneStarts",
+        "type": "object"
+      },
+      "PointStarts": {
+        "additionalProperties": false,
+        "description": "Every particle starts at the same point, like a small isotropic source.",
+        "properties": {
+          "kind": {
+            "const": "point",
+            "title": "Kind",
+            "type": "string"
+          },
+          "point_m": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Point M",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "point_m"
+        ],
+        "title": "PointStarts",
         "type": "object"
       },
       "PresetInfo": {
@@ -1041,6 +1671,22 @@
         "title": "QuadratureInfo",
         "type": "object"
       },
+      "RegionStarts": {
+        "additionalProperties": false,
+        "description": "Start points uniformly at random through the region.",
+        "properties": {
+          "kind": {
+            "const": "region",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "RegionStarts",
+        "type": "object"
+      },
       "Scene": {
         "additionalProperties": false,
         "properties": {
@@ -1178,6 +1824,35 @@
           "plane"
         ],
         "title": "SliceRequest",
+        "type": "object"
+      },
+      "SpeciesInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "charge_C": {
+            "title": "Charge C",
+            "type": "number"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "mass_kg": {
+            "title": "Mass Kg",
+            "type": "number"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "charge_C",
+          "mass_kg"
+        ],
+        "title": "SpeciesInfo",
         "type": "object"
       },
       "ValidationError": {
@@ -1330,6 +2005,49 @@
         ]
       }
     },
+    "/api/compute/particles": {
+      "post": {
+        "description": "Paths of charged test particles in the field of the coils, as a binary frame.\n\nThe field is sampled on a lattice through the basis cache, so a request\nthat changes only currents, polarity or enabled states computes no field.",
+        "operationId": "compute_particles_api_compute_particles_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ParticlesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/vnd.fluxlab.frame": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Binary frame: JSON `ParticlesHeader` followed by float32/uint8/uint32 arrays (see fluxlab_api.encoding)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Compute Particles",
+        "tags": [
+          "particles"
+        ]
+      }
+    },
     "/api/compute/slice": {
       "post": {
         "description": "B on a planar grid, as a binary frame.\n\nEach coil's unit-current field on the grid is cached, so requests that\nchange only currents, polarity or enabled states are a weighted sum.",
@@ -1413,6 +2131,28 @@
         "summary": "Model",
         "tags": [
           "meta"
+        ]
+      }
+    },
+    "/api/particles/model": {
+      "get": {
+        "description": "Assumptions behind the particle view, and the particles the engine knows by name.",
+        "operationId": "particle_model_api_particles_model_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParticleModelInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Particle Model",
+        "tags": [
+          "particles"
         ]
       }
     },

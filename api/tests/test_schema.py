@@ -11,7 +11,7 @@ from fluxlab_api import schema as S
 from fluxlab_api.convert import SceneError, scene_from_engine, scene_to_engine
 from fluxlab_engine import presets as P
 
-UNIT_SUFFIXES = ("_m", "_A", "_T", "_ms")
+UNIT_SUFFIXES = ("_m", "_A", "_T", "_ms", "_C", "_kg", "_J", "_s")
 # Float-valued fields that are genuinely dimensionless.
 DIMENSIONLESS = {"u", "v", "orientation_quat_xyzw", "max_rel_deviation", "accuracy_target",
                  "reduced_accuracy_fraction", "tolerance"}

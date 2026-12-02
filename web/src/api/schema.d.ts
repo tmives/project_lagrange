@@ -28,6 +28,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/compute/particles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Compute Particles
+         * @description Paths of charged test particles in the field of the coils, as a binary frame.
+         *
+         *     The field is sampled on a lattice through the basis cache, so a request
+         *     that changes only currents, polarity or enabled states computes no field.
+         */
+        post: operations["compute_particles_api_compute_particles_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/compute/slice": {
         parameters: {
             query?: never;
@@ -80,6 +103,26 @@ export interface paths {
          * @description Assumptions and accuracy statement behind every field value.
          */
         get: operations["model_api_model_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/particles/model": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Particle Model
+         * @description Assumptions behind the particle view, and the particles the engine knows by name.
+         */
+        get: operations["particle_model_api_particles_model_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -221,7 +264,7 @@ export interface components {
              * Dtype
              * @enum {string}
              */
-            dtype: "float32" | "uint8";
+            dtype: "float32" | "uint8" | "uint32";
             /** Name */
             name: string;
             /** Nbytes */
@@ -518,6 +561,260 @@ export interface components {
             result_statement: string;
         };
         /**
+         * Particle
+         * @description One kind of test particle. All particles of a request are alike.
+         */
+        Particle: {
+            /**
+             * Charge C
+             * @description Signed charge; must not be zero
+             */
+            charge_C: number;
+            /**
+             * Kinetic Energy J
+             * @description Kinetic energy, constant along the path because B does no work
+             */
+            kinetic_energy_J: number;
+            /**
+             * Mass Kg
+             * @description Rest mass
+             */
+            mass_kg: number;
+        };
+        /** ParticleFieldStats */
+        ParticleFieldStats: {
+            /** B Mag Max T */
+            B_mag_max_T: number | null;
+            /**
+             * B Mag Min T
+             * @description Smallest |B| at the lattice nodes outside the windings; null if there are none
+             */
+            B_mag_min_T: number | null;
+            /**
+             * Interpolation Error T
+             * @description Largest difference found between the interpolated field and the field itself
+             */
+            interpolation_error_T: number;
+            /**
+             * N Checked
+             * @description Points at which that difference was measured; 0 if none could be
+             */
+            n_checked: number;
+        };
+        /** ParticleLattice */
+        ParticleLattice: {
+            /**
+             * Cells
+             * @description Cells along X, Y and Z
+             */
+            cells: [
+                number,
+                number,
+                number
+            ];
+            /**
+             * Pitch M
+             * @description Largest distance between neighbouring nodes
+             */
+            pitch_m: number;
+        };
+        /**
+         * ParticleModelInfo
+         * @description What the particle view assumes, and the particles the engine knows by name.
+         */
+        ParticleModelInfo: {
+            /** Assumptions */
+            assumptions: components["schemas"]["AssumptionInfo"][];
+            /** Default Lattice Cells */
+            default_lattice_cells: number;
+            /** Max Particles */
+            max_particles: number;
+            /** Result Statement */
+            result_statement: string;
+            /** Species */
+            species: components["schemas"]["SpeciesInfo"][];
+        };
+        /**
+         * ParticleRegion
+         * @description Axis-aligned box in the world frame in which particles are followed.
+         */
+        ParticleRegion: {
+            /** Lower M */
+            lower_m: [
+                number,
+                number,
+                number
+            ];
+            /** Upper M */
+            upper_m: [
+                number,
+                number,
+                number
+            ];
+        };
+        /**
+         * ParticlesHeader
+         * @description JSON header of a binary particle frame (see `fluxlab_api.encoding`).
+         *
+         *     Per vertex, all particles back to back: `points_m` float32 [n, 3] and
+         *     `mask` uint8 [n] with bit 1 = reduced accuracy (bit 0, inside winding, is
+         *     never set: no vertex lies inside a winding).
+         *
+         *     Per particle: `particle_offsets` uint32 [n_particles + 1], particle k
+         *     being vertices particle_offsets[k] to particle_offsets[k + 1] - 1 in the
+         *     order it passes them, and `particle_end` uint8 [n_particles], why it
+         *     stopped, as an index into `end_names`.
+         *
+         *     Consecutive vertices of a particle are `step_m` apart along its path and
+         *     `frame_interval_s` apart in time (the last vertex of a particle that left
+         *     the region or reached a winding is closer). All particles have the same
+         *     speed, so vertex f of every particle is the same instant.
+         *
+         *     Positions follow from an interpolated copy of the field, not from the
+         *     quadrature behind probes, slices and arrows; `stats` says how far apart
+         *     the two were found to be.
+         */
+        ParticlesHeader: {
+            /**
+             * Active Coil Ids
+             * @description Coils summed into the field; empty means no active sources
+             */
+            active_coil_ids: string[];
+            /** Arrays */
+            arrays: components["schemas"]["ArraySpec"][];
+            compute: components["schemas"]["FieldCompute"];
+            /**
+             * End Counts
+             * @description Particles by why they stopped
+             */
+            end_counts: {
+                [key: string]: number;
+            };
+            /**
+             * End Names
+             * @description Meaning of the values in `particle_end`
+             */
+            end_names: ("box" | "winding" | "path_limit")[];
+            /**
+             * Frame Interval S
+             * @description Time between consecutive vertices of a particle
+             */
+            frame_interval_s: number;
+            /**
+             * Gyroperiod Min S
+             * @description Time of one gyration where the field is strongest
+             */
+            gyroperiod_min_s: number | null;
+            /**
+             * Gyroradius Min M
+             * @description Gyroradius where the field is strongest, for motion across the field; null without a field
+             */
+            gyroradius_min_m: number | null;
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "particles";
+            lattice: components["schemas"]["ParticleLattice"];
+            /**
+             * N Particles
+             * @description Particles released; below `n_requested` if start points were scarce
+             */
+            n_particles: number;
+            /**
+             * N Reduced Accuracy
+             * @description Vertices flagged as reduced accuracy
+             */
+            n_reduced_accuracy: number;
+            /** N Requested */
+            n_requested: number;
+            /** N Vertices */
+            n_vertices: number;
+            particle: components["schemas"]["Particle"];
+            /**
+             * Path Length M
+             * @description Path length after which particles were no longer followed; below the request if it would have taken more vertices than a response may carry
+             */
+            path_length_m: number;
+            /** Random Seed */
+            random_seed: number;
+            region: components["schemas"]["ParticleRegion"];
+            /**
+             * Rigidity T M
+             * @description Momentum over |charge|: gyroradius times field strength
+             */
+            rigidity_T_m: number;
+            /**
+             * Speed M Per S
+             * @description Speed of every particle, constant along its path
+             */
+            speed_m_per_s: number;
+            /** Starts */
+            starts: components["schemas"]["RegionStarts"] | components["schemas"]["PlaneStarts"] | components["schemas"]["PointStarts"];
+            /**
+             * Starts Rejected
+             * @description Candidate start points that were discarded and drawn again, by reason
+             */
+            starts_rejected: {
+                [key: string]: number;
+            };
+            stats: components["schemas"]["ParticleFieldStats"];
+            /**
+             * Step M
+             * @description Path length between consecutive vertices of a particle
+             */
+            step_m: number;
+            /**
+             * Substeps
+             * @description Integration steps per stored vertex
+             */
+            substeps: number;
+            /**
+             * Units
+             * @constant
+             */
+            units: "m";
+        };
+        /**
+         * ParticlesRequest
+         * @description Release particles and follow them under the magnetic force q v x B.
+         */
+        ParticlesRequest: {
+            /**
+             * Coil Ids
+             * @description Restrict the field to these coils (per-coil view); null means all enabled coils. Every coil's winding stops particles either way
+             */
+            coil_ids?: string[] | null;
+            /**
+             * Count
+             * @description Particles to release
+             */
+            count: number;
+            /**
+             * Lattice Cells
+             * @description Cells along the longest side of the region of the lattice the field is interpolated on
+             * @default 32
+             */
+            lattice_cells: number;
+            particle: components["schemas"]["Particle"];
+            /**
+             * Path Length M
+             * @description Path length after which a particle that is still moving is no longer followed
+             */
+            path_length_m: number;
+            /**
+             * Random Seed
+             * @description Seed of the start positions and directions; the same seed repeats a run
+             * @default 0
+             */
+            random_seed: number;
+            /** @description Box in which particles are followed; null means the workspace */
+            region?: components["schemas"]["ParticleRegion"] | null;
+            scene: components["schemas"]["Scene"];
+            /** Starts */
+            starts: components["schemas"]["RegionStarts"] | components["schemas"]["PlaneStarts"] | components["schemas"]["PointStarts"];
+        };
+        /**
          * Plane
          * @description Rectangular slice: centred on `origin_m`, spanning +-half extents along
          *     the unit vectors `u` and `v` (perpendicular), sampled at cell centres.
@@ -551,6 +848,64 @@ export interface components {
              * @description In-plane direction of image rows (dimensionless)
              */
             v: [
+                number,
+                number,
+                number
+            ];
+        };
+        /**
+         * PlaneStarts
+         * @description Start points uniformly at random on a rectangle: centred on `origin_m`,
+         *     spanning +-half extents along the perpendicular directions `u` and `v`.
+         *     Points of the rectangle outside the region are not used.
+         */
+        PlaneStarts: {
+            /** Half Extent U M */
+            half_extent_u_m: number;
+            /** Half Extent V M */
+            half_extent_v_m: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "plane";
+            /** Origin M */
+            origin_m: [
+                number,
+                number,
+                number
+            ];
+            /**
+             * U
+             * @description First in-plane direction (dimensionless)
+             */
+            u: [
+                number,
+                number,
+                number
+            ];
+            /**
+             * V
+             * @description Second in-plane direction (dimensionless)
+             */
+            v: [
+                number,
+                number,
+                number
+            ];
+        };
+        /**
+         * PointStarts
+         * @description Every particle starts at the same point, like a small isotropic source.
+         */
+        PointStarts: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "point";
+            /** Point M */
+            point_m: [
                 number,
                 number,
                 number
@@ -640,6 +995,17 @@ export interface components {
              */
             tolerance: number;
         };
+        /**
+         * RegionStarts
+         * @description Start points uniformly at random through the region.
+         */
+        RegionStarts: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "region";
+        };
         /** Scene */
         Scene: {
             /** Coils */
@@ -702,6 +1068,17 @@ export interface components {
             plane: components["schemas"]["Plane"];
             scene: components["schemas"]["Scene"];
         };
+        /** SpeciesInfo */
+        SpeciesInfo: {
+            /** Charge C */
+            charge_C: number;
+            /** Id */
+            id: string;
+            /** Mass Kg */
+            mass_kg: number;
+            /** Name */
+            name: string;
+        };
         /** ValidationError */
         ValidationError: {
             /** Context */
@@ -762,6 +1139,39 @@ export interface operations {
         };
         responses: {
             /** @description Binary frame: JSON `ArrowsHeader` followed by float32/uint8 arrays (see fluxlab_api.encoding) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.fluxlab.frame": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    compute_particles_api_compute_particles_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ParticlesRequest"];
+            };
+        };
+        responses: {
+            /** @description Binary frame: JSON `ParticlesHeader` followed by float32/uint8/uint32 arrays (see fluxlab_api.encoding) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -850,6 +1260,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ModelInfo"];
+                };
+            };
+        };
+    };
+    particle_model_api_particles_model_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParticleModelInfo"];
                 };
             };
         };
