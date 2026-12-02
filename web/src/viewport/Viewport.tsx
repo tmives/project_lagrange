@@ -9,6 +9,7 @@ import { sceneHalfSize, workspaceCenter } from "../state/scene";
 import { type CameraPreset, useApp } from "../state/store";
 import { ArrowLayer } from "../viz/ArrowLayer";
 import { Legend } from "../viz/Legend";
+import { ParticleLayer } from "../viz/ParticleLayer";
 import { SliceLayer } from "../viz/SliceLayer";
 import { Axes } from "./Axes";
 import { CoilMesh } from "./CoilMesh";
@@ -77,6 +78,7 @@ function SceneContents() {
   const probe = useApp((s) => s.probePosition_m);
   const slice = useApp((s) => s.results.slice.data);
   const arrows = useApp((s) => s.results.arrows.data);
+  const particles = useApp((s) => s.results.particles.data);
   const { select, setProbePosition } = useApp.getState();
   if (!scene) return null;
 
@@ -112,6 +114,14 @@ function SceneContents() {
         />
       )}
       {view.arrows.visible && arrows && <ArrowLayer result={arrows} scale={view.arrows.scale} />}
+      {view.particles.visible && particles && (
+        <ParticleLayer
+          result={particles}
+          playing={view.particles.playing}
+          speed={view.particles.speed}
+          trail={view.particles.trail}
+        />
+      )}
       {scene.coils.map((coil) => (
         <CoilMesh
           key={coil.id}

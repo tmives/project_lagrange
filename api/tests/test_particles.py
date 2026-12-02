@@ -97,7 +97,7 @@ def test_kinematics_of_a_100_eV_electron_in_the_default_coil(client, single):
     assert header["step_m"] == pytest.approx(0.4 * header["gyroradius_min_m"])
     assert header["step_m"] <= header["lattice"]["pitch_m"] and header["substeps"] == 3
     assert header["frame_interval_s"] == pytest.approx(header["step_m"] / header["speed_m_per_s"])
-    assert 0.4 <= header["path_length_m"] < 0.4 + header["step_m"]
+    assert 0.4 <= header["path_length_m"] < 0.4 + header["step_m"] and header["path_length_requested_m"] == 0.4
     # The interpolated field was checked against the field itself: within 1 % of the strongest field.
     assert stats["n_checked"] > 100
     assert 0 < stats["interpolation_error_T"] < 0.01 * stats["B_mag_max_T"]
@@ -227,7 +227,7 @@ def test_a_slow_particle_is_followed_for_a_shorter_path_not_a_coarser_one(client
     header, arrays = _particles(client, single, particle=slow, count=40, path_length_m=5.0)
     assert header["step_m"] == pytest.approx(0.4 * header["gyroradius_min_m"])
     assert header["path_length_m"] == pytest.approx((MAX_PARTICLE_FRAMES - 1) * header["step_m"])
-    assert header["path_length_m"] < 5.0
+    assert header["path_length_m"] < header["path_length_requested_m"] == 5.0
     assert max(len(path) for path in _paths(arrays)) <= MAX_PARTICLE_FRAMES
 
     # Many particles share the vertex budget.

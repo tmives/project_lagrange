@@ -2,6 +2,7 @@ import { autoSliceHalfExtent, planeNormalAxis, type SlicePlaneName, workspaceSiz
 import { ARROW_DENSITY, type ArrowView, useApp } from "../state/store";
 import { LengthInput, Row } from "../ui/fields";
 import { NumberInput } from "../ui/NumberInput";
+import { ParticleControls } from "./ParticleControls";
 import { formatLength, type LengthUnit, trimNumber } from "../units/units";
 import type { ArrowScale } from "../viz/arrows";
 import type { ColorScale } from "../viz/colormaps";
@@ -254,6 +255,8 @@ function SliceControls() {
       <p className="hint">
         Direction and strength of B for the coils chosen under “Field of”. No arrow is drawn inside a winding.
       </p>
+
+      <ParticleControls />
 
       <h2>Display</h2>
       <Row label="Coil opacity" unit="%">

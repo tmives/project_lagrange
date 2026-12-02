@@ -35,6 +35,16 @@ export function fieldToSI(value: number, unit: FieldUnit): number {
   return clean(unit === "mT" ? value / 1000 : value * TESLA_PER_GAUSS);
 }
 
+const JOULES_PER_ELECTRONVOLT = 1.602176634e-19; // exact (SI 2019)
+
+export function energyFromSI(joules: number): number {
+  return joules / JOULES_PER_ELECTRONVOLT;
+}
+
+export function energyToSI(electronvolts: number): number {
+  return electronvolts * JOULES_PER_ELECTRONVOLT;
+}
+
 /** Fixed-point string with at most `maxDecimals` decimals and no trailing zeros. */
 export function trimNumber(value: number, maxDecimals: number): string {
   if (!Number.isFinite(value)) return "—";
@@ -76,4 +86,26 @@ export const ROUNDING_FLOOR = 1e-9;
 export function formatField(tesla: number, unit: FieldUnit, scale_T = 0): string {
   if (Math.abs(tesla) < ROUNDING_FLOOR * scale_T) return "0";
   return formatSignificant(fieldFromSI(tesla, unit), 4);
+}
+
+const SI_PREFIXES: readonly (readonly [number, string])[] = [
+  [1e9, "G"],
+  [1e6, "M"],
+  [1e3, "k"],
+  [1, ""],
+  [1e-3, "m"],
+  [1e-6, "µ"],
+  [1e-9, "n"],
+  [1e-12, "p"],
+  [1e-15, "f"],
+];
+
+/** Quantity with an SI prefix chosen so that the number reads between 1 and 1000: 4.21 ns, 100 eV, 2.5 keV. */
+export function formatPrefixed(value: number, unit: string, digits = 3): string {
+  if (!Number.isFinite(value)) return "—";
+  if (value === 0) return `0 ${unit}`;
+  const magnitude = Math.abs(value);
+  const [scale, prefix] =
+    SI_PREFIXES.find(([s]) => magnitude >= s * (1 - 1e-12)) ?? SI_PREFIXES[SI_PREFIXES.length - 1]!;
+  return `${Number((value / scale).toPrecision(digits))} ${prefix}${unit}`;
 }

@@ -2,13 +2,14 @@
 // truth; display units and view settings live beside it and never alter it.
 import { create } from "zustand";
 
-import type { ArrowsResult, SliceResult } from "../api/client";
+import type { ArrowsResult, ParticlesResult, SliceResult } from "../api/client";
 import type {
   AxisProfileResponse,
   Coil,
   CoilDrive,
   CoilGeometry,
   ModelInfo,
+  ParticleModelInfo,
   PresetInfo,
   ProbeResponse,
   Scene,
@@ -18,6 +19,7 @@ import type {
 import { DEFAULT_UNITS, type DisplayUnits } from "../units/units";
 import type { ArrowScale } from "../viz/arrows";
 import type { ColorScale } from "../viz/colormaps";
+import type { TrailName } from "../viz/particles";
 import {
   defaultCoil,
   duplicateCoil,
@@ -62,12 +64,40 @@ export interface ArrowView {
   scale: ArrowScale;
 }
 
+/** Bounds of the particle settings. */
+export const PARTICLE_COUNT = { min: 1, max: 2000 } as const;
+export const PARTICLE_ENERGY_EV = { min: 1e-3, max: 1e9 } as const;
+export const PARTICLE_SPEEDS = [0.25, 0.5, 1, 2, 4] as const;
+
+export interface ParticleView {
+  visible: boolean;
+  /** false: the animation is paused where it is. */
+  playing: boolean;
+  /** Playback speed, relative to one crossing of the workspace in a few seconds. */
+  speed: number;
+  count: number;
+  /** Where particles are released: anywhere in the workspace, on the slice plane, or at the probe. */
+  seeding: "workspace" | "slice" | "probe";
+  /** Id of one of the species the server names. */
+  species: string;
+  /** Kinetic energy in electronvolts: a display unit, converted to joules for the wire. */
+  energy_eV: number;
+  trail: TrailName;
+  /** Seed of the start positions and directions; changing it releases other particles. */
+  randomSeed: number;
+}
+
 export interface ViewSettings {
   slice: SliceView;
   arrows: ArrowView;
+  particles: ParticleView;
   coilOpacity: number;
   showGrid: boolean;
   showWorkspace: boolean;
+}
+
+function prefersReducedMotion(): boolean {
+  return typeof window !== "undefined" && (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false);
 }
 
 export const DEFAULT_VIEW: ViewSettings = {
@@ -89,6 +119,17 @@ export const DEFAULT_VIEW: ViewSettings = {
     volumeDensity: 7,
     scale: "log",
   },
+  particles: {
+    visible: false,
+    playing: !prefersReducedMotion(),
+    speed: 1,
+    count: 200,
+    seeding: "workspace",
+    species: "electron",
+    energy_eV: 100,
+    trail: "short",
+    randomSeed: 0,
+  },
   coilOpacity: 0.45,
   showGrid: true,
   showWorkspace: true,
@@ -106,18 +147,21 @@ export interface Async<T> {
 export interface Results {
   slice: Async<SliceResult>;
   arrows: Async<ArrowsResult>;
+  particles: Async<ParticlesResult>;
   probe: Async<ProbeResponse>;
   profile: Async<AxisProfileResponse>;
 }
 
 const IDLE = { data: null, status: "idle", error: null } as const;
-const EMPTY_RESULTS: Results = { slice: IDLE, arrows: IDLE, probe: IDLE, profile: IDLE };
+const EMPTY_RESULTS: Results = { slice: IDLE, arrows: IDLE, particles: IDLE, probe: IDLE, profile: IDLE };
 
 export interface AppState {
   scene: Scene | null;
   presetId: string | null;
   presets: PresetInfo[];
   model: ModelInfo | null;
+  /** What the particle view assumes and the particles the server names. */
+  particleModel: ParticleModelInfo | null;
   selection: Selection;
   units: DisplayUnits;
   view: ViewSettings;
@@ -133,6 +177,7 @@ export interface AppState {
   replaceScene: (scene: Scene) => void;
   setPresets: (presets: PresetInfo[]) => void;
   setModel: (model: ModelInfo) => void;
+  setParticleModel: (particleModel: ParticleModelInfo) => void;
   setFatal: (message: string | null) => void;
   setNotice: (message: string | null) => void;
   select: (selection: Selection) => void;
@@ -146,7 +191,8 @@ export interface AppState {
   setUnits: (patch: Partial<DisplayUnits>) => void;
   setSliceView: (patch: Partial<SliceView>) => void;
   setArrowView: (patch: Partial<ArrowView>) => void;
-  setView: (patch: Partial<Omit<ViewSettings, "slice" | "arrows">>) => void;
+  setParticleView: (patch: Partial<ParticleView>) => void;
+  setView: (patch: Partial<Omit<ViewSettings, "slice" | "arrows" | "particles">>) => void;
   setProbePosition: (position: Vec3) => void;
   setCamera: (preset: CameraPreset) => void;
   setResult: <K extends keyof Results>(kind: K, patch: Partial<Results[K]>) => void;
@@ -161,6 +207,7 @@ export const useApp = create<AppState>()((set) => ({
   presetId: null,
   presets: [],
   model: null,
+  particleModel: null,
   selection: null,
   units: DEFAULT_UNITS,
   view: DEFAULT_VIEW,
@@ -184,6 +231,7 @@ export const useApp = create<AppState>()((set) => ({
   replaceScene: (scene) => set({ scene, notice: null }),
   setPresets: (presets) => set({ presets }),
   setModel: (model) => set({ model }),
+  setParticleModel: (particleModel) => set({ particleModel }),
   setFatal: (fatal) => set({ fatal }),
   setNotice: (notice) => set({ notice }),
   select: (selection) => set({ selection }),
@@ -222,6 +270,8 @@ export const useApp = create<AppState>()((set) => ({
   setUnits: (patch) => set((s) => ({ units: { ...s.units, ...patch } })),
   setSliceView: (patch) => set((s) => ({ view: { ...s.view, slice: { ...s.view.slice, ...patch } } })),
   setArrowView: (patch) => set((s) => ({ view: { ...s.view, arrows: { ...s.view.arrows, ...patch } } })),
+  setParticleView: (patch) =>
+    set((s) => ({ view: { ...s.view, particles: { ...s.view.particles, ...patch } } })),
   setView: (patch) => set((s) => ({ view: { ...s.view, ...patch } })),
   setProbePosition: (probePosition_m) => set({ probePosition_m }),
   setCamera: (preset) => set((s) => ({ camera: { preset, nonce: s.camera.nonce + 1 } })),

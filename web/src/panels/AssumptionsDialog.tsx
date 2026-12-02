@@ -4,6 +4,7 @@ import { formatSignificant } from "../units/units";
 /** What a displayed field value means: the model's assumptions and accuracy, as stated by the engine. */
 export function AssumptionsDialog({ onClose }: { onClose: () => void }) {
   const model = useApp((s) => s.model);
+  const particleModel = useApp((s) => s.particleModel);
   return (
     <div className="dialog-backdrop" onClick={onClose}>
       <div
@@ -50,6 +51,30 @@ export function AssumptionsDialog({ onClose }: { onClose: () => void }) {
               </li>
               <li>Inside a winding there is no value.</li>
             </ul>
+            {particleModel && (
+              <>
+                <h3>Moving particles</h3>
+                <p>{particleModel.result_statement}</p>
+                <table className="assumptions" data-testid="particle-assumptions">
+                  <thead>
+                    <tr>
+                      <th />
+                      <th>Assumption</th>
+                      <th>Stops holding when</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {particleModel.assumptions.map((a) => (
+                      <tr key={a.id}>
+                        <th>{a.id}</th>
+                        <td>{a.statement}</td>
+                        <td>{a.breaks_when}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
+            )}
           </>
         ) : (
           <p>Model information is not available.</p>

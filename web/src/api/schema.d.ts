@@ -736,6 +736,8 @@ export interface components {
              * @description Path length after which particles were no longer followed; below the request if it would have taken more vertices than a response may carry
              */
             path_length_m: number;
+            /** Path Length Requested M */
+            path_length_requested_m: number;
             /** Random Seed */
             random_seed: number;
             region: components["schemas"]["ParticleRegion"];

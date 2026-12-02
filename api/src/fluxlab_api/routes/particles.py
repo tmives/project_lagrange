@@ -103,6 +103,7 @@ def compute_particles(request: S.ParticlesRequest, http: Request) -> Response:
         frame_interval_s=run.frame_interval,
         substeps=run.plan.substeps,
         path_length_m=run.plan.path_length,
+        path_length_requested_m=request.path_length_m,
         n_requested=request.count,
         n_particles=paths.n_particles,
         n_vertices=int(offsets[-1]),

@@ -19,6 +19,11 @@ export type AxisProfileResponse = Schemas["AxisProfileResponse"];
 export type SliceHeader = Schemas["SliceHeader"];
 export type ArrowsHeader = Schemas["ArrowsHeader"];
 export type ModelInfo = Schemas["ModelInfo"];
+export type Particle = Schemas["Particle"];
+export type ParticleStarts = Schemas["ParticlesRequest"]["starts"];
+export type ParticlesHeader = Schemas["ParticlesHeader"];
+export type ParticleModelInfo = Schemas["ParticleModelInfo"];
+export type SpeciesInfo = Schemas["SpeciesInfo"];
 export type Health = Schemas["Health"];
 
 export type Vec3 = [number, number, number];

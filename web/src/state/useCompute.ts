@@ -11,7 +11,7 @@ import { type Results, useApp } from "./store";
 
 const DEBOUNCE_MS = 80;
 
-function run<K extends keyof Results>(
+export function run<K extends keyof Results>(
   kind: K,
   task: (signal: AbortSignal) => Promise<NonNullable<Results[K]["data"]>>,
 ): () => void {

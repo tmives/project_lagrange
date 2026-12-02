@@ -7,6 +7,10 @@ import type {
   Box,
   Health,
   ModelInfo,
+  Particle,
+  ParticleModelInfo,
+  ParticlesHeader,
+  ParticleStarts,
   Plane,
   PresetInfo,
   ProbeResponse,
@@ -103,12 +107,39 @@ export interface ArrowsResult {
   mask: Uint8Array;
 }
 
+/** What to release for a particle view; the scene and the coil selection are passed beside it. */
+export interface ParticleQuery {
+  particle: Particle;
+  starts: ParticleStarts;
+  count: number;
+  path_length_m: number;
+  random_seed: number;
+}
+
+/**
+ * Paths of charged particles. Particle k is vertices offsets[k] to
+ * offsets[k + 1] - 1, in the order it passes them, `header.step_m` of path
+ * and `header.frame_interval_s` of time apart.
+ */
+export interface ParticlesResult {
+  header: ParticlesHeader;
+  /** Positions [m], [n_vertices, 3]. */
+  points: Float32Array;
+  /** Per vertex. Bit 1: reduced accuracy. */
+  mask: Uint8Array;
+  /** [n_particles + 1]. */
+  offsets: Uint32Array;
+  /** Per particle: why it stopped, as an index into `header.end_names`. */
+  end: Uint8Array;
+}
+
 export const MASK_INSIDE_WINDING = 1;
 export const MASK_REDUCED_ACCURACY = 2;
 
 export const api = {
   health: (signal?: AbortSignal) => getJson<Health>("/api/health", signal),
   model: (signal?: AbortSignal) => getJson<ModelInfo>("/api/model", signal),
+  particleModel: (signal?: AbortSignal) => getJson<ParticleModelInfo>("/api/particles/model", signal),
   presets: (signal?: AbortSignal) => getJson<PresetInfo[]>("/api/presets", signal),
   preset: (id: string, signal?: AbortSignal) =>
     getJson<Scene>(`/api/presets/${encodeURIComponent(id)}`, signal),
@@ -164,5 +195,28 @@ export const api = {
       throw new ApiError("Arrow frame is missing an expected array", 200);
     }
     return { header, points, vector, magnitude, mask };
+  },
+
+  async particles(
+    scene: Scene,
+    query: ParticleQuery,
+    coilIds: string[] | null,
+    signal?: AbortSignal,
+  ): Promise<ParticlesResult> {
+    const response = await post("/api/compute/particles", { scene, ...query, coil_ids: coilIds }, signal);
+    const { header, arrays } = decodeFrame<ParticlesHeader>(await response.arrayBuffer());
+    const points = arrays["points_m"];
+    const mask = arrays["mask"];
+    const offsets = arrays["particle_offsets"];
+    const end = arrays["particle_end"];
+    if (
+      !(points instanceof Float32Array) ||
+      !(mask instanceof Uint8Array) ||
+      !(offsets instanceof Uint32Array) ||
+      !(end instanceof Uint8Array)
+    ) {
+      throw new ApiError("Particle frame is missing an expected array", 200);
+    }
+    return { header, points, mask, offsets, end };
   },
 };

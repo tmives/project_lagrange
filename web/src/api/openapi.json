@@ -1007,6 +1007,10 @@
             "title": "Path Length M",
             "type": "number"
           },
+          "path_length_requested_m": {
+            "title": "Path Length Requested M",
+            "type": "number"
+          },
           "random_seed": {
             "title": "Random Seed",
             "type": "integer"
@@ -1095,6 +1099,7 @@
           "frame_interval_s",
           "substeps",
           "path_length_m",
+          "path_length_requested_m",
           "n_requested",
           "n_particles",
           "n_vertices",

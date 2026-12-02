@@ -1,11 +1,12 @@
 import { useMemo } from "react";
 
 import type { Scene } from "../api/types";
-import { findCoil } from "../state/scene";
 import { useApp } from "../state/store";
 import { fieldFromSI, fieldToSI, formatSignificant, trimNumber } from "../units/units";
 import { arrowLayout } from "./arrows";
 import { colorRange, colorTicks, LOG_DECADES, NO_DATA_COLORS, REDUCED_ACCURACY_COLOR, viridisCss } from "./colormaps";
+import { cachedNote, sourceText } from "./legendText";
+import { ParticleLegend } from "./ParticleLegend";
 
 const rgb = (c: readonly number[]) => `rgb(${c.join(",")})`;
 const BAR_GRADIENT = viridisCss();
@@ -16,17 +17,6 @@ function tickLabel(value: number): string {
   const magnitude = Math.abs(value);
   if (magnitude !== 0 && (magnitude < 1e-3 || magnitude >= 1e6)) return formatSignificant(value, 2);
   return trimNumber(value, 6);
-}
-
-/** Whose field a view shows: one coil, or how many of the scene's coils are summed. */
-function sourceText(scene: Scene, source: string, active: readonly string[]): string {
-  const coil = source === "combined" ? undefined : findCoil(scene, source);
-  if (coil) return `${coil.name || coil.id} only`;
-  return `${active.length} of ${scene.coils.length} coil${scene.coils.length === 1 ? "" : "s"}, combined`;
-}
-
-function cachedNote(compute: { basis_misses: number }, active: readonly string[]): string {
-  return compute.basis_misses === 0 && active.length > 0 ? " (cached basis)" : "";
 }
 
 /** Colour scale of the field slice: what the colours mean, in which unit, on which scale. */
@@ -203,12 +193,14 @@ export function Legend() {
   const scene = useApp((s) => s.scene);
   const showSlice = useApp((s) => s.view.slice.visible);
   const showArrows = useApp((s) => s.view.arrows.visible);
-  if (!scene || (!showSlice && !showArrows)) return null;
+  const showParticles = useApp((s) => s.view.particles.visible);
+  if (!scene || (!showSlice && !showArrows && !showParticles)) return null;
 
   return (
     <div className="legend" data-testid="legend">
       {showSlice && <SliceLegend scene={scene} />}
       {showArrows && <ArrowLegend scene={scene} showSource={!showSlice} />}
+      {showParticles && <ParticleLegend scene={scene} showSource={!showSlice && !showArrows} />}
     </div>
   );
 }

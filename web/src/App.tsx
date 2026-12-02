@@ -10,6 +10,7 @@ import { StatusBar } from "./panels/StatusBar";
 import { Toolbar } from "./panels/Toolbar";
 import { useApp } from "./state/store";
 import { useCompute } from "./state/useCompute";
+import { useParticles } from "./state/useParticles";
 import { Viewport } from "./viewport/Viewport";
 
 const DEFAULT_PRESET = "single";
@@ -19,18 +20,21 @@ export function App() {
   const fatal = useApp((s) => s.fatal);
   const [showAssumptions, setShowAssumptions] = useState(false);
   useCompute();
+  useParticles();
 
   useEffect(() => {
     const controller = new AbortController();
-    const { setPresets, setModel, loadScene, setFatal } = useApp.getState();
+    const { setPresets, setModel, setParticleModel, loadScene, setFatal } = useApp.getState();
     Promise.all([
       api.presets(controller.signal),
       api.model(controller.signal),
       api.preset(DEFAULT_PRESET, controller.signal),
+      api.particleModel(controller.signal),
     ])
-      .then(([presets, model, scene]) => {
+      .then(([presets, model, scene, particleModel]) => {
         setPresets(presets);
         setModel(model);
+        setParticleModel(particleModel);
         loadScene(scene, DEFAULT_PRESET);
       })
       .catch((error: unknown) => {

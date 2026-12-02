@@ -144,6 +144,7 @@ class ParticlesHeader(WireModel):
     path_length_m: float = Field(
         description="Path length after which particles were no longer followed; below the request if it "
                     "would have taken more vertices than a response may carry")
+    path_length_requested_m: float
     n_requested: int
     n_particles: int = Field(description="Particles released; below `n_requested` if start points were scarce")
     n_vertices: int
