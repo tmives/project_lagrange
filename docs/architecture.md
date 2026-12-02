@@ -1,7 +1,8 @@
 # FluxLab architecture (V0.1)
 
 How the code in this repository is put together. The decisions behind it are in
-[ADR 0001](decisions/0001-v0.1-foundation.md); the physics is in [em-model.md](em-model.md); the wire format is in
+[ADR 0001](decisions/0001-v0.1-foundation.md) and, for field lines, [ADR 0002](decisions/0002-field-lines.md);
+the physics is in [em-model.md](em-model.md); the wire format is in
 [api.md](api.md).
 
 ```
@@ -10,15 +11,17 @@ How the code in this repository is put together. The decisions behind it are in
 │ React + React Three Fiber    │ HTTP  │ api/  FastAPI                              │
 │  state/   scene document     │──────▶│  schema/   Pydantic scene and view models  │
 │  panels/  editors, readouts  │ JSON, │  convert   wire  ⇄  engine dataclasses     │
-│  viewport/ 3D scene, Z up    │ binary│  cache     per-coil basis cache            │
+│  viewport/ 3D scene, Z up    │ binary│  cache     basis cache, field-table cache  │
 │  viz/     slice, arrows,     │ frames│  encoding  binary frames                   │
-│           legend             │       │  routes/   presets, probe, slice, arrows,  │
-│  units/   display units      │◀──────│            profile                         │
+│           field lines, legend│       │  routes/   presets, probe, slice, arrows,  │
+│  units/   display units      │◀──────│            field lines, profile            │
 └──────────────────────────────┘       ├────────────────────────────────────────────┤
                                        │ engine/  fluxlab_engine (no web, no I/O)   │
                                        │  model/     Pose, CircularCoil, Scene      │
-                                       │  fields/    Biot–Savart, kernel backend    │
-                                       │  analysis/  grids, basis, probe, validity  │
+                                       │  fields/    Biot–Savart, kernel backend,   │
+                                       │             field tables                   │
+                                       │  analysis/  grids, basis, probe, validity, │
+                                       │             field lines                    │
                                        │  presets    five scenes, drive modes       │
                                        │  reference/ closed forms (tests, reports)  │
                                        └────────────────────────────────────────────┘
@@ -45,9 +48,10 @@ How the code in this repository is put together. The decisions behind it are in
 - `fields/` — `biot_savart.py` sums filament-loop fields in each coil's local frame and rotates the result to
   world. The loop kernel sits behind the `FieldBackend` protocol; `magpylib_kernel.py` is the only module
   that imports Magpylib. The tests run the whole pipeline against a second kernel built on SciPy elliptic
-  integrals.
+  integrals. `tabulated.py` holds an interpolated table of each winding shape's field, for field lines only.
 - `analysis/` — what views are made of: plane grids and box lattices, validity masks, probes with per-coil
-  breakdown, the on-axis profile with its closed-form comparison, and the basis cache.
+  breakdown, the on-axis profile with its closed-form comparison, the basis cache, and the field-line
+  tracer with its start points.
 - `presets.py` — single coil, opposing pair, Helmholtz, anti-Helmholtz and six-coil cube, built around the
   workspace, plus the four drive modes of the cube.
 - `assumptions.py` — the assumptions and the accuracy statement as data, so the UI and the documents show
@@ -66,11 +70,27 @@ settings and the kernel. Any view is then a weighted sum of cached arrays:
 The cache is bounded by memory and evicts least-recently-used entries. Measured times are in the
 [validation report](validation/report.md).
 
+### Field lines and the field table
+
+A tracer needs B at a few points, thousands of times, which the quadrature is too slow for. A circular
+coil's field is axisymmetric, so `fields/tabulated.py` samples it once per winding shape on a (ρ, z) grid
+and interpolates. The table is keyed by shape only:
+
+- identical coils share one table;
+- moving or rotating a coil, or changing turns, current, polarity or enable, reuses it;
+- changing a winding's inner radius, outer radius or length builds a new one (about 0.3 s).
+
+`analysis/fieldlines.py` follows every line at once with fourth-order Runge–Kutta, the step set by how much
+the line turns, and records why each line ended: the edge of the traced box, a winding, its own other end
+(a closed loop), a field null, or the length limit. The table is an approximation with its own, looser
+accuracy target (1e-3); it is used for nothing but field lines. [em-model.md](em-model.md) §5 has the
+method and its error, [ADR 0002](decisions/0002-field-lines.md) the reasons.
+
 ## API
 
 FastAPI application created by `fluxlab_api.main.create_app`. Routes are plain functions that convert the
 request, call the engine, and encode the result. Field arrays travel as binary frames (float32 values, uint8
-mask); probes and profiles travel as JSON in float64. The OpenAPI document is the contract: the web client's
+masks, uint32 offsets of field lines); probes and profiles travel as JSON in float64. The OpenAPI document is the contract: the web client's
 types are generated from it, and a test fails when the committed copy is out of date.
 
 `fluxlab serve` runs the API with uvicorn on 127.0.0.1 and, if `web/dist` exists, serves the built UI from the
@@ -80,8 +100,8 @@ same origin.
 
 - `state/store.ts` — one zustand store: the scene document, selection, display units, view settings and the
   latest results. Scene edits are pure functions in `state/scene.ts`.
-- `state/useCompute.ts` — recomputes the slice, the arrow grid, the probe and the on-axis profile when their
-  inputs change.
+- `state/useCompute.ts` — recomputes the slice, the arrow grid, the field lines, the probe and the on-axis
+  profile when their inputs change.
   Requests are debounced and the newest one wins: an older request still in flight is aborted, and a failed
   request clears its result so that a stale picture cannot stay on screen.
 - `viewport/` — the 3D scene: Z-up camera with view presets, workspace box, dimensioned grid, coils as
@@ -92,18 +112,23 @@ same origin.
   and are at most 0.9 of the sample spacing long. A sample inside a winding gets no arrow, a
   reduced-accuracy value is drawn in the flag colour, and a sample at a field null (below 1e-12 of the
   largest |B| on the grid) gets no arrow because its direction would be rounding noise.
-- `panels/` — toolbar, scene tree, slice controls, coil and workspace editors, probe table, on-axis chart,
-  status bar, assumptions dialog.
+- `viz/fieldlines.ts` turns the polylines of a field-line result into what is drawn and what the legend
+  says: segments coloured per vertex by |B| (on the heatmap's scale while the slice is shown, otherwise on
+  their own) or plain, reduced-accuracy stretches in the flag colour, arrowheads along B at regular
+  distances, and counts of loops, line ends by reason and start points that gave no line.
+  `FieldLineLayer.tsx` draws them as screen-space lines with a dark halo, so they read over any slice colour.
+- `panels/` — toolbar, scene tree, slice, arrow and field-line controls, coil and workspace editors, probe
+  table, on-axis chart, status bar, assumptions dialog.
 
 ## Tests
 
 | Layer | Where | What |
 |---|---|---|
-| Physics gates G1–G8 | `engine/tests/gates` | Closed forms, an independent kernel, field invariants, multi-coil identities, presets |
-| Engine units | `engine/tests/unit` | Poses, coils, quadrature, grids, basis cache, probe, masks, drive modes, import isolation |
+| Physics gates G1–G8, G11 | `engine/tests/gates` | Closed forms, an independent kernel, field invariants, multi-coil identities, presets; the field table against the quadrature |
+| Engine units | `engine/tests/unit` | Poses, coils, quadrature, grids, basis cache, probe, masks, drive modes, field tables, the field-line tracer on analytic fields and on coils, import isolation |
 | Golden fixtures | `engine/tests/golden`, `api/tests/test_golden_http.py` | Frozen (scene, points, B) values, checked in the engine and again over HTTP |
 | API contract | `api/tests` | Schema strictness, endpoints, binary frames, cache behaviour, OpenAPI copy up to date |
-| Web units | `web/tests` | Unit conversion and formatting, colour mapping and legend ticks, arrow layout, frame decoding, scene edits, store |
+| Web units | `web/tests` | Unit conversion and formatting, colour mapping and legend ticks, arrow layout, field-line geometry and counts, frame decoding, scene edits, store |
 | End to end | `web/e2e` | The built UI against the real server in a headless browser |
 
 ## Not in V0.1

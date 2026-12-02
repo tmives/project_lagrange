@@ -9,7 +9,7 @@ from typing import Literal
 from pydantic import Field
 
 from fluxlab_api.schema.scene import DriveMode, Vec3, WireModel
-from fluxlab_api.schema.views import Box, Plane
+from fluxlab_api.schema.views import Bounds, Box, Plane, Seeds
 
 
 class Health(WireModel):
@@ -38,6 +38,8 @@ class ModelInfo(WireModel):
     reduced_accuracy_fraction: float = Field(
         description="Values within this fraction of a winding dimension of the copper are flagged")
     quadrature: QuadratureInfo
+    field_line_accuracy_target: float = Field(
+        description="Relative accuracy target of the tabulated field that field lines are traced on")
 
 
 class PresetInfo(WireModel):
@@ -73,7 +75,7 @@ class AxisProfileResponse(WireModel):
 
 class ArraySpec(WireModel):
     name: str
-    dtype: Literal["float32", "uint8"]
+    dtype: Literal["float32", "uint8", "uint32"]
     shape: list[int]
     offset: int = Field(description="Byte offset from the start of the frame payload")
     nbytes: int
@@ -129,4 +131,63 @@ class ArrowsHeader(WireModel):
     active_coil_ids: list[str] = Field(description="Coils summed into this result; empty means no active sources")
     stats: FieldStats
     compute: FieldCompute
+    arrays: list[ArraySpec]
+
+
+LineEndName = Literal["bounds", "winding", "closed", "length_limit", "field_null"]
+SeedStatusName = Literal["traced", "inside_winding", "outside_bounds", "no_field"]
+
+
+class FieldLineStats(WireModel):
+    B_mag_min_T: float | None = Field(description="Minimum |B| over the line vertices; null if there are none")
+    B_mag_max_T: float | None
+    n_reduced_accuracy: int = Field(description="Vertices flagged as reduced accuracy")
+
+
+class FieldLinesCompute(WireModel):
+    elapsed_ms: float
+    table_hits: int = Field(description="Winding shapes whose cached field table was reused")
+    table_misses: int = Field(description="Winding shapes whose field table had to be computed")
+    iterations: int = Field(description="Batched integration steps taken")
+
+
+class FieldLinesHeader(WireModel):
+    """JSON header of a binary field-line frame (see `fluxlab_api.encoding`).
+
+    Per vertex, all lines back to back: `points_m` float32 [n, 3], `B_mag_T`
+    float32 [n], and `mask` uint8 [n] with bit 1 = reduced accuracy (bit 0,
+    inside winding, is never set: no vertex lies inside a winding).
+
+    Per line: `line_offsets` uint32 [n_lines + 1], line k being vertices
+    line_offsets[k] to line_offsets[k + 1] - 1 in the direction of B;
+    `line_ends` uint8 [n_lines, 2], why the line stopped at its upstream and
+    downstream end, as an index into `line_end_names`; `line_seed` uint32
+    [n_lines], the seed each line was traced from. A closed line repeats its
+    first vertex at the end.
+
+    Per seed: `seed_status` uint8 [n_seeds], an index into
+    `seed_status_names`. Seeds that are not "traced" have no line.
+
+    Lines are traced on an interpolated table of the field, not on the
+    quadrature behind probes, slices and arrows. `accuracy_target` is the
+    relative accuracy of that table, and so of `B_mag_T`, where not flagged.
+    """
+
+    kind: Literal["fieldlines"]
+    units: Literal["T"]
+    seeds: Seeds
+    bounds_m: Bounds = Field(description="Box in which the lines were followed")
+    max_length_m: float = Field(description="Arc length after which a line was cut off, per direction")
+    closure_m: float = Field(description="Distance within which the two ends of a line were joined into a loop")
+    accuracy_target: float = Field(description="Relative accuracy target of the traced field where not flagged")
+    n_seeds: int
+    n_lines: int
+    n_vertices: int
+    line_end_names: list[LineEndName] = Field(description="Meaning of the values in `line_ends`")
+    seed_status_names: list[SeedStatusName] = Field(description="Meaning of the values in `seed_status`")
+    line_end_counts: dict[LineEndName, int] = Field(description="Line ends by reason; two ends per line")
+    seed_status_counts: dict[SeedStatusName, int]
+    active_coil_ids: list[str] = Field(description="Coils summed into this result; empty means no active sources")
+    stats: FieldLineStats
+    compute: FieldLinesCompute
     arrays: list[ArraySpec]

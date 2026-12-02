@@ -2,7 +2,7 @@
 // truth; display units and view settings live beside it and never alter it.
 import { create } from "zustand";
 
-import type { ArrowsResult, SliceResult } from "../api/client";
+import type { ArrowsResult, FieldLinesResult, SliceResult } from "../api/client";
 import type {
   AxisProfileResponse,
   Coil,
@@ -62,9 +62,35 @@ export interface ArrowView {
   scale: ArrowScale;
 }
 
+/** Bounds of the field-line seed settings; a request traces at most 512 lines. */
+export const LINE_SEEDS = {
+  coils: { min: 1, max: 256 },
+  plane: { min: 2, max: 16 },
+  volume: { min: 2, max: 8 },
+} as const;
+
+export interface LineView {
+  visible: boolean;
+  /**
+   * Where lines are started. "coils": spread over the bores of the coils whose
+   * field is shown. "slice": a grid on the slice plane. "volume": a lattice
+   * filling the workspace.
+   */
+  seeding: "coils" | "slice" | "volume";
+  /** Lines in total, shared between the coils. */
+  coilCount: number;
+  /** Seeds per side of the slice plane. */
+  planeDensity: number;
+  /** Seeds along the longest side of the workspace. */
+  volumeDensity: number;
+  /** "magnitude": coloured by |B|. "plain": one colour, for reading over the heatmap. */
+  color: "magnitude" | "plain";
+}
+
 export interface ViewSettings {
   slice: SliceView;
   arrows: ArrowView;
+  lines: LineView;
   coilOpacity: number;
   showGrid: boolean;
   showWorkspace: boolean;
@@ -89,6 +115,14 @@ export const DEFAULT_VIEW: ViewSettings = {
     volumeDensity: 7,
     scale: "log",
   },
+  lines: {
+    visible: false,
+    seeding: "coils",
+    coilCount: 48,
+    planeDensity: 6,
+    volumeDensity: 4,
+    color: "magnitude",
+  },
   coilOpacity: 0.45,
   showGrid: true,
   showWorkspace: true,
@@ -106,12 +140,13 @@ export interface Async<T> {
 export interface Results {
   slice: Async<SliceResult>;
   arrows: Async<ArrowsResult>;
+  lines: Async<FieldLinesResult>;
   probe: Async<ProbeResponse>;
   profile: Async<AxisProfileResponse>;
 }
 
 const IDLE = { data: null, status: "idle", error: null } as const;
-const EMPTY_RESULTS: Results = { slice: IDLE, arrows: IDLE, probe: IDLE, profile: IDLE };
+const EMPTY_RESULTS: Results = { slice: IDLE, arrows: IDLE, lines: IDLE, probe: IDLE, profile: IDLE };
 
 export interface AppState {
   scene: Scene | null;
@@ -146,7 +181,8 @@ export interface AppState {
   setUnits: (patch: Partial<DisplayUnits>) => void;
   setSliceView: (patch: Partial<SliceView>) => void;
   setArrowView: (patch: Partial<ArrowView>) => void;
-  setView: (patch: Partial<Omit<ViewSettings, "slice" | "arrows">>) => void;
+  setLineView: (patch: Partial<LineView>) => void;
+  setView: (patch: Partial<Omit<ViewSettings, "slice" | "arrows" | "lines">>) => void;
   setProbePosition: (position: Vec3) => void;
   setCamera: (preset: CameraPreset) => void;
   setResult: <K extends keyof Results>(kind: K, patch: Partial<Results[K]>) => void;
@@ -222,6 +258,7 @@ export const useApp = create<AppState>()((set) => ({
   setUnits: (patch) => set((s) => ({ units: { ...s.units, ...patch } })),
   setSliceView: (patch) => set((s) => ({ view: { ...s.view, slice: { ...s.view.slice, ...patch } } })),
   setArrowView: (patch) => set((s) => ({ view: { ...s.view, arrows: { ...s.view.arrows, ...patch } } })),
+  setLineView: (patch) => set((s) => ({ view: { ...s.view, lines: { ...s.view.lines, ...patch } } })),
   setView: (patch) => set((s) => ({ view: { ...s.view, ...patch } })),
   setProbePosition: (probePosition_m) => set({ probePosition_m }),
   setCamera: (preset) => set((s) => ({ camera: { preset, nonce: s.camera.nonce + 1 } })),

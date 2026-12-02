@@ -28,6 +28,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/compute/fieldlines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Compute Field Lines
+         * @description Field lines through a set of seeds, as a binary frame of polylines.
+         *
+         *     Each line is followed from its seed in both directions until it leaves
+         *     `bounds_m`, reaches a winding, closes on itself, runs into a field null
+         *     or reaches the length limit; the frame says which, per end. Lines are
+         *     traced on a table of each winding shape's field, cached between
+         *     requests, so moving coils or changing currents recomputes no field.
+         */
+        post: operations["compute_field_lines_api_compute_fieldlines_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/compute/slice": {
         parameters: {
             query?: never;
@@ -221,7 +247,7 @@ export interface components {
              * Dtype
              * @enum {string}
              */
-            dtype: "float32" | "uint8";
+            dtype: "float32" | "uint8" | "uint32";
             /** Name */
             name: string;
             /** Nbytes */
@@ -353,6 +379,41 @@ export interface components {
             units: "T";
         };
         /**
+         * BoreSeeds
+         * @description Seeds spread evenly over the bore mid-planes of the contributing coils:
+         *     the flux each coil links, whatever the arrangement.
+         */
+        BoreSeeds: {
+            /**
+             * Count
+             * @description Total number of seeds, shared equally between the coils
+             */
+            count: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "coil_bores";
+        };
+        /**
+         * Bounds
+         * @description Axis-aligned box in the world frame.
+         */
+        Bounds: {
+            /** Lower M */
+            lower_m: [
+                number,
+                number,
+                number
+            ];
+            /** Upper M */
+            upper_m: [
+                number,
+                number,
+                number
+            ];
+        };
+        /**
          * Box
          * @description Axis-aligned box in the world frame, divided into equal cells and
          *     sampled at the cell centres.
@@ -379,6 +440,18 @@ export interface components {
                 number,
                 number
             ];
+        };
+        /**
+         * BoxSeeds
+         * @description One seed at each cell centre of a box lattice.
+         */
+        BoxSeeds: {
+            box: components["schemas"]["Box"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "box";
         };
         /** Coil */
         Coil: {
@@ -462,6 +535,146 @@ export interface components {
             /** Elapsed Ms */
             elapsed_ms: number;
         };
+        /** FieldLineStats */
+        FieldLineStats: {
+            /** B Mag Max T */
+            B_mag_max_T: number | null;
+            /**
+             * B Mag Min T
+             * @description Minimum |B| over the line vertices; null if there are none
+             */
+            B_mag_min_T: number | null;
+            /**
+             * N Reduced Accuracy
+             * @description Vertices flagged as reduced accuracy
+             */
+            n_reduced_accuracy: number;
+        };
+        /** FieldLinesCompute */
+        FieldLinesCompute: {
+            /** Elapsed Ms */
+            elapsed_ms: number;
+            /**
+             * Iterations
+             * @description Batched integration steps taken
+             */
+            iterations: number;
+            /**
+             * Table Hits
+             * @description Winding shapes whose cached field table was reused
+             */
+            table_hits: number;
+            /**
+             * Table Misses
+             * @description Winding shapes whose field table had to be computed
+             */
+            table_misses: number;
+        };
+        /**
+         * FieldLinesHeader
+         * @description JSON header of a binary field-line frame (see `fluxlab_api.encoding`).
+         *
+         *     Per vertex, all lines back to back: `points_m` float32 [n, 3], `B_mag_T`
+         *     float32 [n], and `mask` uint8 [n] with bit 1 = reduced accuracy (bit 0,
+         *     inside winding, is never set: no vertex lies inside a winding).
+         *
+         *     Per line: `line_offsets` uint32 [n_lines + 1], line k being vertices
+         *     line_offsets[k] to line_offsets[k + 1] - 1 in the direction of B;
+         *     `line_ends` uint8 [n_lines, 2], why the line stopped at its upstream and
+         *     downstream end, as an index into `line_end_names`; `line_seed` uint32
+         *     [n_lines], the seed each line was traced from. A closed line repeats its
+         *     first vertex at the end.
+         *
+         *     Per seed: `seed_status` uint8 [n_seeds], an index into
+         *     `seed_status_names`. Seeds that are not "traced" have no line.
+         *
+         *     Lines are traced on an interpolated table of the field, not on the
+         *     quadrature behind probes, slices and arrows. `accuracy_target` is the
+         *     relative accuracy of that table, and so of `B_mag_T`, where not flagged.
+         */
+        FieldLinesHeader: {
+            /**
+             * Accuracy Target
+             * @description Relative accuracy target of the traced field where not flagged
+             */
+            accuracy_target: number;
+            /**
+             * Active Coil Ids
+             * @description Coils summed into this result; empty means no active sources
+             */
+            active_coil_ids: string[];
+            /** Arrays */
+            arrays: components["schemas"]["ArraySpec"][];
+            /** @description Box in which the lines were followed */
+            bounds_m: components["schemas"]["Bounds"];
+            /**
+             * Closure M
+             * @description Distance within which the two ends of a line were joined into a loop
+             */
+            closure_m: number;
+            compute: components["schemas"]["FieldLinesCompute"];
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "fieldlines";
+            /**
+             * Line End Counts
+             * @description Line ends by reason; two ends per line
+             */
+            line_end_counts: {
+                [key: string]: number;
+            };
+            /**
+             * Line End Names
+             * @description Meaning of the values in `line_ends`
+             */
+            line_end_names: ("bounds" | "winding" | "closed" | "length_limit" | "field_null")[];
+            /**
+             * Max Length M
+             * @description Arc length after which a line was cut off, per direction
+             */
+            max_length_m: number;
+            /** N Lines */
+            n_lines: number;
+            /** N Seeds */
+            n_seeds: number;
+            /** N Vertices */
+            n_vertices: number;
+            /** Seed Status Counts */
+            seed_status_counts: {
+                [key: string]: number;
+            };
+            /**
+             * Seed Status Names
+             * @description Meaning of the values in `seed_status`
+             */
+            seed_status_names: ("traced" | "inside_winding" | "outside_bounds" | "no_field")[];
+            /** Seeds */
+            seeds: components["schemas"]["BoreSeeds"] | components["schemas"]["PlaneSeeds"] | components["schemas"]["BoxSeeds"] | components["schemas"]["PointSeeds"];
+            stats: components["schemas"]["FieldLineStats"];
+            /**
+             * Units
+             * @constant
+             */
+            units: "T";
+        };
+        /**
+         * FieldLinesRequest
+         * @description Field lines through a set of seed points, each followed both ways.
+         */
+        FieldLinesRequest: {
+            /** @description Box in which lines are followed; null picks a cube around the workspace and every coil */
+            bounds_m?: components["schemas"]["Bounds"] | null;
+            /**
+             * Coil Ids
+             * @description Restrict the field to these coils (per-coil view); null means all enabled coils
+             */
+            coil_ids?: string[] | null;
+            scene: components["schemas"]["Scene"];
+            /** Seeds */
+            seeds: components["schemas"]["BoreSeeds"] | components["schemas"]["PlaneSeeds"] | components["schemas"]["BoxSeeds"] | components["schemas"]["PointSeeds"];
+        };
         /** FieldStats */
         FieldStats: {
             /** B Mag Max T */
@@ -508,6 +721,11 @@ export interface components {
             accuracy_target: number;
             /** Assumptions */
             assumptions: components["schemas"]["AssumptionInfo"][];
+            /**
+             * Field Line Accuracy Target
+             * @description Relative accuracy target of the tabulated field that field lines are traced on
+             */
+            field_line_accuracy_target: number;
             quadrature: components["schemas"]["QuadratureInfo"];
             /**
              * Reduced Accuracy Fraction
@@ -555,6 +773,32 @@ export interface components {
                 number,
                 number
             ];
+        };
+        /**
+         * PlaneSeeds
+         * @description One seed at each cell centre of a planar grid.
+         */
+        PlaneSeeds: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "plane";
+            plane: components["schemas"]["Plane"];
+        };
+        /** PointSeeds */
+        PointSeeds: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "points";
+            /** Points M */
+            points_m: [
+                number,
+                number,
+                number
+            ][];
         };
         /** PresetInfo */
         PresetInfo: {
@@ -762,6 +1006,39 @@ export interface operations {
         };
         responses: {
             /** @description Binary frame: JSON `ArrowsHeader` followed by float32/uint8 arrays (see fluxlab_api.encoding) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.fluxlab.frame": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    compute_field_lines_api_compute_fieldlines_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FieldLinesRequest"];
+            };
+        };
+        responses: {
+            /** @description Binary frame: JSON `FieldLinesHeader` followed by float32/uint8/uint32 arrays (see fluxlab_api.encoding) */
             200: {
                 headers: {
                     [name: string]: unknown;

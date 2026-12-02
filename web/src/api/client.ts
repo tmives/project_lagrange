@@ -4,13 +4,16 @@ import type {
   AppliedDriveMode,
   ArrowsHeader,
   AxisProfileResponse,
+  Bounds,
   Box,
+  FieldLinesHeader,
   Health,
   ModelInfo,
   Plane,
   PresetInfo,
   ProbeResponse,
   Scene,
+  Seeds,
   SliceHeader,
   Vec3,
 } from "./types";
@@ -103,6 +106,20 @@ export interface ArrowsResult {
   mask: Uint8Array;
 }
 
+export interface FieldLinesResult {
+  header: FieldLinesHeader;
+  /** Vertices of all lines back to back [m], [n, 3]. */
+  points: Float32Array;
+  /** |B| [T] at each vertex, [n]. */
+  magnitude: Float32Array;
+  /** Bit 1: reduced accuracy. No vertex is inside a winding. */
+  mask: Uint8Array;
+  /** Line k is vertices lineOffsets[k] to lineOffsets[k + 1] - 1, in the direction of B. */
+  lineOffsets: Uint32Array;
+  /** Why each line stopped at its upstream and downstream end: indices into header.line_end_names, [nLines, 2]. */
+  lineEnds: Uint8Array;
+}
+
 export const MASK_INSIDE_WINDING = 1;
 export const MASK_REDUCED_ACCURACY = 2;
 
@@ -164,5 +181,32 @@ export const api = {
       throw new ApiError("Arrow frame is missing an expected array", 200);
     }
     return { header, points, vector, magnitude, mask };
+  },
+
+  async fieldLines(
+    scene: Scene,
+    seeds: Seeds,
+    bounds: Bounds | null,
+    coilIds: string[] | null,
+    signal?: AbortSignal,
+  ): Promise<FieldLinesResult> {
+    const body = { scene, seeds, bounds_m: bounds, coil_ids: coilIds };
+    const response = await post("/api/compute/fieldlines", body, signal);
+    const { header, arrays } = decodeFrame<FieldLinesHeader>(await response.arrayBuffer());
+    const points = arrays["points_m"];
+    const magnitude = arrays["B_mag_T"];
+    const mask = arrays["mask"];
+    const lineOffsets = arrays["line_offsets"];
+    const lineEnds = arrays["line_ends"];
+    if (
+      !(points instanceof Float32Array) ||
+      !(magnitude instanceof Float32Array) ||
+      !(mask instanceof Uint8Array) ||
+      !(lineOffsets instanceof Uint32Array) ||
+      !(lineEnds instanceof Uint8Array)
+    ) {
+      throw new ApiError("Field-line frame is missing an expected array", 200);
+    }
+    return { header, points, magnitude, mask, lineOffsets, lineEnds };
   },
 };

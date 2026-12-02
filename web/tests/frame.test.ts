@@ -4,14 +4,17 @@ import { errorMessage } from "../src/api/client";
 import { type ArraySpec, decodeFrame } from "../src/api/frame";
 
 /** Build a frame the way api/src/fluxlab_api/encoding.py does. */
-function encode(header: Record<string, unknown>, arrays: { name: string; data: Float32Array | Uint8Array }[]) {
+function encode(
+  header: Record<string, unknown>,
+  arrays: { name: string; data: Float32Array | Uint8Array | Uint32Array }[],
+) {
   const pad = (n: number) => (8 - (n % 8)) % 8;
   const specs: ArraySpec[] = [];
   let offset = 0;
   for (const { name, data } of arrays) {
     specs.push({
       name,
-      dtype: data instanceof Float32Array ? "float32" : "uint8",
+      dtype: data instanceof Float32Array ? "float32" : data instanceof Uint32Array ? "uint32" : "uint8",
       shape: [data.length],
       offset,
       nbytes: data.byteLength,
@@ -49,6 +52,18 @@ describe("decodeFrame", () => {
     expect(Array.from(arrays["B_mag_T"]!)).toEqual(Array.from(b));
     expect(arrays["mask"]).toBeInstanceOf(Uint8Array);
     expect(Array.from(arrays["mask"]!)).toEqual([0, 1, 2, 3, 0]);
+  });
+
+  it("reads uint32 arrays, which carry the offsets of field lines", () => {
+    const offsets = new Uint32Array([0, 70, 4_000_000_000]);
+    const { arrays } = decodeFrame(
+      encode({}, [
+        { name: "mask", data: mask },
+        { name: "line_offsets", data: offsets },
+      ]),
+    );
+    expect(arrays["line_offsets"]).toBeInstanceOf(Uint32Array);
+    expect(Array.from(arrays["line_offsets"]!)).toEqual([0, 70, 4_000_000_000]);
   });
 
   it("does not copy: arrays are views on the received buffer", () => {

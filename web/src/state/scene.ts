@@ -1,5 +1,5 @@
 // Pure functions over the scene document (SI). No React, no three.js.
-import type { Box, Coil, CoilDrive, CoilGeometry, Plane, Scene, Vec3, Workspace } from "../api/types";
+import type { Bounds, Box, Coil, CoilDrive, CoilGeometry, Plane, Scene, Vec3, Workspace } from "../api/types";
 
 export type SlicePlaneName = "xy" | "xz" | "yz";
 
@@ -44,6 +44,19 @@ export function sceneHalfSize(scene: Scene): number {
 /** Default slice half-extent: 1.5x the scene half-size, rounded up to 10 mm. */
 export function autoSliceHalfExtent(scene: Scene): number {
   return Math.ceil((sceneHalfSize(scene) * 1.5) / 0.01 - 1e-9) * 0.01;
+}
+
+/**
+ * Region in which field lines are followed: the cube that the fitted slice
+ * spans, so lines and heatmap end at the same edge.
+ */
+export function traceBounds(scene: Scene): Bounds {
+  const center = workspaceCenter(scene.workspace);
+  const half = autoSliceHalfExtent(scene);
+  return {
+    lower_m: [center[0] - half, center[1] - half, center[2] - half],
+    upper_m: [center[0] + half, center[1] + half, center[2] + half],
+  };
 }
 
 export interface SliceSpec {

@@ -11,9 +11,9 @@ static magnetic field of circular air-core coils in 3D, with numbers that can be
 
 - Place coils (inner and outer diameter, length, turns, current, polarity, position, axis) around a
   workspace, 4 in (101.6 mm) cubic by default.
-- See |B| on a slice plane and the direction of B as arrows, on that plane or through the workspace. Read B
-  at a probe point with each coil's contribution, and compare a coil's on-axis field with its closed-form
-  solution.
+- See |B| on a slice plane, the direction of B as arrows on that plane or through the workspace, and field
+  lines in 3D coloured by |B|. Read B at a probe point with each coil's contribution, and compare a coil's
+  on-axis field with its closed-form solution.
 - Start from a preset: single coil, opposing pair, Helmholtz pair, anti-Helmholtz pair, or a six-coil cube
   with selectable drive modes (gradient, or uniform along X, Y or Z).
 - Work in mm or inches, mT or gauss. The model is SI throughout.
@@ -21,7 +21,8 @@ static magnetic field of circular air-core coils in 3D, with numbers that can be
 Every value is the magnetostatic field of the configured coils, modelled as uniform current density over
 their rectangular winding sections, in vacuum, with no background field. The accuracy target is 1e-4
 relative to that model. Points close to the copper are flagged as reduced accuracy, and points inside a
-winding have no value. The assumptions are listed in the app (Assumptions button) and in
+winding have no value. Field lines are drawings of the field's shape, traced on an interpolated copy of it
+that is good to 1e-3; they stop at the copper. The assumptions are listed in the app (Assumptions button) and in
 [docs/em-model.md](docs/em-model.md).
 
 FluxLab 0.1 does not compute forces, heating, electrical behaviour, dynamics or control.
@@ -43,6 +44,10 @@ uv run fluxlab serve --open  # http://127.0.0.1:8000
 
 The app opens on a single coil: ID 60 mm, OD 100 mm, 30 mm long, 200 turns, 3 A. The probe at the centre
 reads 8.958 mT.
+
+Field arrows and field lines are off at first. Switch them on in the left panel: "Show B arrows" under
+Field arrows, "Show field lines" under Field lines. Field lines start from the coil bores, the slice plane
+or a lattice in the workspace ("Start from"), and are coloured by |B| or plain ("Colour").
 
 ### Develop
 
@@ -86,14 +91,14 @@ print(probe(scene.coils, [[0.0, 0.0, 0.0]]).B)  # tesla
 | `engine/` | `fluxlab_engine`: the physics. NumPy, SciPy and Magpylib; no web code, no I/O. |
 | `api/` | `fluxlab_api`: FastAPI service and the `fluxlab` command. No physics. |
 | `web/` | React + React Three Fiber client. Renders results; computes no physics. |
-| `docs/` | [Architecture](docs/architecture.md), [EM model and validation](docs/em-model.md), [API](docs/api.md), [decisions](docs/decisions/0001-v0.1-foundation.md), [validation report](docs/validation/report.md), [status and gaps](docs/status.md). |
+| `docs/` | [Architecture](docs/architecture.md), [EM model and validation](docs/em-model.md), [API](docs/api.md), decisions ([foundation](docs/decisions/0001-v0.1-foundation.md), [field lines](docs/decisions/0002-field-lines.md)), [validation report](docs/validation/report.md), [status and gaps](docs/status.md). |
 | `tools/` | Type generation for the web client. |
 | `examples/` | Engine usage from a script. |
 
 ### Status
 
 V0.1 is in progress. The engine, the API and the single-coil view are in place, along with multi-coil
-editing, the presets and arrow grids. Field lines, arbitrary slice planes, in-viewport handles and project
+editing, the presets, arrow grids and field lines. Arbitrary slice planes, in-viewport handles and project
 save/load are not. [docs/status.md](docs/status.md) has the full list.
 
 ## Licence

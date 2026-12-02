@@ -31,6 +31,15 @@ def _arrows(client, scene, plane=None, box=None, coil_ids=None):
     return decode_frame(r.content)
 
 
+def _lines(client, scene, seeds=None, bounds=None, coil_ids=None):
+    body = {"scene": scene, "seeds": seeds or {"kind": "coil_bores", "count": 12}, "bounds_m": bounds,
+            "coil_ids": coil_ids}
+    r = client.post("/api/compute/fieldlines", json=body)
+    assert r.status_code == 200, r.text
+    assert r.headers["content-type"] == MEDIA_TYPE
+    return decode_frame(r.content)
+
+
 def test_health(client):
     body = client.get("/api/health").json()
     assert body["status"] == "ok" and body["schema_version"] == 1
@@ -43,6 +52,7 @@ def test_model_info_states_assumptions_and_accuracy(client):
     assert body["accuracy_target"] == 1e-4
     assert body["reduced_accuracy_fraction"] == pytest.approx(0.054, abs=5e-4)
     assert body["quadrature"] == {"tolerance": 1e-6, "max_order": 64}
+    assert body["field_line_accuracy_target"] == 1e-3
 
 
 def test_presets_listing(client):
@@ -369,6 +379,162 @@ def test_arrows_without_active_sources_are_zero_not_missing(client, single):
 def test_invalid_arrow_grids_are_rejected(client, single, body):
     r = client.post("/api/compute/arrows", json={"scene": single, **body})
     assert r.status_code == 422
+
+
+def test_field_lines_frame_contents(client, single):
+    header, arrays = _lines(client, single)
+    assert header["kind"] == "fieldlines" and header["units"] == "T"
+    assert header["seeds"] == {"kind": "coil_bores", "count": 12}
+    # Default bounds: the cube the UI fits its slice to.
+    assert header["bounds_m"] == {"lower_m": [-0.08] * 3, "upper_m": [0.08] * 3}
+    assert header["max_length_m"] == pytest.approx(0.32) and header["closure_m"] == pytest.approx(0.0016)
+    assert header["accuracy_target"] == 1e-3
+    assert header["active_coil_ids"] == ["c1"]
+    assert (header["n_seeds"], header["n_lines"]) == (12, 12)
+    assert header["line_end_names"] == ["bounds", "winding", "closed", "length_limit", "field_null"]
+    assert header["seed_status_names"] == ["traced", "inside_winding", "outside_bounds", "no_field"]
+    assert header["seed_status_counts"] == {"traced": 12, "inside_winding": 0, "outside_bounds": 0, "no_field": 0}
+    assert sum(header["line_end_counts"].values()) == 24 and header["line_end_counts"]["bounds"] >= 20
+
+    n = header["n_vertices"]
+    assert {s["name"]: (s["dtype"], s["shape"]) for s in header["arrays"]} == {
+        "points_m": ("float32", [n, 3]), "B_mag_T": ("float32", [n]), "mask": ("uint8", [n]),
+        "line_offsets": ("uint32", [13]), "line_ends": ("uint8", [12, 2]), "line_seed": ("uint32", [12]),
+        "seed_status": ("uint8", [12]),
+    }
+    offsets = arrays["line_offsets"]
+    assert offsets[0] == 0 and offsets[-1] == n and np.all(np.diff(offsets.astype(int)) >= 2)
+    np.testing.assert_array_equal(arrays["line_seed"], np.arange(12))
+    assert np.isfinite(arrays["points_m"]).all() and np.isfinite(arrays["B_mag_T"]).all()
+    assert np.all(np.abs(arrays["points_m"]) <= 0.08 + 1e-6)
+    assert set(np.unique(arrays["mask"])) <= {0, 2}
+    stats = header["stats"]
+    assert stats["B_mag_min_T"] == pytest.approx(float(arrays["B_mag_T"].min()), rel=1e-6)
+    assert stats["B_mag_max_T"] == pytest.approx(float(arrays["B_mag_T"].max()), rel=1e-6)
+    assert stats["n_reduced_accuracy"] == int((arrays["mask"] == 2).sum())
+
+
+def test_field_line_values_agree_with_the_probe_to_the_stated_accuracy(client, single):
+    header, arrays = _lines(client, single)
+    trusted = np.flatnonzero(arrays["mask"] == 0)[::7]
+    points = arrays["points_m"][trusted].astype(float)
+    probed = _probe(client, single, points.tolist())
+    assert not any(probed["inside_winding"])
+    np.testing.assert_allclose(arrays["B_mag_T"][trusted], probed["B_mag_T"], rtol=header["accuracy_target"])
+
+
+def test_field_lines_follow_b_and_start_at_their_seeds(client, single):
+    seeds = [[0.0, 0.0, 0.0], [0.01, 0.0, 0.0], [0.0, -0.02, 0.01]]
+    header, arrays = _lines(client, single, seeds={"kind": "points", "points_m": seeds})
+    offsets = arrays["line_offsets"]
+    for k, seed in enumerate(seeds):
+        line = arrays["points_m"][offsets[k]:offsets[k + 1]]
+        assert np.linalg.norm(line - np.array(seed), axis=1).min() < 1e-6
+        # Positive current: B runs along +z through the bore.
+        assert line[-1][2] > line[0][2]
+    # The axis line of a single coil is straight and leaves through both faces of the box.
+    axis_line = arrays["points_m"][offsets[0]:offsets[1]]
+    np.testing.assert_allclose(axis_line[:, :2], 0.0, atol=1e-9)
+    np.testing.assert_allclose(axis_line[[0, -1], 2], [-0.08, 0.08], atol=1e-6)
+    np.testing.assert_array_equal(arrays["line_ends"][0], [0, 0])
+
+
+def test_field_line_seeds_inside_copper_or_outside_the_box_are_reported(client, single):
+    seeds = [[0.0, 0.0, 0.0], [0.04, 0.0, 0.0], [0.0, 0.0, 1.0]]
+    header, arrays = _lines(client, single, seeds={"kind": "points", "points_m": seeds})
+    np.testing.assert_array_equal(arrays["seed_status"], [0, 1, 2])
+    np.testing.assert_array_equal(arrays["line_seed"], [0])
+    assert header["seed_status_counts"] == {"traced": 1, "inside_winding": 1, "outside_bounds": 1, "no_field": 0}
+    assert (header["n_seeds"], header["n_lines"]) == (3, 1)
+
+
+def test_field_lines_stop_at_the_copper_and_flag_the_approach(client, single):
+    # Seeds on a ring just inside the bore wall: these lines leave the bore close to the winding.
+    ring = [[0.029 * np.cos(a), 0.029 * np.sin(a), 0.0] for a in np.linspace(0, 2 * np.pi, 8, endpoint=False)]
+    header, arrays = _lines(client, single, seeds={"kind": "points", "points_m": ring})
+    assert header["stats"]["n_reduced_accuracy"] > 0
+    probed = _probe(client, single, arrays["points_m"][::5].astype(float).tolist())
+    # Float32 vertices on the surface itself may round to either side; nothing lies deeper.
+    inside = np.array(probed["inside_winding"])
+    on_surface = np.zeros(len(arrays["points_m"]), dtype=bool)
+    on_surface[arrays["line_offsets"][:-1]] = on_surface[arrays["line_offsets"][1:] - 1] = True
+    assert not inside[~on_surface[::5]].any()
+
+
+def test_field_line_seeding_on_a_plane_and_in_a_box(client, cube):
+    plane = xz_plane(0.04, 4)
+    header, arrays = _lines(client, cube, seeds={"kind": "plane", "plane": plane})
+    assert header["n_seeds"] == 16 and header["seeds"]["plane"]["resolution_u"] == 4
+    assert header["bounds_m"] == {"lower_m": [-0.19] * 3, "upper_m": [0.19] * 3}
+    header, arrays = _lines(client, cube, seeds={"kind": "box", "box": box(0.04, (3, 3, 2))})
+    assert header["n_seeds"] == 18 and header["n_lines"] == 18
+    # Seeds on the cell centres of the box.
+    first = arrays["points_m"][arrays["line_offsets"][0]:arrays["line_offsets"][1]]
+    assert np.linalg.norm(first - np.array([-0.04 * 2 / 3, -0.04 * 2 / 3, -0.02]), axis=1).min() < 1e-6
+
+
+def test_field_lines_respect_explicit_bounds(client, single):
+    bounds = {"lower_m": [-0.03, -0.03, -0.01], "upper_m": [0.03, 0.03, 0.02]}
+    header, arrays = _lines(client, single, seeds={"kind": "points", "points_m": [[0.0, 0.0, 0.0]]}, bounds=bounds)
+    assert header["bounds_m"] == bounds
+    np.testing.assert_allclose(arrays["points_m"][[0, -1], 2], [-0.01, 0.02], atol=1e-6)
+
+
+def test_field_lines_reuse_the_table_when_coils_move_or_currents_change(client, cube):
+    first, _ = _lines(client, cube, seeds={"kind": "coil_bores", "count": 48})
+    # Six identical windings: one table.
+    assert (first["compute"]["table_misses"], first["compute"]["table_hits"]) == (1, 0)
+    assert first["n_lines"] == 48
+
+    edited = copy.deepcopy(cube)
+    edited["coils"][0]["drive"]["current_A"] = 1.0
+    edited["coils"][1]["geometry"]["position_m"][0] -= 0.01
+    edited["coils"][2]["drive"]["polarity"] = -1
+    second, _ = _lines(client, edited, seeds={"kind": "coil_bores", "count": 48})
+    assert (second["compute"]["table_misses"], second["compute"]["table_hits"]) == (0, 1)
+    # M5 budget: 48 lines on six coils well inside a second, table included.
+    assert first["compute"]["elapsed_ms"] < 5000 and second["compute"]["elapsed_ms"] < 2000
+
+
+def test_field_lines_of_selected_coils_ignore_the_other_windings(client, cube):
+    seeds = {"kind": "coil_bores", "count": 6}
+    only, arrays = _lines(client, cube, seeds=seeds, coil_ids=["c1"])
+    assert only["active_coil_ids"] == ["c1"] and only["n_seeds"] == 6
+    # All six seeds are in the bore of c1, which sits on the +x face.
+    starts = arrays["points_m"][arrays["line_offsets"][:-1]]
+    assert only["line_end_counts"]["winding"] == 0
+    assert starts.shape == (6, 3)
+    r = client.post("/api/compute/fieldlines", json={"scene": cube, "seeds": seeds, "coil_ids": ["zz"]})
+    assert r.status_code == 422 and "zz" in r.json()["detail"]
+
+
+def test_field_lines_without_active_sources_are_an_empty_frame(client, single):
+    single["coils"][0]["drive"]["enabled"] = False
+    header, arrays = _lines(client, single, seeds={"kind": "points", "points_m": [[0.0, 0.0, 0.0]]})
+    assert header["active_coil_ids"] == [] and header["n_lines"] == 0 and header["n_vertices"] == 0
+    assert header["stats"] == {"B_mag_min_T": None, "B_mag_max_T": None, "n_reduced_accuracy": 0}
+    assert header["seed_status_counts"]["no_field"] == 1
+    np.testing.assert_array_equal(arrays["line_offsets"], [0])
+    assert arrays["points_m"].shape == (0, 3) and arrays["line_ends"].shape == (0, 2)
+
+    single["coils"][0]["drive"]["enabled"] = True
+    bores, _ = _lines(client, {**single, "coils": []})
+    assert bores["n_seeds"] == 0 and bores["n_lines"] == 0
+
+
+@pytest.mark.parametrize("body", [
+    {"seeds": {"kind": "coil_bores", "count": 0}},
+    {"seeds": {"kind": "coil_bores", "count": 513}},
+    {"seeds": {"kind": "points", "points_m": []}},
+    {"seeds": {"kind": "plane", "plane": xz_plane(0.05, 23)}},
+    {"seeds": {"kind": "box", "box": box(0.05, (9, 9, 9))}},
+    {"seeds": {"kind": "spiral", "count": 3}},
+    {"seeds": {"kind": "coil_bores", "count": 4}, "bounds_m": {"lower_m": [0, 0, 0], "upper_m": [1, 1, 0]}},
+    {},
+])
+def test_invalid_field_line_requests_are_rejected(client, single, body):
+    r = client.post("/api/compute/fieldlines", json={"scene": single, **body})
+    assert r.status_code == 422, r.text
 
 
 def test_on_axis_profile_overlays_engine_and_closed_form(client, single):

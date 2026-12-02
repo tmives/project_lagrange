@@ -13,6 +13,7 @@ MAX_RESOLUTION = 512
 MAX_PROBE_POINTS = 1000
 MAX_ARROWS_PER_AXIS = 64
 MAX_ARROWS = 32768
+MAX_FIELD_LINES = 512
 
 
 class Plane(WireModel):
@@ -66,6 +67,69 @@ class ArrowsRequest(WireModel):
             raise ValueError("give exactly one of `plane` and `box`")
         if n > MAX_ARROWS:
             raise ValueError(f"{n} samples requested; an arrow grid has at most {MAX_ARROWS}")
+        return self
+
+
+class BoreSeeds(WireModel):
+    """Seeds spread evenly over the bore mid-planes of the contributing coils:
+    the flux each coil links, whatever the arrangement."""
+
+    kind: Literal["coil_bores"]
+    count: Annotated[int, Field(ge=1, le=MAX_FIELD_LINES)] = Field(
+        description="Total number of seeds, shared equally between the coils")
+
+
+class PlaneSeeds(WireModel):
+    """One seed at each cell centre of a planar grid."""
+
+    kind: Literal["plane"]
+    plane: Plane
+
+
+class BoxSeeds(WireModel):
+    """One seed at each cell centre of a box lattice."""
+
+    kind: Literal["box"]
+    box: Box
+
+
+class PointSeeds(WireModel):
+    kind: Literal["points"]
+    points_m: Annotated[list[Vec3], Field(min_length=1, max_length=MAX_FIELD_LINES)]
+
+
+Seeds = Annotated[BoreSeeds | PlaneSeeds | BoxSeeds | PointSeeds, Field(discriminator="kind")]
+
+
+class Bounds(WireModel):
+    """Axis-aligned box in the world frame."""
+
+    lower_m: Vec3
+    upper_m: Vec3
+
+
+class FieldLinesRequest(WireModel):
+    """Field lines through a set of seed points, each followed both ways."""
+
+    scene: Scene
+    seeds: Seeds
+    bounds_m: Bounds | None = Field(
+        default=None,
+        description="Box in which lines are followed; null picks a cube around the workspace and every coil")
+    coil_ids: list[str] | None = Field(
+        default=None, description="Restrict the field to these coils (per-coil view); null means all enabled coils")
+
+    @model_validator(mode="after")
+    def _bounded_seed_count(self) -> FieldLinesRequest:
+        seeds = self.seeds
+        if isinstance(seeds, PlaneSeeds):
+            n = seeds.plane.resolution_u * seeds.plane.resolution_v
+        elif isinstance(seeds, BoxSeeds):
+            n = seeds.box.counts[0] * seeds.box.counts[1] * seeds.box.counts[2]
+        else:
+            return self
+        if n > MAX_FIELD_LINES:
+            raise ValueError(f"{n} seeds requested; a request traces at most {MAX_FIELD_LINES} lines")
         return self
 
 

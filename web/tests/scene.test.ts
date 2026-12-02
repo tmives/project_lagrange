@@ -13,6 +13,7 @@ import {
   isFilament,
   sceneHalfSize,
   slicePlane,
+  traceBounds,
   withCoilDrive,
   withCoilGeometry,
   workspaceLattice,
@@ -119,6 +120,21 @@ describe("arrow lattice in the workspace", () => {
   });
 });
 
+describe("traced region of field lines", () => {
+  it("is the cube that the fitted slice spans", () => {
+    expect(traceBounds(scene())).toEqual({ lower_m: [-0.08, -0.08, -0.08], upper_m: [0.08, 0.08, 0.08] });
+  });
+
+  it("follows the workspace centre and grows with the coils", () => {
+    const s = scene([coil("c1", [0.0708, 0, 0])]);
+    s.workspace = { ...s.workspace, bounds_m: [[0, -0.05, -0.05], [0.1, 0.05, 0.05]] };
+    const half = autoSliceHalfExtent(s);
+    const { lower_m, upper_m } = traceBounds(s);
+    expect(lower_m).toEqual([0.05 - half, -half, -half]);
+    expect(upper_m).toEqual([0.05 + half, half, half]);
+  });
+});
+
 describe("scene edits", () => {
   it("are immutable and leave other coils untouched", () => {
     const before = scene([coil("c1"), coil("c2")]);
@@ -200,6 +216,26 @@ describe("store", () => {
       scale: "linear",
     });
     expect(useApp.getState().view.slice).toBe(slice);
+    expect(useApp.getState().scene).toBe(reference);
+  });
+
+  it("field-line settings never alter the scene document, and each kind of start point keeps its own count", () => {
+    const reference = useApp.getState().scene;
+    const { slice, arrows } = useApp.getState().view;
+    expect(useApp.getState().view.lines).toEqual(DEFAULT_VIEW.lines);
+    expect(DEFAULT_VIEW.lines).toMatchObject({ visible: false, seeding: "coils", color: "magnitude" });
+    useApp.getState().setLineView({ visible: true, coilCount: 96 });
+    useApp.getState().setLineView({ seeding: "slice", color: "plain" });
+    expect(useApp.getState().view.lines).toEqual({
+      visible: true,
+      seeding: "slice",
+      coilCount: 96,
+      planeDensity: DEFAULT_VIEW.lines.planeDensity,
+      volumeDensity: DEFAULT_VIEW.lines.volumeDensity,
+      color: "plain",
+    });
+    expect(useApp.getState().view.slice).toBe(slice);
+    expect(useApp.getState().view.arrows).toBe(arrows);
     expect(useApp.getState().scene).toBe(reference);
   });
 

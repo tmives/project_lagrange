@@ -17,13 +17,37 @@ from fluxlab_api.convert import (
     scene_to_engine,
 )
 from fluxlab_api.encoding import MEDIA_TYPE, encode_frame, layout
-from fluxlab_engine import BasisCache, BoxGrid, FieldSample, PlaneGrid, evaluate, on_axis_profile, probe
-from fluxlab_engine.assumptions import ACCURACY_TARGET
+from fluxlab_engine import (
+    BasisCache,
+    BoxGrid,
+    FieldSample,
+    LineEnd,
+    PlaneGrid,
+    SeedStatus,
+    TabulatedField,
+    bore_seeds,
+    default_trace_bounds,
+    evaluate,
+    on_axis_profile,
+    probe,
+    trace_field_lines,
+)
+from fluxlab_engine.assumptions import ACCURACY_TARGET, FIELD_LINE_ACCURACY_TARGET
 
 router = APIRouter(prefix="/api", tags=["compute"])
 
 MASK_INSIDE_WINDING = 1
 MASK_REDUCED_ACCURACY = 2
+
+# Wire names of the engine's codes, in code order.
+LINE_END_NAMES: dict[LineEnd, S.LineEndName] = {
+    LineEnd.BOUNDS: "bounds", LineEnd.WINDING: "winding", LineEnd.CLOSED: "closed",
+    LineEnd.LENGTH_LIMIT: "length_limit", LineEnd.FIELD_NULL: "field_null",
+}
+SEED_STATUS_NAMES: dict[SeedStatus, S.SeedStatusName] = {
+    SeedStatus.TRACED: "traced", SeedStatus.INSIDE_WINDING: "inside_winding",
+    SeedStatus.OUTSIDE_BOUNDS: "outside_bounds", SeedStatus.NO_FIELD: "no_field",
+}
 
 
 @router.post("/probe")
@@ -163,6 +187,90 @@ def compute_arrows(request: S.ArrowsRequest, http: Request) -> Response:
         spacing_m=grid.spacing,
         active_coil_ids=[request.scene.coils[k].id for k in sample.contributing],
         stats=stats,
+        compute=compute,
+        arrays=[S.ArraySpec(**spec) for spec in layout(arrays)],
+    )
+    return Response(encode_frame(header.model_dump(), arrays), media_type=MEDIA_TYPE)
+
+
+@router.post(
+    "/compute/fieldlines",
+    response_class=Response,
+    responses=_frame_response(
+        "Binary frame: JSON `FieldLinesHeader` followed by float32/uint8/uint32 arrays (see fluxlab_api.encoding)"),
+)
+def compute_field_lines(request: S.FieldLinesRequest, http: Request) -> Response:
+    """Field lines through a set of seeds, as a binary frame of polylines.
+
+    Each line is followed from its seed in both directions until it leaves
+    `bounds_m`, reaches a winding, closes on itself, runs into a field null
+    or reaches the length limit; the frame says which, per end. Lines are
+    traced on a table of each winding shape's field, cached between
+    requests, so moving coils or changing currents recomputes no field.
+    """
+    start = time.perf_counter()
+    scene = scene_to_engine(request.scene)
+    include = coil_indices(request.scene, request.coil_ids)
+    if request.bounds_m is None:
+        lower, upper = default_trace_bounds(scene)
+    else:
+        lower, upper = (np.array(corner, dtype=float) for corner in (request.bounds_m.lower_m,
+                                                                     request.bounds_m.upper_m))
+        if not np.all(upper > lower):
+            raise SceneError("bounds_m: upper_m must exceed lower_m on every axis")
+
+    seeds = request.seeds
+    if isinstance(seeds, S.BoreSeeds):
+        points = bore_seeds(scene.coils, seeds.count, include)
+    elif isinstance(seeds, S.PlaneSeeds):
+        points = plane_to_engine(seeds.plane).points().reshape(-1, 3)
+    elif isinstance(seeds, S.BoxSeeds):
+        points = box_to_engine(seeds.box).points().reshape(-1, 3)
+    else:
+        points = np.array(seeds.points_m, dtype=float)
+
+    field = TabulatedField(scene.coils, lower, upper, include, http.app.state.table_cache)
+    lines = trace_field_lines(field, points, lower, upper)
+    compute = S.FieldLinesCompute(elapsed_ms=(time.perf_counter() - start) * 1e3, table_hits=field.table_hits,
+                                  table_misses=field.table_misses, iterations=lines.iterations)
+
+    end_names: list[S.LineEndName] = [LINE_END_NAMES[code] for code in sorted(LineEnd)]
+    status_names: list[S.SeedStatusName] = [SEED_STATUS_NAMES[code] for code in sorted(SeedStatus)]
+    end_counts: dict[S.LineEndName, int] = {
+        name: int((lines.ends == code).sum()) for code, name in enumerate(end_names)}
+    status_counts: dict[S.SeedStatusName, int] = {
+        name: int((lines.seed_status == code).sum()) for code, name in enumerate(status_names)}
+    arrays = [
+        ("points_m", lines.points.astype(np.float32)),
+        ("B_mag_T", lines.magnitude.astype(np.float32)),
+        ("mask", (lines.reduced_accuracy * MASK_REDUCED_ACCURACY).astype(np.uint8)),
+        ("line_offsets", lines.offsets.astype(np.uint32)),
+        ("line_ends", lines.ends.astype(np.uint8)),
+        ("line_seed", lines.seed_index.astype(np.uint32)),
+        ("seed_status", lines.seed_status.astype(np.uint8)),
+    ]
+    has_vertices = len(lines.points) > 0
+    header = S.FieldLinesHeader(
+        kind="fieldlines",
+        units="T",
+        seeds=seeds,
+        bounds_m=S.Bounds(lower_m=tuple(lower.tolist()), upper_m=tuple(upper.tolist())),
+        max_length_m=lines.max_length,
+        closure_m=lines.closure,
+        accuracy_target=FIELD_LINE_ACCURACY_TARGET,
+        n_seeds=len(points),
+        n_lines=lines.n_lines,
+        n_vertices=len(lines.points),
+        line_end_names=end_names,
+        seed_status_names=status_names,
+        line_end_counts=end_counts,
+        seed_status_counts=status_counts,
+        active_coil_ids=[request.scene.coils[k].id for k in field.contributing],
+        stats=S.FieldLineStats(
+            B_mag_min_T=float(lines.magnitude.min()) if has_vertices else None,
+            B_mag_max_T=float(lines.magnitude.max()) if has_vertices else None,
+            n_reduced_accuracy=int(lines.reduced_accuracy.sum()),
+        ),
         compute=compute,
         arrays=[S.ArraySpec(**spec) for spec in layout(arrays)],
     )

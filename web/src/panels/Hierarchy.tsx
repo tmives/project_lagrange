@@ -1,5 +1,5 @@
 import { autoSliceHalfExtent, planeNormalAxis, type SlicePlaneName, workspaceSize } from "../state/scene";
-import { ARROW_DENSITY, type ArrowView, useApp } from "../state/store";
+import { ARROW_DENSITY, type ArrowView, LINE_SEEDS, type LineView, useApp } from "../state/store";
 import { LengthInput, Row } from "../ui/fields";
 import { NumberInput } from "../ui/NumberInput";
 import { formatLength, type LengthUnit, trimNumber } from "../units/units";
@@ -12,6 +12,31 @@ const PLANE_LABELS: Record<SlicePlaneName, string> = {
   xy: "XY (horizontal, through Z)",
 };
 const AXIS_NAMES = ["X", "Y", "Z"] as const;
+
+/** The one number that sets how many lines are started, per way of starting them. */
+const LINE_SEED_SETTINGS = {
+  coils: {
+    key: "coilCount",
+    label: "Lines",
+    unit: undefined,
+    description: "Number of field lines, shared between the coils",
+    limits: LINE_SEEDS.coils,
+  },
+  slice: {
+    key: "planeDensity",
+    label: "Density",
+    unit: "/side",
+    description: "Start points per side of the slice",
+    limits: LINE_SEEDS.plane,
+  },
+  volume: {
+    key: "volumeDensity",
+    label: "Density",
+    unit: "/side",
+    description: "Start points along the longest workspace side",
+    limits: LINE_SEEDS.volume,
+  },
+} as const;
 
 function workspaceSummary(size: readonly number[], unit: LengthUnit): string {
   const sides = size.map((v) => formatLength(v, unit));
@@ -91,13 +116,16 @@ function SliceControls() {
   const slice = useApp((s) => s.view.slice);
   const view = useApp((s) => s.view);
   const arrows = view.arrows;
+  const lines = view.lines;
   const lengthUnit = useApp((s) => s.units.length);
-  const { setSliceView, setArrowView, setView } = useApp.getState();
+  const { setSliceView, setArrowView, setLineView, setView } = useApp.getState();
   if (!scene) return null;
   const normal = AXIS_NAMES[planeNormalAxis(slice.plane)];
   const autoExtent = autoSliceHalfExtent(scene);
   const onPlane = arrows.placement === "slice";
   const densityLimits = onPlane ? ARROW_DENSITY.plane : ARROW_DENSITY.volume;
+  const seedSetting = LINE_SEED_SETTINGS[lines.seeding];
+  const seedLimits = seedSetting.limits;
 
   return (
     <section className="panel-section">
@@ -253,6 +281,58 @@ function SliceControls() {
       </Row>
       <p className="hint">
         Direction and strength of B for the coils chosen under “Field of”. No arrow is drawn inside a winding.
+      </p>
+
+      <h2>Field lines</h2>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={lines.visible}
+          onChange={(e) => setLineView({ visible: e.currentTarget.checked })}
+          data-testid="lines-visible"
+        />
+        Show field lines
+      </label>
+      <Row label="Start from">
+        <select
+          value={lines.seeding}
+          onChange={(e) => setLineView({ seeding: e.currentTarget.value as LineView["seeding"] })}
+          data-testid="lines-seeding"
+        >
+          <option value="coils">Coil bores</option>
+          <option value="slice">Slice plane</option>
+          <option value="volume">Workspace</option>
+        </select>
+      </Row>
+      <Row label={seedSetting.label} unit={seedSetting.unit}>
+        <NumberInput
+          // Keyed by seeding so a half-typed value never carries over to the other setting.
+          key={lines.seeding}
+          label={seedSetting.description}
+          testId="lines-density"
+          integer
+          value={lines[seedSetting.key]}
+          format={(v) => trimNumber(v, 0)}
+          validate={(v) =>
+            v >= seedLimits.min && v <= seedLimits.max ? null : `Between ${seedLimits.min} and ${seedLimits.max}`
+          }
+          onCommit={(v) => setLineView({ [seedSetting.key]: v })}
+        />
+      </Row>
+      <Row label="Colour">
+        <select
+          value={lines.color}
+          onChange={(e) => setLineView({ color: e.currentTarget.value as LineView["color"] })}
+          data-testid="lines-color"
+        >
+          <option value="magnitude">By |B|</option>
+          <option value="plain">Plain</option>
+        </select>
+      </Row>
+      <p className="hint">
+        Curves that follow B both ways from each start point, for the coils chosen under “Field of”. They stop at a
+        winding. How close the lines are depends on where they start, not on field strength: read strength from the
+        colour.
       </p>
 
       <h2>Display</h2>

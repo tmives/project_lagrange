@@ -82,6 +82,12 @@ class AdaptiveDiscretization:
         n = levels[np.minimum(idx, len(levels) - 1)]
         return np.where(clearance > 0, n, self.inside_order)
 
+    @property
+    def capped_fraction(self) -> float:
+        """Clearance, as a fraction of a winding dimension, below which the cap binds."""
+        levels = _ORDERS[_ORDERS <= self.max_order]
+        return float(0.5 * np.sinh(np.log(1.0 / self.tolerance) / (2 * levels[-1])))
+
     def is_capped(self, clearance: np.ndarray, size: float) -> np.ndarray:
         """True where the cap prevents reaching `tolerance` (reduced accuracy)."""
         clearance = np.asarray(clearance, dtype=float)

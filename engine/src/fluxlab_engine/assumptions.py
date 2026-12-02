@@ -36,6 +36,12 @@ ASSUMPTIONS: tuple[Assumption, ...] = (
 #: Relative accuracy target for values that are neither masked nor flagged.
 ACCURACY_TARGET = 1e-4
 
+#: Relative accuracy target of the tabulated field that field lines are traced
+#: on (`fields.tabulated`), where it is not flagged. Looser than
+#: `ACCURACY_TARGET`: it positions a drawn line and colours it, and is never
+#: the source of a probe, slice or arrow value.
+FIELD_LINE_ACCURACY_TARGET = 1e-3
+
 RESULT_STATEMENT = (
     "A displayed value is the magnetostatic field of the configured coils, modelled as uniform current "
     "density over their rectangular winding sections, in vacuum, with no background field, evaluated to "
@@ -47,7 +53,4 @@ RESULT_STATEMENT = (
 def reduced_accuracy_fraction() -> float:
     """Clearance, as a fraction of a winding dimension, below which the default
     quadrature cap binds and values are flagged (about 0.054)."""
-    import math
-
-    d = DEFAULT_DISCRETIZATION
-    return 0.5 * math.sinh(math.log(1.0 / d.tolerance) / (2 * d.max_order))
+    return DEFAULT_DISCRETIZATION.capped_fraction

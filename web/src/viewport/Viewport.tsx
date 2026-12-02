@@ -2,12 +2,17 @@ import "./zup";
 
 import { GizmoHelper, GizmoViewport, OrbitControls } from "@react-three/drei";
 import { Canvas, useThree } from "@react-three/fiber";
-import { Component, type ReactNode, useEffect } from "react";
+import { Component, type ReactNode, useEffect, useMemo } from "react";
 import * as THREE from "three";
 
+import type { FieldLinesResult } from "../api/client";
+import type { SliceHeader } from "../api/types";
 import { sceneHalfSize, workspaceCenter } from "../state/scene";
 import { type CameraPreset, useApp } from "../state/store";
 import { ArrowLayer } from "../viz/ArrowLayer";
+import { FieldLineLayer } from "../viz/FieldLineLayer";
+import type { ColorScale } from "../viz/colormaps";
+import { type LineColoring, lineColorRange } from "../viz/fieldlines";
 import { Legend } from "../viz/Legend";
 import { SliceLayer } from "../viz/SliceLayer";
 import { Axes } from "./Axes";
@@ -69,6 +74,16 @@ function ProbeMarker({ position, size }: { position: [number, number, number]; s
   );
 }
 
+function FieldLines({ result, slice, scale, coloring }: {
+  result: FieldLinesResult;
+  slice: SliceHeader | null;
+  scale: ColorScale;
+  coloring: LineColoring;
+}) {
+  const { range } = useMemo(() => lineColorRange(result.header, slice, scale), [result, slice, scale]);
+  return <FieldLineLayer result={result} range={range} coloring={coloring} />;
+}
+
 function SceneContents() {
   const scene = useApp((s) => s.scene);
   const selection = useApp((s) => s.selection);
@@ -77,6 +92,7 @@ function SceneContents() {
   const probe = useApp((s) => s.probePosition_m);
   const slice = useApp((s) => s.results.slice.data);
   const arrows = useApp((s) => s.results.arrows.data);
+  const lines = useApp((s) => s.results.lines.data);
   const { select, setProbePosition } = useApp.getState();
   if (!scene) return null;
 
@@ -112,6 +128,14 @@ function SceneContents() {
         />
       )}
       {view.arrows.visible && arrows && <ArrowLayer result={arrows} scale={view.arrows.scale} />}
+      {view.lines.visible && lines && (
+        <FieldLines
+          result={lines}
+          slice={view.slice.visible ? (slice?.header ?? null) : null}
+          scale={view.slice.scale}
+          coloring={view.lines.color}
+        />
+      )}
       {scene.coils.map((coil) => (
         <CoilMesh
           key={coil.id}

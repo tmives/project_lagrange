@@ -2,11 +2,11 @@
 // "FLXB", uint32 header length, UTF-8 JSON header, then arrays aligned to
 // 8 bytes. Arrays are returned as views on the received buffer (no copy).
 
-export type FrameArray = Float32Array | Uint8Array;
+export type FrameArray = Float32Array | Uint8Array | Uint32Array;
 
 export interface ArraySpec {
   name: string;
-  dtype: "float32" | "uint8";
+  dtype: "float32" | "uint8" | "uint32";
   shape: number[];
   offset: number;
   nbytes: number;
@@ -40,6 +40,9 @@ export function decodeFrame<H extends { arrays: ArraySpec[] }>(buffer: ArrayBuff
     } else if (spec.dtype === "uint8") {
       if (spec.nbytes !== count) throw new Error(`Array ${spec.name}: size does not match shape`);
       arrays[spec.name] = new Uint8Array(buffer, start, count);
+    } else if (spec.dtype === "uint32") {
+      if (spec.nbytes !== count * 4) throw new Error(`Array ${spec.name}: size does not match shape`);
+      arrays[spec.name] = new Uint32Array(buffer, start, count);
     } else {
       throw new Error(`Array ${spec.name}: unsupported dtype`);
     }

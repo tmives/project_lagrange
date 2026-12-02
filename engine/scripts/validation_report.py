@@ -9,6 +9,7 @@ in CI; this report shows the margins behind them and the timings.
 
 from __future__ import annotations
 
+import math
 import os
 import platform
 import time
@@ -24,18 +25,25 @@ from fluxlab_engine import (
     BasisCache,
     CircularCoil,
     Discretization,
+    LineEnd,
     PlaneGrid,
     Pose,
+    TableCache,
+    TabulatedField,
+    TraceSettings,
+    bore_seeds,
+    default_trace_bounds,
     evaluate,
     field_B,
     on_axis_profile,
     probe,
     reduced_accuracy,
+    trace_field_lines,
     validity,
     winding_clearance,
 )
 from fluxlab_engine import presets as P
-from fluxlab_engine.assumptions import ACCURACY_TARGET, reduced_accuracy_fraction
+from fluxlab_engine.assumptions import ACCURACY_TARGET, FIELD_LINE_ACCURACY_TARGET, reduced_accuracy_fraction
 from fluxlab_engine.reference import analytic as ref
 
 OUT = Path(__file__).resolve().parents[2] / "docs" / "validation"
@@ -52,6 +60,24 @@ SHAPES = {
     "Solid block 10/100 × 100": (0.005, 0.050, 0.100),
     "Thin ring 90/100 × 5": (0.045, 0.050, 0.005),
 }
+
+# Windings with one dimension of zero size, which the field table handles as sheets.
+SHEET_SHAPES = {
+    "Single-layer solenoid 80/80 × 60": (0.040, 0.040, 0.060),
+    "Flat spiral 20/100 × 0": (0.010, 0.050, 0.0),
+}
+
+LINE_COUNT = 48
+LINE_CASES = [
+    ("Single coil", "single", None),
+    ("Opposing pair", "opposing-pair", None),
+    ("Helmholtz pair", "helmholtz", None),
+    ("Anti-Helmholtz pair", "anti-helmholtz", None),
+    ("Six-coil cube, gradient", "six-coil-cube", "gradient"),
+    ("Six-coil cube, uniform_x", "six-coil-cube", "uniform_x"),
+]
+# Ten times finer than the default in every step limit: the yardstick for the tracer's own error.
+FINE_TRACE = TraceSettings(turn=math.radians(0.3), max_step=1 / 400, min_step=1 / 40000)
 
 
 def axis_points(z):
@@ -181,6 +207,81 @@ def timing_rows():
     return rows, mismatch
 
 
+def table_rows():
+    """Field table against the quadrature it interpolates, near the copper and out to several coil sizes."""
+    rows = []
+    for name, (r1, r2, length) in {**SHAPES, **SHEET_SHAPES}.items():
+        coil = CircularCoil("c", Pose.identity(), r1, r2, length, 100, 1.0)
+        reach = 6 * r2 + length
+        far = np.random.default_rng(12).uniform(-reach, reach, (5000, 3))
+        pts = np.concatenate([near_winding_sample(coil, 20000, 11), far])
+        cache = TableCache()
+        sample = TabulatedField([coil], pts.min(axis=0), pts.max(axis=0), cache=cache).sample(pts)
+        outside = sample.margin > 0
+        trusted = outside & ~sample.reduced_accuracy
+        error = rel_err(sample.B[trusted], field_B([coil], pts[trusted]))
+        rows.append((name, error.max(), int(trusted.sum()), sample.reduced_accuracy[outside].mean(),
+                     cache.nbytes / 1e6))
+    return rows
+
+
+def polyline_deviation(line, yardstick):
+    """Largest distance from a vertex of `line` to the polyline `yardstick`."""
+    a, b = yardstick[:-1], yardstick[1:]
+    ab = b - a
+    worst = 0.0
+    for chunk in np.array_split(line, max(1, len(line) // 200)):
+        ap = chunk[:, None, :] - a[None]
+        t = np.clip(np.einsum("ijk,jk->ij", ap, ab) / np.maximum(np.einsum("jk,jk->j", ab, ab), 1e-300), 0, 1)
+        worst = max(worst, np.linalg.norm(ap - t[..., None] * ab[None], axis=2).min(axis=1).max())
+    return worst
+
+
+def line_row(label, scene):
+    lower, upper = default_trace_bounds(scene)
+    seeds = bore_seeds(scene.coils, LINE_COUNT)
+
+    def build(cache):
+        return TabulatedField(scene.coils, lower, upper, cache=cache)
+
+    cold = best_of(lambda: build(TableCache()), repeat=2)
+    cache = TableCache()
+    field = build(cache)
+    warm = best_of(lambda: trace_field_lines(build(cache), seeds, lower, upper), repeat=5)
+    lines = trace_field_lines(field, seeds, lower, upper)
+    fine = trace_field_lines(field, seeds, lower, upper, FINE_TRACE)
+    deviation = np.array([polyline_deviation(lines.line(k), fine.line(k)) for k in range(lines.n_lines)])
+    worst = int(deviation.argmax())
+    cut_off = (lines.ends == LineEnd.LENGTH_LIMIT).any(axis=1)
+    return {
+        "label": label, "side": float((upper - lower).max()), "lines": lines.n_lines,
+        "vertices": len(lines.points), "closed": int(lines.closed.sum()),
+        "ends": {end: int((lines.ends == end).sum()) for end in LineEnd},
+        "table": cold, "trace": warm, "tables": len(cache), "median": float(np.median(deviation)),
+        "worst": float(deviation[worst]), "within": int((deviation < 1e-3).sum()),
+        "graze": grazing_clearance(field, lines.line(worst), fine, worst),
+        "cut_off": int(cut_off.sum()), "cut_off_worst": float(deviation[cut_off].max()) if cut_off.any() else 0.0,
+    }
+
+
+def line_rows():
+    """The UI's default field lines for each preset: what they are, what they cost, how well they are traced."""
+    return [line_row(label, P.build_preset(preset_id, drive_mode=mode)) for label, preset_id, mode in LINE_CASES]
+
+
+def grazing_clearance(field, line, fine, k):
+    """Where the finer trace of line `k` ends on a winding and `line` carries on: the clearance of `line` there."""
+    margin = field.sample(line).margin
+    found = None
+    for end, reason in zip(fine.line(k)[[0, -1]], fine.ends[k], strict=True):
+        if reason != LineEnd.WINDING:
+            continue
+        nearest = int(np.linalg.norm(line - end, axis=1).argmin())
+        if 0 < nearest < len(line) - 1:
+            found = margin[nearest] if found is None else min(found, margin[nearest])
+    return found
+
+
 def plots(z, b, exact, bt, thick):
     import matplotlib
 
@@ -236,13 +337,15 @@ def main() -> None:
     sol = independent_solenoid()
     presets = preset_rows()
     timings, mismatch = timing_rows()
+    tables = table_rows()
+    traced = line_rows()
     plots(z, b, exact, bt, thick)
 
     lines = [
         "# FluxLab V0.1 validation report",
         "",
         "Generated by `engine/scripts/validation_report.py`; every number below was measured by that run.",
-        "The pass/fail gates are the tests in `engine/tests/gates` (G1–G8), which CI runs on every change.",
+        "The pass/fail gates are the tests in `engine/tests/gates` (G1–G8 and G11), which CI runs on every change.",
         "",
         f"- Engine {fluxlab_engine.__version__}, Magpylib {magpy.__version__}, NumPy {np.__version__}, "
         f"Python {platform.python_version()}",
@@ -313,6 +416,56 @@ def main() -> None:
         "The plan's budget for a full-resolution slice after a geometry change is 500 ms. The cube view the UI opens",
         "with is inside it; a tighter slice with a larger share of samples near copper is not, because those",
         "samples need high quadrature orders.",
+        "",
+        "## Field lines (G11)",
+        "",
+        "Field lines are traced on a table of each winding shape's field, interpolated, not on the quadrature.",
+        f"The table's target is {FIELD_LINE_ACCURACY_TARGET:.0e} relative to the quadrature at every point it does "
+        "not flag: ten times looser",
+        f"than the {ACCURACY_TARGET:.0e} target of slices, arrows and the probe, which do not use the table.",
+        "",
+        "Maximum local relative error |ΔB|/|B| of the table against the default quadrature, at random points within",
+        "1.5 winding sizes of the copper plus 5 000 points out to six coil radii. *Flagged* is the share of the",
+        "points outside the winding that the table marks as reduced accuracy.",
+        "",
+        "| Shape (ID/OD × length, mm) | Table, unflagged | Points | Flagged | Table size |",
+        "|---|---|---|---|---|",
+        *[f"| {name} | {error:.1e} | {count} | {share * 100:.1f} % | {megabytes:.1f} MB |"
+          for name, error, count, share, megabytes in tables],
+        "",
+        f"The UI's default lines for each preset as shipped: {LINE_COUNT} start points spread over the coil bores, "
+        "traced in a cube around",
+        "the scene. *Table* is the one-off cost of building the field tables, paid again only when a winding's",
+        "shape changes or the scene grows well beyond what the table covers; *trace* is every later request (moved",
+        "coils, currents, polarity, other start points).",
+        "",
+        "| Preset | Cube side | Lines | Vertices | Closed loops | Ends: bounds / winding / length limit / null "
+        "| Tables | Table | Trace |",
+        "|---|---|---|---|---|---|---|---|---|",
+        *[f"| {r['label']} | {r['side'] * 1e3:.0f} mm | {r['lines']} | {r['vertices']} | {r['closed']} | "
+          f"{r['ends'][LineEnd.BOUNDS]} / {r['ends'][LineEnd.WINDING]} / {r['ends'][LineEnd.LENGTH_LIMIT]} / "
+          f"{r['ends'][LineEnd.FIELD_NULL]} | {r['tables']} | {r['table'] * 1e3:.0f} ms | {r['trace'] * 1e3:.0f} ms |"
+          for r in traced],
+        "",
+        "The plan's budget for field lines is 1 s; the prototype tracer took about 5 s for the six-coil cube.",
+        "",
+        "Error of the tracer's steps: the distance from each line to the same line traced with every step limit ten",
+        "times finer, on the same table.",
+        "",
+        "| Preset | Median over lines | Lines within 1 mm | Worst line |",
+        "|---|---|---|---|",
+        *[f"| {r['label']} | {r['median'] * 1e3:.3f} mm | {r['within']} of {r['lines']} | {r['worst'] * 1e3:.2f} mm |"
+          for r in traced],
+        "",
+        "Where the worst line is far from the median:",
+        "",
+        *[f"- {r['label']}: the worst line passes {r['graze'] * 1e3:.3f} mm from the copper at the point where the "
+          "finer trace ends on the winding. Which side of a winding corner such a line passes is decided by less "
+          "than a step."
+          for r in traced if r["worst"] > 1e-3 and r["graze"] is not None],
+        *[f"- {r['label']}: the {r['cut_off']} lines that wind around the scene without closing, and are cut off "
+          f"at the length limit, accumulate error over their whole length: up to {r['cut_off_worst'] * 1e3:.2f} mm."
+          for r in traced if r["cut_off"] and r["cut_off_worst"] > 1e-3],
         "",
         "## Not yet validated",
         "",

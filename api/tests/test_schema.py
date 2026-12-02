@@ -14,7 +14,7 @@ from fluxlab_engine import presets as P
 UNIT_SUFFIXES = ("_m", "_A", "_T", "_ms")
 # Float-valued fields that are genuinely dimensionless.
 DIMENSIONLESS = {"u", "v", "orientation_quat_xyzw", "max_rel_deviation", "accuracy_target",
-                 "reduced_accuracy_fraction", "tolerance"}
+                 "reduced_accuracy_fraction", "tolerance", "field_line_accuracy_target"}
 
 
 def _models() -> list[type[BaseModel]]:
