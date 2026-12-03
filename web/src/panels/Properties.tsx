@@ -7,9 +7,11 @@ import { NumberInput } from "../ui/NumberInput";
 import {
   densityFromSI,
   densityToSI,
+  formatCurrentDensity,
   formatForce,
   formatGradient,
   formatLength,
+  formatPower,
   formatSignificant,
   gradientUnit,
   massFromSI,
@@ -28,6 +30,8 @@ const AXIS_PRESETS: { label: string; axis: Vec3 }[] = [
 
 function CoilProperties({ coil }: { coil: Coil }) {
   const lengthUnit = useApp((s) => s.units.length);
+  const holding = useApp((s) => s.hold.active);
+  const copper = useApp((s) => s.results.copper.data?.coils.find((c) => c.coil_id === coil.id) ?? null);
   const { updateGeometry, updateDrive, renameCoil } = useApp.getState();
   const g = coil.geometry;
   const d = coil.drive;
@@ -184,6 +188,19 @@ function CoilProperties({ coil }: { coil: Coil }) {
           onCommit={(turns) => updateGeometry(coil.id, { turns })}
         />
       </Row>
+      {!filament && (
+        <Row label="Copper fill">
+          <NumberInput
+            label="Copper fill factor"
+            testId="coil-fill-factor"
+            value={g.fill_factor}
+            format={(v) => trimNumber(v, 3)}
+            step={0.05}
+            validate={(v) => (v > 0 && v <= 1 ? null : "Between 0 and 1")}
+            onCommit={(fill_factor) => updateGeometry(coil.id, { fill_factor })}
+          />
+        </Row>
+      )}
 
       <h3>Drive</h3>
       <Row label="Current" unit="A">
@@ -193,9 +210,15 @@ function CoilProperties({ coil }: { coil: Coil }) {
           value={d.current_A}
           format={(v) => trimNumber(v, 4)}
           step={0.1}
+          disabled={holding}
           onCommit={(current_A) => updateDrive(coil.id, { current_A })}
         />
       </Row>
+      {holding && (
+        <p className="hint" data-testid="coil-current-held">
+          Hold mode is on: the current is solved for, not entered.
+        </p>
+      )}
       <Row label="Polarity">
         <div className="segmented" role="group" aria-label="Polarity">
           {([1, -1] as const).map((p) => (
@@ -222,7 +245,33 @@ function CoilProperties({ coil }: { coil: Coil }) {
         <dd>
           {formatLength(g.inner_radius_m + g.outer_radius_m, lengthUnit)} {lengthUnit}
         </dd>
+        {!filament && (
+          <>
+            <dt title="Copper at 20 °C, from the winding section, the turns and the fill factor">Resistance</dt>
+            <dd data-testid="coil-resistance">
+              {copper?.resistance_ohm != null ? `${formatSignificant(copper.resistance_ohm, 4)} Ω` : "—"}
+            </dd>
+            <dt>Voltage</dt>
+            <dd data-testid="coil-voltage">
+              {copper?.voltage_V != null ? `${formatSignificant(Math.abs(copper.voltage_V), 3)} V` : "—"}
+            </dd>
+            <dt>Copper power</dt>
+            <dd data-testid="coil-power">{copper?.power_W != null ? `${formatPower(copper.power_W)} W` : "—"}</dd>
+            <dt title="Current over the copper cross-section">Current density</dt>
+            <dd data-testid="coil-current-density">
+              {copper?.current_density_A_per_m2 != null
+                ? `${formatCurrentDensity(Math.abs(copper.current_density_A_per_m2))} A/mm²`
+                : "—"}
+            </dd>
+          </>
+        )}
       </dl>
+      {!filament && (
+        <p className="hint">
+          The fill factor is the share of the winding section that is copper. Resistance scales with turns², so at a
+          given ampere-turns the power does not depend on the number of turns.
+        </p>
+      )}
     </>
   );
 }

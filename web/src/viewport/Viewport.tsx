@@ -96,6 +96,7 @@ function SceneContents() {
   const forceArrows = useApp((s) => s.results.forceArrows.data);
   const ball = useApp((s) => s.results.ball.data);
   const lines = useApp((s) => s.results.lines.data);
+  const unstable = useApp((s) => (s.hold.active ? (s.results.hold.data?.stiffness?.unstable_direction ?? null) : null));
   const { select, setProbePosition } = useApp.getState();
   if (!scene) return null;
 
@@ -157,6 +158,7 @@ function SceneContents() {
         <BallMesh
           target={scene.target}
           forces={ball?.target ?? null}
+          unstable={unstable}
           weightLength={halfSize * 0.25}
           selected={selection?.kind === "target"}
           onSelect={() => select({ kind: "target" })}

@@ -76,6 +76,26 @@ export function AssumptionsDialog({ onClose }: { onClose: () => void }) {
                 ))}
               </tbody>
             </table>
+            <h3>Holding the ball</h3>
+            <p data-testid="hold-statement">{model.hold_statement}</p>
+            <table className="assumptions" data-testid="hold-assumptions">
+              <thead>
+                <tr>
+                  <th />
+                  <th>Assumption</th>
+                  <th>Stops holding when</th>
+                </tr>
+              </thead>
+              <tbody>
+                {model.hold_assumptions.map((a) => (
+                  <tr key={a.id}>
+                    <th>{a.id}</th>
+                    <td>{a.statement}</td>
+                    <td>{a.breaks_when}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </>
         ) : (
           <p>Model information is not available.</p>

@@ -7,7 +7,7 @@ import { useEffect, useMemo } from "react";
 
 import { api, ApiError, type ArrowGrid } from "../api/client";
 import type { Bounds, Seeds } from "../api/types";
-import { findCoil, slicePlane, targetForceKey, traceBounds, workspaceLattice } from "./scene";
+import { findCoil, holdKey, slicePlane, targetForceKey, traceBounds, workspaceLattice } from "./scene";
 import { type Results, useApp } from "./store";
 
 const DEBOUNCE_MS = 80;
@@ -145,6 +145,39 @@ export function useCompute(): void {
     }
     return run("ball", (signal) => api.probe(current, [target.position_m], signal));
   }, [coils, target, setResult]);
+
+  useEffect(() => {
+    const current = useApp.getState().scene;
+    if (!current || !coils || coils.length === 0) {
+      setResult("copper", { data: null, status: "idle", error: null });
+      return;
+    }
+    return run("copper", (signal) => api.copper(current, signal));
+  }, [coils, setResult]);
+
+  // Hold mode: solve for the currents and write them into the scene, which
+  // redraws every other view. The key leaves the currents out, so writing
+  // them back does not start another solve.
+  const holdActive = useApp((s) => s.hold.active);
+  const holdLimits = useApp((s) => s.hold.limits);
+  const holdRequest = useMemo(
+    () => (scene && holdActive ? holdKey(scene, holdLimits) : null),
+    [scene, holdActive, holdLimits],
+  );
+
+  useEffect(() => {
+    const current = useApp.getState().scene;
+    if (!current || holdRequest === null) {
+      setResult("hold", { data: null, status: "idle", error: null });
+      return;
+    }
+    const { limits } = useApp.getState().hold;
+    return run("hold", async (signal) => {
+      const hold = await api.hold(current, limits, signal);
+      if (!signal.aborted) useApp.getState().applyHold(hold);
+      return hold;
+    });
+  }, [holdRequest, setResult]);
 
   const selectedId = selection?.kind === "coil" ? selection.id : null;
   // The selected coil object: its identity changes only when that coil is edited.

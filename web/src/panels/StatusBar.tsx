@@ -12,6 +12,8 @@ export function StatusBar() {
     results.lines.error ??
     results.probe.error ??
     results.ball.error ??
+    results.hold.error ??
+    results.copper.error ??
     results.profile.error;
   const busy = Object.values(results).some((r) => r.status === "loading");
   const enabled = scene?.coils.filter((c) => c.drive.enabled).length ?? 0;

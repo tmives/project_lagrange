@@ -29,6 +29,13 @@ export type Bounds = Schemas["Bounds"];
 export type LineEndName = FieldLinesHeader["line_end_names"][number];
 export type SeedStatusName = FieldLinesHeader["seed_status_names"][number];
 export type ModelInfo = Schemas["ModelInfo"];
+export type HoldLimits = Schemas["HoldLimits"];
+export type HoldResponse = Schemas["HoldResponse"];
+export type HoldCoil = Schemas["HoldCoil"];
+export type HoldStatus = HoldResponse["status"];
+export type HoldStiffness = Schemas["HoldStiffness"];
+export type CopperResponse = Schemas["CopperResponse"];
+export type CoilCopper = Schemas["CoilCopper"];
 export type Health = Schemas["Health"];
 
 export type Vec3 = [number, number, number];

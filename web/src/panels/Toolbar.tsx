@@ -10,6 +10,10 @@ const DRIVE_MODE_LABELS: Record<AppliedDriveMode, string> = {
   uniform_z: "Uniform Z",
 };
 
+/** Values of the drive-mode selector that are not geometric drive modes. */
+const HOLD = "hold";
+const MANUAL = "manual";
+
 const CAMERA_LABELS: Record<CameraPreset, string> = { iso: "Iso", front: "Front", side: "Side", top: "Top" };
 
 function message(error: unknown): string {
@@ -46,7 +50,8 @@ export function Toolbar({ onShowAssumptions }: { onShowAssumptions: () => void }
   const presetId = useApp((s) => s.presetId);
   const scene = useApp((s) => s.scene);
   const units = useApp((s) => s.units);
-  const { loadScene, replaceScene, setUnits, setCamera, setNotice } = useApp.getState();
+  const holding = useApp((s) => s.hold.active);
+  const { loadScene, replaceScene, setUnits, setCamera, setNotice, setHoldActive } = useApp.getState();
 
   const loadPreset = async (id: string) => {
     try {
@@ -66,6 +71,16 @@ export function Toolbar({ onShowAssumptions }: { onShowAssumptions: () => void }
   };
 
   const driveMode = scene?.drive_mode ?? null;
+
+  const chooseDrive = (value: string) => {
+    if (value === HOLD) {
+      setHoldActive(true);
+      return;
+    }
+    // Leaving hold mode keeps the solved currents in the coils.
+    setHoldActive(false);
+    if (value !== MANUAL) void applyDriveMode(value as AppliedDriveMode);
+  };
 
   return (
     <header className="toolbar">
@@ -89,24 +104,34 @@ export function Toolbar({ onShowAssumptions }: { onShowAssumptions: () => void }
         </select>
       </label>
 
-      {driveMode !== null && (
-        <label className="tool" title="Sets polarity and enabled states from coil geometry. Currents are not changed.">
+      {scene && (
+        <label
+          className="tool"
+          title={
+            holding
+              ? "The coil currents are solved for, so that the ball is balanced where it is. Choosing another mode keeps them."
+              : "A drive mode sets polarity and enabled states from coil geometry; currents are not changed. Hold ball solves for the currents instead."
+          }
+        >
           <span>Drive mode</span>
           <select
             data-testid="drive-mode-select"
-            value={driveMode}
-            onChange={(e) => void applyDriveMode(e.currentTarget.value as AppliedDriveMode)}
+            value={holding ? HOLD : (driveMode ?? MANUAL)}
+            onChange={(e) => chooseDrive(e.currentTarget.value)}
           >
+            {driveMode === null && <option value={MANUAL}>Manual (currents as entered)</option>}
             {driveMode === "custom" && (
               <option value="custom" disabled>
                 Custom (edited by hand)
               </option>
             )}
-            {(Object.keys(DRIVE_MODE_LABELS) as AppliedDriveMode[]).map((mode) => (
-              <option key={mode} value={mode}>
-                {DRIVE_MODE_LABELS[mode]}
-              </option>
-            ))}
+            {driveMode !== null &&
+              (Object.keys(DRIVE_MODE_LABELS) as AppliedDriveMode[]).map((mode) => (
+                <option key={mode} value={mode}>
+                  {DRIVE_MODE_LABELS[mode]}
+                </option>
+              ))}
+            <option value={HOLD}>Hold ball (solve currents)</option>
           </select>
         </label>
       )}

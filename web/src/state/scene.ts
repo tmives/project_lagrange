@@ -1,5 +1,18 @@
 // Pure functions over the scene document (SI). No React, no three.js.
-import type { Bounds, Box, Coil, CoilDrive, CoilGeometry, Plane, Scene, Target, Vec3, Workspace } from "../api/types";
+import type {
+  Bounds,
+  Box,
+  Coil,
+  CoilDrive,
+  CoilGeometry,
+  HoldLimits,
+  HoldResponse,
+  Plane,
+  Scene,
+  Target,
+  Vec3,
+  Workspace,
+} from "../api/types";
 
 export type SlicePlaneName = "xy" | "xz" | "yz";
 
@@ -146,6 +159,7 @@ export function defaultCoil(scene: Scene): Coil {
       outer_radius_m: 0.05,
       length_m: 0.03,
       turns: 200,
+      fill_factor: 0.6,
     },
     drive: { current_A: 3, polarity: 1, enabled: true },
   };
@@ -220,4 +234,59 @@ export function unitVector(direction: readonly number[]): Vec3 | null {
   const norm = Math.hypot(direction[0] ?? 0, direction[1] ?? 0, direction[2] ?? 0);
   if (!(norm > 0) || !Number.isFinite(norm)) return null;
   return [direction[0]! / norm, direction[1]! / norm, direction[2]! / norm];
+}
+
+/**
+ * What a hold solve depends on: the coils without their currents, the ball
+ * and the limits. A stable string that does not change when the solved
+ * currents are written back to the scene, so applying a result does not ask
+ * for another solve.
+ */
+export function holdKey(scene: Scene, limits: HoldLimits): string | null {
+  if (!scene.target) return null;
+  const coils = scene.coils.map((c) => ({
+    id: c.id,
+    geometry: c.geometry,
+    polarity: c.drive.polarity,
+    enabled: c.drive.enabled,
+  }));
+  return JSON.stringify({ coils, target: scene.target, limits });
+}
+
+/**
+ * The scene with the given command currents; coils not named keep theirs.
+ * Returns the same object if nothing changes, and leaves the drive mode
+ * alone: modes prescribe polarity and enabled, not current.
+ */
+export function withCoilCurrents(scene: Scene, currents: Record<string, number>): Scene {
+  let changed = false;
+  const coils = scene.coils.map((c) => {
+    const current = currents[c.id];
+    if (current === undefined || current === c.drive.current_A) return c;
+    changed = true;
+    return { ...c, drive: { ...c.drive, current_A: current } };
+  });
+  return changed ? { ...scene, coils } : scene;
+}
+
+/**
+ * The scene driven with the currents of a hold solve. A solve without a
+ * solution (no balance, or the ball touching a winding) leaves the scene as
+ * it is; currents over the limit are applied, since they do balance the ball.
+ */
+export function withHoldCurrents(scene: Scene, hold: HoldResponse): Scene {
+  if (!hold.solved) return scene;
+  const currents: Record<string, number> = {};
+  for (const coil of hold.coils) {
+    if (coil.used && coil.current_A != null) currents[coil.coil_id] = coil.current_A;
+  }
+  return withCoilCurrents(scene, currents);
+}
+
+/** The ball moved by `step_m` along axis `axis` (0, 1, 2). */
+export function nudgedPosition(position: readonly number[], axis: 0 | 1 | 2, step_m: number): Vec3 {
+  const next: Vec3 = [position[0]!, position[1]!, position[2]!];
+  // Round away binary noise from repeated stepping.
+  next[axis] = Number((next[axis] + step_m).toPrecision(12));
+  return next;
 }

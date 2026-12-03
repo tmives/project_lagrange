@@ -44,6 +44,7 @@ function scene(target: Target | null = null): Scene {
           outer_radius_m: 0.05,
           length_m: 0.03,
           turns: 200,
+          fill_factor: 0.6,
         },
         drive: { current_A: 3, polarity: 1, enabled: true },
       },

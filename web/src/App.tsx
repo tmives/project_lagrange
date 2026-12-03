@@ -5,6 +5,7 @@ import { AssumptionsDialog } from "./panels/AssumptionsDialog";
 import { AxisProfileChart } from "./panels/AxisProfileChart";
 import { BallPanel } from "./panels/BallPanel";
 import { Hierarchy } from "./panels/Hierarchy";
+import { HoldPanel } from "./panels/HoldPanel";
 import { ProbePanel } from "./panels/ProbePanel";
 import { Properties } from "./panels/Properties";
 import { StatusBar } from "./panels/StatusBar";
@@ -68,6 +69,7 @@ export function App() {
       <Viewport />
       <aside className="panel right" aria-label="Properties and measurement">
         <Properties />
+        <HoldPanel />
         <BallPanel />
         <ProbePanel />
         <AxisProfileChart />
