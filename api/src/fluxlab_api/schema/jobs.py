@@ -182,6 +182,7 @@ class OptimiseReference(WireModel):
     scorecard: Scorecard
     fine: Scorecard | None
     meets: Literal["all", "reserve_short", "not_covered"]
+    winding: WindingReport = Field(description="The winding spec of its coils and what they ask of the drivers")
 
 
 class OptimiseResult(WireModel):

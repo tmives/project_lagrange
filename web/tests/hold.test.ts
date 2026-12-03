@@ -54,6 +54,8 @@ function holdCoil(coil_id: string, current_A: number | null, used = true, over_l
     power_W: solved ? 0.4815 * current_A ** 2 : null,
     current_density_A_per_m2: solved ? current_A * 5.5e5 : null,
     over_limit,
+    temperature_rise_K: solved ? 1.7 * current_A ** 2 : null,
+    over_temperature: solved && 1.7 * current_A ** 2 > 40,
   };
 }
 

@@ -1,4 +1,4 @@
-import type { HoldResponse, HoldStatus, Scene, Vec3 } from "../api/types";
+import type { HeatModel, HoldCoil, HoldResponse, HoldStatus, Scene, Vec3 } from "../api/types";
 import { nudgedPosition, unitVector } from "../state/scene";
 import { useApp } from "../state/store";
 import { LengthInput, PositionInput, Row } from "../ui/fields";
@@ -69,6 +69,12 @@ export function holdSummary(hold: HoldResponse): string {
   }
 }
 
+/** The temperature a coil settles at if the hold is kept up: "58.3", or "∞" if it has none. */
+export function coilTemperature(coil: Pick<HoldCoil, "temperature_rise_K" | "over_temperature">, heat: HeatModel): string {
+  if (coil.temperature_rise_K === null) return coil.over_temperature ? "∞" : "—";
+  return (heat.ambient_C + coil.temperature_rise_K).toFixed(1);
+}
+
 function CoilTable({ scene, hold, busy }: { scene: Scene; hold: HoldResponse; busy: boolean }) {
   const names = new Map(scene.coils.map((c) => [c.id, c.name || c.id]));
   return (
@@ -79,6 +85,7 @@ function CoilTable({ scene, hold, busy }: { scene: Scene; hold: HoldResponse; bu
           <th>I [A]</th>
           <th>U [V]</th>
           <th>P [W]</th>
+          <th title="The temperature the winding settles at if the hold is kept up">T [°C]</th>
         </tr>
       </thead>
       <tbody>
@@ -91,6 +98,14 @@ function CoilTable({ scene, hold, busy }: { scene: Scene; hold: HoldResponse; bu
             </td>
             <td>{coil.voltage_V === null ? "—" : formatSignificant(coil.voltage_V, 3)}</td>
             <td data-testid={`hold-power-${coil.coil_id}`}>{coil.power_W === null ? "—" : formatPower(coil.power_W)}</td>
+            <td
+              data-testid={`hold-temperature-${coil.coil_id}`}
+              className={coil.over_temperature ? "over" : ""}
+              title={coil.over_temperature ? "Above the heat limit" : undefined}
+            >
+              {coilTemperature(coil, hold.heat)}
+              {coil.over_temperature ? " ▲" : ""}
+            </td>
           </tr>
         ))}
         <tr className="total">
@@ -98,6 +113,7 @@ function CoilTable({ scene, hold, busy }: { scene: Scene; hold: HoldResponse; bu
           <td />
           <td />
           <td data-testid="hold-total-power">{hold.total_power_W === null ? "—" : formatPower(hold.total_power_W)}</td>
+          <td />
         </tr>
       </tbody>
     </table>
@@ -123,6 +139,16 @@ function Feasibility({ hold }: { hold: HoldResponse }) {
           </dd>
         </>
       )}
+      <dt title="The steady temperature of the hottest coil if this hold is kept up, and its rise above ambient against the heat limit">
+        Hottest coil
+      </dt>
+      <dd data-testid="hold-hottest" className={hold.over_temperature ? "over" : ""}>
+        {hold.max_temperature_rise_K === null
+          ? hold.over_temperature
+            ? "no steady temperature"
+            : "—"
+          : `${(hold.heat.ambient_C + hold.max_temperature_rise_K).toFixed(1)} °C: +${hold.max_temperature_rise_K.toFixed(1)} K of +${trimNumber(hold.heat.max_rise_K, 1)} K`}
+      </dd>
       <dt>|B| at the ball</dt>
       <dd data-testid="hold-field">
         {hold.B_mag_T === null ? "—" : formatField(hold.B_mag_T, fieldUnit)} {fieldUnit}, floor{" "}
@@ -247,8 +273,9 @@ const positive = (v: number) => (v > 0 ? null : "Must be greater than zero");
  */
 export function LimitsEditor({ testId }: { testId: string }) {
   const limits = useApp((s) => s.hold.limits);
+  const heat = useApp((s) => s.heat);
   const fieldUnit = useApp((s) => s.units.field);
-  const { setHoldLimits } = useApp.getState();
+  const { setHoldLimits, setHeat } = useApp.getState();
   return (
     <>
       <Row label="Current limit" unit="A">
@@ -273,9 +300,61 @@ export function LimitsEditor({ testId }: { testId: string }) {
           onCommit={(v) => setHoldLimits({ min_field_T: fieldToSI(v, fieldUnit) })}
         />
       </Row>
+      <Row label="Peak current" unit="A">
+        <NumberInput
+          label="Peak current, for a short time (A)"
+          testId={`${testId}-peak-current`}
+          value={limits.peak_current_A ?? limits.max_current_A}
+          format={(v) => trimNumber(v, 3)}
+          step={0.5}
+          validate={(v) => (v >= limits.max_current_A ? null : "At least the current limit")}
+          onCommit={(v) => setHoldLimits({ peak_current_A: v > limits.max_current_A ? v : null })}
+        />
+      </Row>
+      <Row label="Heat limit" unit="K">
+        <NumberInput
+          label="Largest steady rise of a winding above ambient (K)"
+          testId={`${testId}-max-rise`}
+          value={heat.max_rise_K}
+          format={(v) => trimNumber(v, 1)}
+          step={5}
+          validate={positive}
+          onCommit={(max_rise_K) => setHeat({ max_rise_K })}
+        />
+      </Row>
+      <details className="more">
+        <summary data-testid={`${testId}-heat-more`}>Heat model</summary>
+        <Row label="Ambient" unit="°C">
+          <NumberInput
+            label="Air temperature (°C)"
+            testId={`${testId}-ambient`}
+            value={heat.ambient_C}
+            format={(v) => trimNumber(v, 1)}
+            step={1}
+            validate={(v) => (v >= -50 && v <= 150 ? null : "Between −50 and 150 °C")}
+            onCommit={(ambient_C) => setHeat({ ambient_C })}
+          />
+        </Row>
+        <Row label="Film coefficient" unit="W/m²K">
+          <NumberInput
+            label="Heat a square metre of winding surface loses per kelvin (W/m²K)"
+            testId={`${testId}-film`}
+            value={heat.film_coefficient_W_per_m2_K}
+            format={(v) => trimNumber(v, 2)}
+            step={1}
+            validate={positive}
+            onCommit={(film_coefficient_W_per_m2_K) => setHeat({ film_coefficient_W_per_m2_K })}
+          />
+        </Row>
+        <p className="hint">
+          A winding settles where its copper power leaves through its surface to still air; 12 W/m²K is an estimate for
+          a bare coil without a fan, to be replaced by a measurement on a wound coil.
+        </p>
+      </details>
       <p className="hint">
-        Each coil may carry up to the current limit in either direction. The field floor keeps enough field at the ball
-        to set its direction.
+        Each coil may carry up to the current limit in either direction without end; the force reserve is taken within
+        the peak current. A hold that would take a winding above the heat limit is flagged. The field floor keeps
+        enough field at the ball to set its direction.
       </p>
     </>
   );
@@ -408,6 +487,12 @@ export function HoldPanel() {
           <p className={`badge ${STATUS_BADGE[hold.status]}`} data-testid="hold-status" data-status={hold.status}>
             {holdSummary(hold)}
           </p>
+          {hold.over_temperature && (
+            <p className="badge warn" data-testid="hold-over-temperature">
+              Held, but not for long: kept up, this hold takes a winding above the heat limit of +
+              {trimNumber(hold.heat.max_rise_K, 1)} K.
+            </p>
+          )}
           {hold.reduced_accuracy && (
             <p className="badge warn" data-testid="hold-reduced">
               Reduced accuracy: the ball&apos;s centre is close to the copper.

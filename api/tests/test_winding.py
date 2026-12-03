@@ -247,6 +247,8 @@ def test_a_search_over_winding_shapes_returns_coils_wound_for_the_drivers(client
     reference = result["reference"]
     assert {c["geometry"]["turns"] for c in reference["scene"]["coils"]} == {173}
     assert reference["scorecard"]["n_over_temperature"] == 0
+    assert {row["awg"] for row in reference["winding"]["coils"]} == {14}
+    assert reference["winding"]["driver"]["channels"] == 6
 
     # The spec of the layout is the spec of its scene.
     spec = client.post("/api/winding/spec", json={"scene": layout["scene"], "limits": limits}).json()

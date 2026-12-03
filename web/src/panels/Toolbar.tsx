@@ -58,6 +58,7 @@ export function Toolbar({ onShowAssumptions }: { onShowAssumptions: () => void }
   const scoring = useApp((s) => s.score.active);
   const sceneLabel = useApp((s) => s.sceneLabel);
   const optimising = useApp((s) => s.optimise.open);
+  const windingOpen = useApp((s) => s.winding.open);
   const searchState = useApp((s) => s.optimise.job?.state ?? null);
   const fileInput = useRef<HTMLInputElement>(null);
   const { loadScene, replaceScene, setUnits, setCamera, setNotice, setHoldActive, setScoreActive, setOptimiseOpen } =
@@ -234,6 +235,20 @@ export function Toolbar({ onShowAssumptions }: { onShowAssumptions: () => void }
         >
           Optimise layout
           {searchState !== null && !isFinished(searchState) ? " · searching" : searchState === "done" ? " · done" : ""}
+        </button>
+      )}
+
+      {scene && (
+        <button
+          type="button"
+          className={windingOpen ? "active" : ""}
+          aria-pressed={windingOpen}
+          data-testid="winding-toggle"
+          disabled={scene.coils.length === 0}
+          title="The winding spec of the coils: turns, wire gauge, resistance, copper mass, heat limit and what the coils ask of the drivers; as a table to build from"
+          onClick={() => useApp.getState().setWindingPanel({ open: !windingOpen })}
+        >
+          Winding spec
         </button>
       )}
 

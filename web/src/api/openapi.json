@@ -3492,6 +3492,10 @@
           },
           "scorecard": {
             "$ref": "#/components/schemas/Scorecard"
+          },
+          "winding": {
+            "$ref": "#/components/schemas/WindingReport",
+            "description": "The winding spec of its coils and what they ask of the drivers"
           }
         },
         "required": [
@@ -3499,7 +3503,8 @@
           "scene",
           "scorecard",
           "fine",
-          "meets"
+          "meets",
+          "winding"
         ],
         "title": "OptimiseReference",
         "type": "object"

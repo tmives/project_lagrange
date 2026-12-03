@@ -14,8 +14,11 @@ import {
   MAX_OPTIMISE_COILS,
   meetsText,
   OPTIMISE_NODES,
+  type Range,
   stageText,
   SYMMETRY_LABELS,
+  windingError,
+  type WindingSettings,
 } from "../state/optimise";
 import {
   cancelOptimise,
@@ -47,6 +50,140 @@ function windingText(scene: Scene, identical: boolean, unit: "mm" | "in"): strin
     `diameter, ${lengthLabel(first.length_m, unit)} long, ${first.turns} turns`;
   if (identical || scene.coils.length === 1) return `Every coil gets the winding of ${scene.coils[0]!.name}: ${winding}.`;
   return "The coils get the windings of the scene's coils, in their order, repeating if the scene has fewer.";
+}
+
+/** A dimension of the winding section: searched over a range, or kept as it is in the scene. */
+function ShapeRow(props: {
+  label: string;
+  testId: string;
+  varied: boolean;
+  range: Range;
+  /** Shown value per metre of the stored one: 2 for a radius shown as a diameter. */
+  factor?: number;
+  /** The dimension as it is kept when it is not varied [m]. */
+  kept_m: number;
+  onVary: (varied: boolean) => void;
+  onRange: (range: Range) => void;
+}) {
+  const unit = useApp((s) => s.units.length);
+  const { label, testId, varied, range, factor = 1, kept_m, onVary, onRange } = props;
+  return (
+    <div className="row">
+      <span className="row-label">
+        <label className="check inline" title={`Search the ${label.toLowerCase()} with the layout`}>
+          <input
+            type="checkbox"
+            checked={varied}
+            onChange={(e) => onVary(e.currentTarget.checked)}
+            data-testid={`${testId}-vary`}
+          />
+          {label}
+        </label>
+      </span>
+      {varied ? (
+        <span className="row-control pair">
+          <LengthInput
+            label={`Smallest ${label.toLowerCase()}`}
+            testId={`${testId}-min`}
+            value_m={factor * range[0]}
+            validate_m={nonNegative}
+            onCommit_m={(v) => onRange([v / factor, range[1]])}
+          />
+          <LengthInput
+            label={`Largest ${label.toLowerCase()}`}
+            testId={`${testId}-max`}
+            value_m={factor * range[1]}
+            validate_m={nonNegative}
+            onCommit_m={(v) => onRange([range[0], v / factor])}
+          />
+        </span>
+      ) : (
+        <span className="row-control kept" data-testid={`${testId}-kept`}>
+          kept at {lengthLabel(factor * kept_m, unit)}
+        </span>
+      )}
+      <span className="row-unit">{varied ? unit : ""}</span>
+    </div>
+  );
+}
+
+function Windings({ scene, winding }: { scene: Scene; winding: WindingSettings }) {
+  const limit = useApp((s) => s.hold.limits.max_current_A);
+  const rise = useApp((s) => s.heat.max_rise_K);
+  const { setOptimiseWinding: set } = useApp.getState();
+  const first = scene.coils[0]?.geometry ?? { inner_radius_m: 0.03, outer_radius_m: 0.05, length_m: 0.03 };
+  return (
+    <>
+      <ShapeRow
+        label="Bore diameter"
+        testId="optimise-winding-inner"
+        varied={winding.varyInner}
+        range={winding.innerRadius_m}
+        factor={2}
+        kept_m={first.inner_radius_m}
+        onVary={(varyInner) => set({ varyInner })}
+        onRange={(innerRadius_m) => set({ innerRadius_m })}
+      />
+      <ShapeRow
+        label="Radial build"
+        testId="optimise-winding-build"
+        varied={winding.varyBuild}
+        range={winding.build_m}
+        kept_m={first.outer_radius_m - first.inner_radius_m}
+        onVary={(varyBuild) => set({ varyBuild })}
+        onRange={(build_m) => set({ build_m })}
+      />
+      <ShapeRow
+        label="Length"
+        testId="optimise-winding-length"
+        varied={winding.varyLength}
+        range={winding.length_m}
+        kept_m={first.length_m}
+        onVary={(varyLength) => set({ varyLength })}
+        onRange={(length_m) => set({ length_m })}
+      />
+      <Row label="Wire">
+        <select
+          value={winding.wire}
+          onChange={(e) => set({ wire: e.currentTarget.value as WindingSettings["wire"] })}
+          data-testid="optimise-winding-wire"
+        >
+          <option value="awg">A gauge of the wire table (AWG 10 to 40)</option>
+          <option value="ideal">Any diameter</option>
+        </select>
+      </Row>
+      <Row label="Largest fill">
+        <NumberInput
+          label="Largest share of the winding section that is copper"
+          testId="optimise-winding-fill"
+          value={winding.maxFill}
+          format={(v) => trimNumber(v, 3)}
+          step={0.05}
+          validate={(v) => (v > 0 && v <= 1 ? null : "Between 0 and 1.")}
+          onCommit={(maxFill) => set({ maxFill })}
+        />
+      </Row>
+      <Row label="Ampere-turn budget" unit="A·t">
+        <NumberInput
+          label="Largest ampere-turns of a coil at the peak current; 0: what the heat allows"
+          testId="optimise-winding-budget"
+          value={winding.ampereTurnBudget_A}
+          format={(v) => trimNumber(v, 0)}
+          step={100}
+          validate={nonNegative}
+          onCommit={(ampereTurnBudget_A) => set({ ampereTurnBudget_A })}
+        />
+      </Row>
+      <p className="hint" data-testid="optimise-winding">
+        Every coil of a layout tried is wound for the drivers: with the most turns of one wire that fit its section and
+        keep it within +{trimNumber(rise, 1)} K at {trimNumber(limit, 3)} A, so any hold within the current limit can be
+        kept up. The ticked dimensions are searched together with the positions
+        {winding.mode === "per_set" ? ", one shape for each set of coils the symmetry maps onto each other" : ""}; a
+        bigger coil sheds more heat and so carries more ampere-turns, but sits further from the ball. An ampere-turn
+        budget of 0 leaves the turns to the heat limit.
+      </p>
+    </>
+  );
 }
 
 function Setup({ scene, disabled }: { scene: Scene; disabled: boolean }) {
@@ -102,20 +239,42 @@ function Setup({ scene, disabled }: { scene: Scene; disabled: boolean }) {
           ))}
         </select>
       </Row>
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={settings.identical}
-          onChange={(e) => set({ identical: e.currentTarget.checked })}
-          data-testid="optimise-identical"
-        />
-        Identical coils
-      </label>
-      <p className="hint" data-testid="optimise-winding">
-        {windingText(scene, settings.identical, lengthUnit)} The search moves and turns the coils; it does not change
-        a winding. A symmetry makes the search faster and the result easier to build. Without one, start from a
-        symmetric result: the scene&apos;s coils are among the layouts the search starts from.
+      <p className="hint">
+        A symmetry makes the search faster and the result easier to build. Without one, start from a symmetric result:
+        the scene&apos;s coils are among the layouts the search starts from.
       </p>
+
+      <h3>Windings</h3>
+      <Row label="Coils are">
+        <select
+          value={settings.winding.mode}
+          onChange={(e) => useApp.getState().setOptimiseWinding({ mode: e.currentTarget.value as WindingSettings["mode"] })}
+          data-testid="optimise-winding-mode"
+        >
+          <option value="scene">Wound as in the scene</option>
+          <option value="identical">Wound for the drivers: one shape for all</option>
+          <option value="per_set">Wound for the drivers: one shape per set</option>
+        </select>
+      </Row>
+      {settings.winding.mode === "scene" ? (
+        <>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={settings.identical}
+              onChange={(e) => set({ identical: e.currentTarget.checked })}
+              data-testid="optimise-identical"
+            />
+            Identical coils
+          </label>
+          <p className="hint" data-testid="optimise-winding">
+            {windingText(scene, settings.identical, lengthUnit)} The search moves and turns the coils; it does not
+            change a winding, and a hold within the current limit may still take a coil above the heat limit.
+          </p>
+        </>
+      ) : (
+        <Windings scene={scene} winding={settings.winding} />
+      )}
 
       <h3>Objective</h3>
       <p className="hint">
@@ -428,6 +587,20 @@ function Results({ result, job }: { result: OptimiseResult; job: JobStatus }) {
             ))}
           </tr>
           <tr>
+            <th title="Steady rise above ambient of the hottest coil over the held positions, if a hold is kept up; flagged above the heat limit">
+              Hottest coil [K]
+            </th>
+            {rows.map((row) => (
+              <td
+                key={row.key}
+                className={`${columnClass(row)} ${row.overTemperature ? "over" : ""}`}
+                data-testid={`optimise-row-${row.key}-temperature`}
+              >
+                {row.temperature}
+              </td>
+            ))}
+          </tr>
+          <tr>
             <th title="Smallest force reserve over the held positions where it was checked, in multiples of the ball's weight">
               Least reserve [× weight]
             </th>
@@ -488,6 +661,43 @@ function Results({ result, job }: { result: OptimiseResult; job: JobStatus }) {
               </tr>
             </>
           )}
+          <tr className="group">
+            <th colSpan={rows.length + 1}>Windings</th>
+          </tr>
+          <tr>
+            <th title="Turns and wire of the coils; coils wound alike are given once">Turns × wire</th>
+            {rows.map((row) => (
+              <td key={row.key} className={columnClass(row)} data-testid={`optimise-row-${row.key}-winding`}>
+                {row.winding}
+              </td>
+            ))}
+          </tr>
+          <tr>
+            <th title="Bore diameter, outer diameter and length of the windings">Bore / outer / length [mm]</th>
+            {rows.map((row) => (
+              <td key={row.key} className={columnClass(row)} data-testid={`optimise-row-${row.key}-size`}>
+                {row.size}
+              </td>
+            ))}
+          </tr>
+          <tr>
+            <th title="Copper of all coils">Copper [kg]</th>
+            {rows.map((row) => (
+              <td key={row.key} className={columnClass(row)} data-testid={`optimise-row-${row.key}-copper`}>
+                {row.copper}
+              </td>
+            ))}
+          </tr>
+          <tr>
+            <th title="Largest steady voltage of a coil at the peak current and, in brackets, the supply suggested for it">
+              Coil voltage (supply) [V]
+            </th>
+            {rows.map((row) => (
+              <td key={row.key} className={columnClass(row)} data-testid={`optimise-row-${row.key}-voltage`}>
+                {row.voltage}
+              </td>
+            ))}
+          </tr>
           <tr>
             <th />
             {rows.map((row) => (
@@ -505,6 +715,23 @@ function Results({ result, job }: { result: OptimiseResult; job: JobStatus }) {
                 >
                   open
                 </button>
+                {row.key !== "reference" && (
+                  <>
+                    {" · "}
+                    <button
+                      type="button"
+                      className="link"
+                      data-testid={`optimise-spec-${row.key}`}
+                      title="Open this layout as the scene and show its winding spec: what to wind and what the drivers must give"
+                      onClick={() => {
+                        openLayout(row.key as number);
+                        useApp.getState().setWindingPanel({ open: true });
+                      }}
+                    >
+                      spec
+                    </button>
+                  </>
+                )}
               </td>
             ))}
           </tr>
@@ -543,13 +770,15 @@ export function OptimisePanel() {
   const { setOptimiseOpen } = useApp.getState();
   const { settings, job } = mode;
   const live = job !== null && !isFinished(job.state);
-  const problem = layoutShapeError(settings.coilCount, settings.symmetry, settings.onAxis);
+  const problem =
+    layoutShapeError(settings.coilCount, settings.symmetry, settings.onAxis) ?? windingError(settings.winding);
 
   return (
     <section className="panel-section" aria-label="Optimise layout" data-testid="optimise-panel">
       <h2>Optimise layout</h2>
       <p className="hint">
-        Searches where to put the coils around the workspace, for the scene&apos;s ball and workspace. The search runs
+        Searches where to put the coils around the workspace and, if asked, how to wind them, for the scene&apos;s
+        ball and workspace. The search runs
         in the background: the scene stays editable, and each layout found opens as an ordinary scene.
       </p>
 

@@ -207,10 +207,12 @@ class _Search:
                                         gap_m=_finite(check.gap), ok=check.ok),
             meets=_meets(layout.scorecard),
             beats_reference=result.beats_reference(layout),
-            winding=winding_report_from_engine(
-                winding_report(layout.coils, self.settings.limits, self.heat),
-                [f"c{k + 1}" for k in range(len(layout.coils))]),
+            winding=self.windings(layout.coils),
         )
+
+    def windings(self, coils: tuple[CircularCoil, ...]) -> S.WindingReport:
+        return winding_report_from_engine(winding_report(coils, self.settings.limits, self.heat),
+                                          [f"c{k + 1}" for k in range(len(coils))])
 
     def result(self, result: EngineResult) -> S.OptimiseResult:
         reference = None
@@ -219,7 +221,7 @@ class _Search:
             reference = S.OptimiseReference(
                 name=name, scene=self.scene(coils), scorecard=scorecard_to_wire(result.reference, False),
                 fine=None if result.reference_fine is None else scorecard_to_wire(result.reference_fine, False),
-                meets=_meets(result.reference))
+                meets=_meets(result.reference), winding=self.windings(coils))
         settings = self.settings
         return S.OptimiseResult(
             layouts=[self.layout(layout, result) for layout in result.layouts],

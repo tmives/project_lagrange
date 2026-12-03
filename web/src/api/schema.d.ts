@@ -2149,6 +2149,8 @@ export interface components {
             name: string;
             scene: components["schemas"]["Scene"];
             scorecard: components["schemas"]["Scorecard"];
+            /** @description The winding spec of its coils and what they ask of the drivers */
+            winding: components["schemas"]["WindingReport"];
         };
         /**
          * OptimiseRequest

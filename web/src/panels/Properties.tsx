@@ -32,6 +32,7 @@ function CoilProperties({ coil }: { coil: Coil }) {
   const lengthUnit = useApp((s) => s.units.length);
   const holding = useApp((s) => s.hold.active);
   const copper = useApp((s) => s.results.copper.data?.coils.find((c) => c.coil_id === coil.id) ?? null);
+  const heat = useApp((s) => s.heat);
   const { updateGeometry, updateDrive, renameCoil } = useApp.getState();
   const g = coil.geometry;
   const d = coil.drive;
@@ -257,6 +258,18 @@ function CoilProperties({ coil }: { coil: Coil }) {
             </dd>
             <dt>Copper power</dt>
             <dd data-testid="coil-power">{copper?.power_W != null ? `${formatPower(copper.power_W)} W` : "—"}</dd>
+            <dt title="The temperature the winding settles at if this current is kept up, and the largest current it carries within the heat limit">
+              Steady temperature
+            </dt>
+            <dd data-testid="coil-temperature" className={copper?.over_temperature ? "over" : ""}>
+              {copper?.continuous_current_A == null
+                ? "—"
+                : `${
+                    copper.temperature_rise_K == null
+                      ? "none (runs away)"
+                      : `${(heat.ambient_C + copper.temperature_rise_K).toFixed(1)} °C`
+                  }; heat limit ${formatSignificant(copper.continuous_current_A, 3)} A`}
+            </dd>
             <dt title="Current over the copper cross-section">Current density</dt>
             <dd data-testid="coil-current-density">
               {copper?.current_density_A_per_m2 != null

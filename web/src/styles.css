@@ -964,3 +964,37 @@ button.primary {
 button.primary:disabled {
   opacity: 0.5;
 }
+
+/* Windings */
+.row-control.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+
+.row-control.kept {
+  color: var(--text-dim);
+  font-size: 11.5px;
+}
+
+details.more {
+  margin: 4px 0;
+}
+
+details.more > summary {
+  cursor: pointer;
+  color: var(--text-dim);
+  font-size: 11.5px;
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+table.readout.compare.spec td {
+  white-space: nowrap;
+}
+
+table.readout td.over {
+  color: #e6c35c;
+}
