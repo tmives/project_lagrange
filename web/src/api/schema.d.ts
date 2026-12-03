@@ -287,7 +287,7 @@ export interface paths {
         };
         /**
          * Model
-         * @description Assumptions and statements behind field values, forces on the ball, holds, maps of the hold and layout searches.
+         * @description Assumptions and statements behind field values, forces on the ball, holds, maps and layout searches.
          */
         get: operations["model_api_model_get"];
         put?: never;

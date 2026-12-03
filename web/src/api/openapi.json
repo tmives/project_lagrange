@@ -5494,7 +5494,7 @@
     },
     "/api/model": {
       "get": {
-        "description": "Assumptions and statements behind field values, forces on the ball, holds, maps of the hold and layout searches.",
+        "description": "Assumptions and statements behind field values, forces on the ball, holds, maps and layout searches.",
         "operationId": "model_api_model_get",
         "responses": {
           "200": {
