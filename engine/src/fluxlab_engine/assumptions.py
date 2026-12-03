@@ -1,5 +1,5 @@
-"""Model assumptions behind every field value and every force on a target
-(see docs/em-model.md).
+"""Model assumptions behind every field value, every force on a target and
+every hold solve (see docs/em-model.md).
 
 Kept as data so that any presentation layer can show them beside results
 without restating physics of its own.
@@ -55,6 +55,33 @@ TARGET_ASSUMPTIONS: tuple[Assumption, ...] = (
                "Steel within about 10 cm of the ball adds a force that the vacuum model does not see."),
 )
 
+#: What is assumed, on top of A1-A5 and F1-F5, when a hold solve is shown.
+HOLD_ASSUMPTIONS: tuple[Assumption, ...] = (
+    Assumption("H1", "Each winding is one conductor of copper filling a share of its cross-section (the fill "
+                     "factor, 0.6 unless set), at 20 °C: resistivity 1.7241e-8 Ω·m. Resistance, power and current "
+                     "density follow from the section, the turn count and the fill factor.",
+               "A warm coil: copper gains about 0.39 % resistance per kelvin, so power at a given current is "
+               "higher. Leads and connections add resistance. A filament or a single layer has no section and "
+               "no copper figures."),
+    Assumption("H2", "The hold currents are the least total copper power found that balance the ball with the "
+                     "field floor and the current limit met. For a ball that is free to turn the problem has "
+                     "several local solutions; the search is deterministic and reports the best it finds.",
+               "A better solution on a branch the search did not reach. Limits other than peak current: supply "
+               "voltage and heating are reported, not enforced."),
+    Assumption("H3", "A commanded direction means B at the ball lies along it, where a ball that is free to turn "
+                     "then rests. Nothing holds the ball's direction otherwise.",
+               "A ball restrained mechanically, which is not modelled."),
+    Assumption("H4", "Stiffness, unstable direction and time constant are for steady currents and a ball that "
+                     "stays aligned with the field as it moves. The time constant is that of the ball's mass "
+                     "on the most negative stiffness, with no damping.",
+               "Feedback control, which is what makes a hold stable; a ball slower to turn than to move."),
+    Assumption("H5", "The force reserve is evaluated on a fixed set of 26 directions (axes, edge and corner "
+                     "diagonals). For a ball that is free to turn it counts force made by tilting the field "
+                     "and is the best found, a lower bound.",
+               "Directions between the sampled ones can have somewhat less. Reaching the reserve takes the "
+               "time the ball needs to turn; the direct authority is what is there before it has."),
+)
+
 #: Relative accuracy target for values that are neither masked nor flagged.
 #: It applies to B and to the gradient of B.
 ACCURACY_TARGET = 1e-4
@@ -79,6 +106,15 @@ FORCE_STATEMENT = (
     "target as the field, except where flagged close to the copper; no force is given where the ball would "
     "touch a winding. Zero net force is a balance point, not a stable hold: with steady currents the ball "
     "moves away from it in at least one direction (Earnshaw's theorem)."
+)
+
+
+HOLD_STATEMENT = (
+    "A hold result is the set of steady coil currents that balances the ball at its position: zero net force, "
+    "the field at the ball at or above the floor, every current within the limit, and the least copper power "
+    "found among such currents. Where the currents exceed the limit or no balance exists, that is stated "
+    "instead. A hold is a balance point, not a stable one: the unstable direction and the time constant say "
+    "how fast the ball leaves it without feedback."
 )
 
 

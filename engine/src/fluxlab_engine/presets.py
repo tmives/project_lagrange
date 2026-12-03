@@ -21,7 +21,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from fluxlab_engine.model.coil import CircularCoil
+from fluxlab_engine.model.coil import DEFAULT_FILL_FACTOR, CircularCoil
 from fluxlab_engine.model.pose import Pose
 from fluxlab_engine.model.scene import Scene, Workspace
 from fluxlab_engine.model.target import MagneticSphere
@@ -36,6 +36,7 @@ class CoilTemplate:
     length: float = 0.030
     turns: int = 200
     current: float = 3.0
+    fill_factor: float = DEFAULT_FILL_FACTOR
 
     @property
     def mean_radius(self) -> float:
@@ -43,7 +44,7 @@ class CoilTemplate:
 
     def coil(self, name: str, position, axis, polarity: int = 1, enabled: bool = True) -> CircularCoil:
         return CircularCoil(name, Pose.from_axis(position, axis), self.inner_radius, self.outer_radius,
-                            self.length, self.turns, self.current, polarity, enabled)
+                            self.length, self.turns, self.current, polarity, enabled, self.fill_factor)
 
 
 DEFAULT_TEMPLATE = CoilTemplate()

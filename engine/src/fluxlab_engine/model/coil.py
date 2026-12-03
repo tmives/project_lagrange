@@ -7,6 +7,9 @@ import numpy as np
 
 from fluxlab_engine.model.pose import Pose
 
+#: Default fill factor of a winding: the share of its cross-section that is copper.
+DEFAULT_FILL_FACTOR = 0.6
+
 
 @dataclass(frozen=True, eq=False)
 class CircularCoil:
@@ -23,6 +26,10 @@ class CircularCoil:
     models how the coil is wired, so the effective ampere-turns are
     turns * current * polarity. Positive effective current produces B along
     the local +z axis at the coil centre.
+
+    `fill_factor` is the share of the winding cross-section that is copper
+    (the rest is insulation, gaps and former). It does not change the field;
+    it sets the resistance and the copper power (`analysis.copper`).
     """
 
     name: str
@@ -34,6 +41,7 @@ class CircularCoil:
     current: float
     polarity: int = 1
     enabled: bool = True
+    fill_factor: float = DEFAULT_FILL_FACTOR
 
     def __post_init__(self) -> None:
         values = (self.inner_radius, self.outer_radius, self.length, self.current)
@@ -47,6 +55,8 @@ class CircularCoil:
             raise ValueError(f"{self.name}: turns must be >= 1")
         if self.polarity not in (1, -1):
             raise ValueError(f"{self.name}: polarity must be +1 or -1")
+        if not (math.isfinite(self.fill_factor) and 0 < self.fill_factor <= 1):
+            raise ValueError(f"{self.name}: fill factor must be in (0, 1]")
 
     @classmethod
     def filament(cls, name, position, axis, radius, turns=1, current=1.0, polarity=1, enabled=True):
@@ -54,13 +64,18 @@ class CircularCoil:
 
     @classmethod
     def from_diameters(cls, name, position, axis, inner_diameter, outer_diameter, length, turns, current,
-                       polarity=1, enabled=True):
+                       polarity=1, enabled=True, fill_factor=DEFAULT_FILL_FACTOR):
         return cls(name, Pose.from_axis(position, axis), inner_diameter / 2, outer_diameter / 2, length,
-                   turns, current, polarity, enabled)
+                   turns, current, polarity, enabled, fill_factor)
 
     @property
     def mean_radius(self) -> float:
         return 0.5 * (self.inner_radius + self.outer_radius)
+
+    @property
+    def section_area(self) -> float:
+        """Area of the winding cross-section [m^2]; 0 for a filament, a single layer or a flat spiral."""
+        return (self.outer_radius - self.inner_radius) * self.length
 
     @property
     def ampere_turns(self) -> float:
