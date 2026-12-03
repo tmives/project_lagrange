@@ -8,7 +8,10 @@ import numpy as np
 
 from fluxlab_api import schema as S
 from fluxlab_engine import BoxGrid, CircularCoil, MagneticSphere, PlaneGrid, Pose
+from fluxlab_engine import HeatModel as EngineHeat
+from fluxlab_engine import HoldLimits as EngineLimits
 from fluxlab_engine import Scene as EngineScene
+from fluxlab_engine import WindingReport as EngineReport
 from fluxlab_engine import Workspace as EngineWorkspace
 
 
@@ -123,6 +126,79 @@ def box_to_engine(doc: S.Box) -> BoxGrid:
 def box_from_engine(grid: BoxGrid) -> S.Box:
     n_x, n_y, n_z = grid.counts
     return S.Box(lower_m=tuple(grid.lower.tolist()), upper_m=tuple(grid.upper.tolist()), counts=(n_x, n_y, n_z))
+
+
+def limits_to_engine(doc: S.HoldLimits) -> EngineLimits:
+    return EngineLimits(doc.max_current_A, doc.min_field_T, doc.peak_current_A)
+
+
+def limits_from_engine(limits: EngineLimits) -> S.HoldLimits:
+    return S.HoldLimits(max_current_A=limits.max_current, min_field_T=limits.min_field,
+                        peak_current_A=limits.peak_current)
+
+
+def heat_to_engine(doc: S.HeatModel) -> EngineHeat:
+    return EngineHeat(doc.film_coefficient_W_per_m2_K, doc.ambient_C, doc.max_rise_K)
+
+
+def heat_from_engine(heat: EngineHeat) -> S.HeatModel:
+    return S.HeatModel(film_coefficient_W_per_m2_K=heat.film_coefficient, ambient_C=heat.ambient,
+                       max_rise_K=heat.max_rise)
+
+
+def winding_report_fields(report: EngineReport, coil_ids: list[str]) -> dict:
+    """The fields of a `WindingReport` on the wire."""
+    driver = report.driver
+    return {
+        "coils": [S.CoilWinding(
+            coil_id=coil_id,
+            name=spec.name,
+            inner_diameter_m=2 * spec.inner_radius,
+            outer_diameter_m=2 * spec.outer_radius,
+            length_m=spec.length,
+            turns=spec.turns,
+            fill_factor=spec.fill_factor,
+            wire_diameter_m=spec.wire_diameter,
+            wire_area_m2=spec.wire_area,
+            awg=spec.awg,
+            awg_exact=spec.awg_exact,
+            layers=spec.layers,
+            turns_per_layer=spec.turns_per_layer,
+            wire_length_m=spec.wire_length,
+            copper_mass_kg=spec.copper_mass,
+            resistance_ohm=spec.resistance,
+            resistance_hot_ohm=spec.resistance_hot,
+            inductance_H=spec.inductance,
+            time_constant_ms=1e3 * spec.time_constant,
+            continuous_current_A=spec.continuous_current,
+            continuous_ampere_turns_A=spec.continuous_ampere_turns,
+            continuous_power_W=spec.continuous_power,
+            hold_rise_K=spec.hold_rise if np.isfinite(spec.hold_rise) else None,
+            within_heat_limit=spec.within_heat_limit,
+            peak_ampere_turns_A=spec.peak_ampere_turns,
+            peak_voltage_V=spec.peak_voltage,
+            peak_power_W=spec.peak_power,
+            ampere_turn_rate_A_per_s=spec.ampere_turn_rate,
+        ) for coil_id, spec in zip(coil_ids, report.coils, strict=True)],
+        "driver": S.DriverRequirements(
+            channels=driver.channels,
+            bipolar=driver.bipolar,
+            continuous_current_A=driver.continuous_current,
+            peak_current_A=driver.peak_current,
+            resistive_voltage_V=driver.resistive_voltage,
+            supply_voltage_V=driver.supply_voltage,
+            supply_suggested=driver.supply_suggested,
+            peak_power_W=driver.peak_power,
+            ampere_turn_rate_A_per_s=driver.ampere_turn_rate if np.isfinite(driver.ampere_turn_rate) else 0.0,
+        ),
+        "limits": limits_from_engine(report.limits),
+        "heat": heat_from_engine(report.heat),
+        "copper_mass_kg": report.copper_mass,
+    }
+
+
+def winding_report_from_engine(report: EngineReport, coil_ids: list[str]) -> S.WindingReport:
+    return S.WindingReport(**winding_report_fields(report, coil_ids))
 
 
 def coil_indices(doc: S.Scene, coil_ids: list[str] | None) -> list[int] | None:

@@ -9,12 +9,14 @@ from fluxlab_api.encoding import decode_frame
 
 LAYOUTS = Path(__file__).resolve().parents[2] / "examples" / "layouts"
 # Each layout with the current limit it was searched for, and on 5 x 5 x 5 positions with the reserve at every
-# second one: positions held, worst-case power [W], positions short of a reserve of half the weight.
+# second one: positions held, worst-case power [W], positions short of a reserve of half the weight, and
+# positions where the hold would take a coil above the heat limit. The layouts of Stage 4 are in the
+# placeholder winding, which passes its heat limit at 4.61 A: they hold everywhere, but not everywhere for long.
 EXPECTED = {
-    "six-coils-5A.json": (5.0, 125, 30.49, 12),
-    "six-coils-8A.json": (8.0, 125, 50.62, 0),
-    "eight-coils-5A.json": (5.0, 125, 50.43, 21),
-    "eight-coils-8A.json": (8.0, 125, 42.06, 0),
+    "six-coils-5A.json": (5.0, 125, 30.49, 12, 33),
+    "six-coils-8A.json": (8.0, 125, 50.62, 0, 58),
+    "eight-coils-5A.json": (5.0, 125, 50.43, 21, 73),
+    "eight-coils-8A.json": (8.0, 125, 42.06, 0, 65),
 }
 # Searched on 7 x 7 x 7 positions; opened and checked for the rules of placement only.
 OPENED_ONLY = {"six-coils-5A-7x7x7.json"}
@@ -39,7 +41,7 @@ def test_example_is_a_scene_the_app_opens(client, name):
     scene = json.loads((LAYOUTS / name).read_text())
     assert client.post("/api/scene/validate", json=scene).json() == scene
     r = client.post("/api/compute/hold-map", json={"scene": scene, "lattice": {"kind": "volume", "counts": [1, 1, 1]}})
-    assert decode_frame(r.content)[0]["scorecard"]["flags"] in ([], ["over_current"])
+    assert set(decode_frame(r.content)[0]["scorecard"]["flags"]) <= {"over_current", "over_temperature"}
 
 
 @pytest.mark.parametrize("max_current", sorted(CUBE))
@@ -51,7 +53,7 @@ def test_examples_beat_the_cube_on_the_limit_they_were_searched_for(client, cube
     assert reference["reserve_N"]["count"] == checked
     assert reference["objective_W"] == pytest.approx(power, abs=0.01) and not reference["full_coverage"]
 
-    for name, (limit, held, power, short) in EXPECTED.items():
+    for name, (limit, held, power, short, warm) in EXPECTED.items():
         if limit != max_current:
             continue
         card = _scorecard(client, json.loads((LAYOUTS / name).read_text()), max_current)
@@ -59,4 +61,5 @@ def test_examples_beat_the_cube_on_the_limit_they_were_searched_for(client, cube
         assert card["objective_W"] == pytest.approx(power, abs=0.01), name
         assert card["objective_W"] < reference["objective_W"], name
         assert (card["n_reserve_short"], card["reserve_N"]["count"]) == (short, 27), name
-        assert card["flags"] == ([] if short == 0 else ["reserve_short"]), name
+        assert card["n_over_temperature"] == warm, name
+        assert card["flags"] == ([] if short == 0 else ["reserve_short"]) + ["over_temperature"], name

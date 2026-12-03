@@ -28,7 +28,7 @@ from fluxlab_api import schema as S
 from fluxlab_api.cache import make_basis_cache, make_table_cache
 from fluxlab_api.convert import SceneError
 from fluxlab_api.jobs import JobRegistry
-from fluxlab_api.routes import compute, hold, jobs, maps, meta, scene
+from fluxlab_api.routes import compute, hold, jobs, maps, meta, scene, winding
 
 
 def default_web_dist() -> Path | None:
@@ -90,6 +90,7 @@ def create_app(web_dist: Path | None = None, serve_web: bool = True, optimise_wo
     app.include_router(hold.router)
     app.include_router(maps.router)
     app.include_router(jobs.router)
+    app.include_router(winding.router)
 
     def openapi() -> dict:
         if app.openapi_schema is None:

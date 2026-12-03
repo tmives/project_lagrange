@@ -75,7 +75,8 @@ def test_copper_figures(client, cube):
     assert body["coils"][0]["enabled"] is False and body["coils"][0]["power_W"] > 0
     assert body["coils"][1] == {"coil_id": scene["coils"][1]["id"], "enabled": True, "resistance_ohm": None,
                                 "voltage_V": None, "power_W": None, "current_density_A_per_m2": None,
-                                "copper_area_m2": None, "wire_length_m": None}
+                                "copper_area_m2": None, "wire_length_m": None, "temperature_rise_K": None,
+                                "continuous_current_A": None, "over_temperature": False}
     assert body["total_power_W"] == pytest.approx(sum(c["power_W"] for c in body["coils"][2:]))
 
 
@@ -83,7 +84,7 @@ def test_hold_at_the_cube_centre(client, cube):
     scene = _with_ball(cube)
     hold = _hold(client, scene)
     assert hold["status"] == "feasible" and hold["solved"] and hold["orientation"] == "free"
-    assert hold["limits"] == {"max_current_A": 5.0, "min_field_T": 5e-4}
+    assert hold["limits"] == {"max_current_A": 5.0, "min_field_T": 5e-4, "peak_current_A": None}
     assert hold["position_m"] == [0, 0, 0]
     assert hold["properties"]["weight_mag_N"] == pytest.approx(WEIGHT, rel=1e-12)
     assert [c["coil_id"] for c in hold["coils"]] == [c["id"] for c in cube["coils"]]
@@ -179,7 +180,8 @@ def test_disabled_coils_are_left_out(client, cube):
     assert hold["status"] == "feasible"
     last = hold["coils"][5]
     assert last == {"coil_id": scene["coils"][5]["id"], "used": False, "current_A": None, "resistance_ohm": None,
-                    "voltage_V": None, "power_W": None, "current_density_A_per_m2": None, "over_limit": False}
+                    "voltage_V": None, "power_W": None, "current_density_A_per_m2": None, "over_limit": False,
+                    "temperature_rise_K": None, "over_temperature": False}
     assert hold["authority"]["direct_N_per_A"][scene["coils"][5]["id"]] == [0, 0, 0]
     probe = client.post("/api/probe", json={"scene": _apply(scene, hold), "points_m": [[0, 0, 0]]}).json()
     assert np.linalg.norm(probe["target"]["net_force_N"][0]) < 1e-6 * WEIGHT
@@ -230,7 +232,7 @@ def test_exit_check_where_the_cube_stops_holding_at_5_A(client, cube):
 
 def test_model_info_has_hold_defaults_and_assumptions(client):
     model = client.get("/api/model").json()
-    assert model["default_hold_limits"] == {"max_current_A": 5.0, "min_field_T": 5e-4}
+    assert model["default_hold_limits"] == {"max_current_A": 5.0, "min_field_T": 5e-4, "peak_current_A": None}
     assert model["copper_resistivity_ohm_m"] == 1.7241e-8
     assert [a["id"] for a in model["hold_assumptions"]] == ["H1", "H2", "H3", "H4", "H5"]
     assert "balance point" in model["hold_statement"]

@@ -2,7 +2,8 @@
 
 Every key that carries a physical quantity ends in its unit (`_m`, `_A`,
 `_T`, `_ms`, `_N`, `_N_m`, `_T_per_m`, `_A_m2`, `_kg`, `_kg_m3`, `_m_s2`,
-`_ohm`, `_ohm_m`, `_V`, `_W`, `_m2`, `_A_per_m2`, `_N_per_m`, `_N_per_A`),
+`_ohm`, `_ohm_m`, `_V`, `_W`, `_m2`, `_A_per_m2`, `_N_per_m`, `_N_per_A`,
+`_K`, `_C`, `_H`, `_W_per_m2_K`, `_per_K`, `_A_per_s`, `_rad`),
 so a unit mistake at the API boundary is visible in review.
 """
 
@@ -21,6 +22,7 @@ from fluxlab_api.schema.jobs import (
     OptimiseReference,
     OptimiseRequest,
     OptimiseResult,
+    OptimiseWinding,
     SearchStage,
     Symmetry,
 )
@@ -31,7 +33,9 @@ from fluxlab_api.schema.results import (
     AxisProfileResponse,
     CoilClearance,
     CoilCopper,
+    CoilWinding,
     CopperResponse,
+    DriverRequirements,
     FieldCompute,
     FieldLinesCompute,
     FieldLinesHeader,
@@ -60,6 +64,8 @@ from fluxlab_api.schema.results import (
     SliceHeader,
     TargetForces,
     TargetProperties,
+    WindingReport,
+    WindingSpecResponse,
     WorkspaceRegions,
 )
 from fluxlab_api.schema.scene import (
@@ -83,6 +89,7 @@ from fluxlab_api.schema.views import (
     DriveModeRequest,
     FieldLinesRequest,
     ForceArrowsRequest,
+    HeatModel,
     HoldLimits,
     HoldMapRequest,
     HoldRequest,
@@ -96,9 +103,19 @@ from fluxlab_api.schema.views import (
     RegionVolume,
     Seeds,
     SliceRequest,
+    WindingRule,
+    WindingSpecRequest,
 )
 
 __all__ = [
+    "CoilWinding",
+    "DriverRequirements",
+    "HeatModel",
+    "OptimiseWinding",
+    "WindingReport",
+    "WindingRule",
+    "WindingSpecRequest",
+    "WindingSpecResponse",
     "MAX_OPTIMISE_COILS",
     "SCHEMA_VERSION",
     "ArraySpec",

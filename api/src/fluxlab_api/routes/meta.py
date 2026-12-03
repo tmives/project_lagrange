@@ -6,11 +6,15 @@ from fastapi import APIRouter
 import fluxlab_api
 import fluxlab_engine
 from fluxlab_api import schema as S
-from fluxlab_api.convert import target_from_engine
+from fluxlab_api.convert import heat_from_engine, target_from_engine
 from fluxlab_engine import (
+    AWG_GAUGES,
+    COPPER_DENSITY,
     COPPER_RESISTIVITY_20C,
+    COPPER_TEMPERATURE_COEFFICIENT,
     DEFAULT_GRAVITY,
     DEFAULT_RESERVE_REQUIREMENT,
+    HeatModel,
     HoldLimits,
     MagneticSphere,
 )
@@ -29,7 +33,7 @@ def health() -> S.Health:
 
 @router.get("/model")
 def model() -> S.ModelInfo:
-    """Assumptions and statements behind field values, forces on the ball, holds, maps and layout searches."""
+    """Assumptions and statements behind field values, forces on the ball, holds, maps, layout searches and windings."""
     return S.ModelInfo(
         assumptions=[S.AssumptionInfo(id=a.id, statement=a.statement, breaks_when=a.breaks_when)
                      for a in A.ASSUMPTIONS],
@@ -56,4 +60,11 @@ def model() -> S.ModelInfo:
         search_assumptions=[S.AssumptionInfo(id=a.id, statement=a.statement, breaks_when=a.breaks_when)
                             for a in A.SEARCH_ASSUMPTIONS],
         search_statement=A.SEARCH_STATEMENT,
+        winding_assumptions=[S.AssumptionInfo(id=a.id, statement=a.statement, breaks_when=a.breaks_when)
+                             for a in A.WINDING_ASSUMPTIONS],
+        winding_statement=A.WINDING_STATEMENT,
+        default_heat=heat_from_engine(HeatModel()),
+        copper_temperature_coefficient_per_K=COPPER_TEMPERATURE_COEFFICIENT,
+        copper_density_kg_m3=COPPER_DENSITY,
+        awg_gauges=list(AWG_GAUGES),
     )

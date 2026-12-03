@@ -126,7 +126,7 @@ def test_a_search_runs_as_a_job_and_its_scorecard_is_that_of_its_scene(client, c
     assert progress["evaluations"] == result["evaluations"] >= 18
     assert (result["counts"], result["fine_counts"], result["reserve_stride"], result["reserve_count"]) == \
         ([3, 3, 3], None, 2, 6)
-    assert result["limits"] == {"max_current_A": 5.0, "min_field_T": 5e-4}
+    assert result["limits"] == {"max_current_A": 5.0, "min_field_T": 5e-4, "peak_current_A": None}
     assert result["reference"] is None
 
     (layout,) = result["layouts"]

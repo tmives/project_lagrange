@@ -109,13 +109,14 @@ def test_slice_map_frame_contents(client, cube):
     np.testing.assert_allclose(header["bounds_m"]["upper_m"], [REACH, 0, REACH], atol=1e-12)
     np.testing.assert_allclose(header["spacing_m"], [REACH, 0, REACH / 2], atol=1e-12)
     assert header["status_names"] == ["feasible", "over_current", "no_balance", "touches_winding"]
-    assert header["orientation"] == "free" and header["limits"] == {"max_current_A": 5.0, "min_field_T": 5e-4}
+    assert header["orientation"] == "free"
+    assert header["limits"] == {"max_current_A": 5.0, "min_field_T": 5e-4, "peak_current_A": None}
     assert header["active_coil_ids"] == ["c1", "c2", "c3", "c4", "c5", "c6"]
     assert header["target"]["weight_mag_N"] == pytest.approx(WEIGHT, rel=1e-9)
     assert header["reserve_stride"] == 1 and header["scorecard"]["reserve_count"] == 6
     assert [a["name"] for a in header["arrays"]] == [
         "points_m", "status", "flags", "peak_current_A", "total_power_W", "time_constant_ms", "B_mag_T",
-        "reserve_N", "frozen_reserve_N"]
+        "reserve_N", "frozen_reserve_N", "temperature_rise_K"]
     n = 15
     assert arrays["points_m"].shape == (n, 3) and arrays["status"].shape == (n,) and arrays["flags"].shape == (n,)
     np.testing.assert_allclose(arrays["points_m"][0], [-REACH, 0, -REACH], atol=1e-7)
@@ -130,6 +131,8 @@ def test_slice_map_frame_contents(client, cube):
         assert bool(arrays["flags"][k] & 1) == hold["limit_active"]
         assert arrays["total_power_W"][k] == pytest.approx(hold["total_power_W"], rel=1e-5)
         assert arrays["B_mag_T"][k] == pytest.approx(hold["B_mag_T"], rel=1e-5)
+        assert arrays["temperature_rise_K"][k] == pytest.approx(hold["max_temperature_rise_K"], rel=1e-5)
+    assert header["heat"] == {"film_coefficient_W_per_m2_K": 12.0, "ambient_C": 25.0, "max_rise_K": 40.0}
     centre = client.post("/api/solve/hold", json={"scene": scene}).json()
     assert arrays["time_constant_ms"][7] == pytest.approx(centre["stiffness"]["time_constant_ms"], rel=1e-5)
     assert arrays["peak_current_A"][7] == pytest.approx(centre["max_current_A"], rel=1e-5)
@@ -227,7 +230,10 @@ def test_nodes_without_a_hold_have_no_numbers(client, cube):
     assert names == ["no_balance", "feasible", "no_balance", "no_balance", "feasible", "no_balance"]
     assert np.isnan(arrays["total_power_W"][[0, 2, 3, 5]]).all()
     card = header["scorecard"]
-    assert card["objective_W"] is None and card["flags"] == ["no_balance"] and card["n_no_balance"] == 4
+    # At 30 A the one coil would hold, but not for long.
+    assert card["objective_W"] is None and card["flags"] == ["no_balance", "over_temperature"]
+    assert card["n_no_balance"] == 4 and card["n_over_temperature"] == 1
+    assert np.isnan(arrays["temperature_rise_K"][[0, 2, 3, 5]]).all()
     assert card["power_W"]["count"] == 2
     assert header["active_coil_ids"] == ["c5"]
 
@@ -302,7 +308,12 @@ def test_exit_check_scorecards_of_the_cube_and_of_eight_coils(client, cube, corn
     assert a["peak_current_A"]["worst"] == pytest.approx(11.433, rel=1e-3)
     assert a["time_constant_ms"]["worst"] == pytest.approx(9.206, rel=1e-3)
     assert a["reserve_N"]["worst"] / WEIGHT == pytest.approx(0.696, abs=0.03)
-    assert a["flags"] == ["over_current"] and a["reserve_met"] is True
+    # Held at 5 A is not held for good: the placeholder winding passes its heat limit at 4.61 A.
+    assert a["flags"] == ["over_current", "over_temperature"] and a["reserve_met"] is True
+    assert a["n_over_temperature"] == 12 and a["max_rise_K"] == 40.0
+    assert a["temperature_rise_K"]["worst"] == pytest.approx(48.26, abs=0.01)
+    assert a["temperature_rise_K"]["median"] == pytest.approx(17.40, abs=0.01)
+    assert a["temperature_rise_K"]["count"] == a["n_feasible"]
 
     assert (b["n_positions"], b["n_feasible"], b["n_limit_active"], b["n_over_current"]) == (125, 100, 40, 25)
     assert b["power_W"]["worst"] == pytest.approx(84.60, rel=1e-3)
@@ -310,7 +321,8 @@ def test_exit_check_scorecards_of_the_cube_and_of_eight_coils(client, cube, corn
     assert b["peak_current_A"]["worst"] == pytest.approx(5.984, rel=1e-3)
     assert b["time_constant_ms"]["worst"] == pytest.approx(12.06, rel=1e-3)
     assert b["reserve_N"]["worst"] / WEIGHT == pytest.approx(0.018, abs=0.03)
-    assert b["flags"] == ["over_current", "reserve_short"] and b["reserve_met"] is False
+    assert b["flags"] == ["over_current", "reserve_short", "over_temperature"] and b["reserve_met"] is False
+    assert b["n_over_temperature"] == 48
 
     # Both miss the 5 A limit somewhere; both are ranked, the corner coils ahead on the worst case.
     assert b["objective_W"] < a["objective_W"]

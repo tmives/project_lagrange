@@ -12,14 +12,13 @@ import numpy as np
 from fastapi import APIRouter, Request, Response
 
 from fluxlab_api import schema as S
-from fluxlab_api.convert import SceneError, scene_to_engine
+from fluxlab_api.convert import SceneError, heat_to_engine, limits_to_engine, scene_to_engine
 from fluxlab_api.encoding import MEDIA_TYPE, encode_frame, layout
 from fluxlab_api.routes.compute import _frame_response, _target_properties
 from fluxlab_engine import (
     KEEPOUT_TOLERANCE,
     STATUS_NAMES,
     BasisCache,
-    HoldLimits,
     HoldMap,
     MapCancelled,
     Statistic,
@@ -93,8 +92,13 @@ def workspace_regions(request: S.RegionsRequest) -> S.WorkspaceRegions:
 def _statistic(statistic: Statistic, scale: float = 1.0) -> S.ScoreStatistic:
     if statistic.count == 0:
         return S.ScoreStatistic(worst=None, median=None, best=None, worst_position_m=None, count=0)
-    return S.ScoreStatistic(worst=scale * statistic.worst, median=scale * statistic.median,
-                            best=scale * statistic.best, worst_position_m=_vec(statistic.position),
+
+    def figure(value: float) -> float | None:
+        # A coil without a steady temperature has an infinite rise, which JSON cannot carry.
+        return scale * value if np.isfinite(value) else None
+
+    return S.ScoreStatistic(worst=figure(statistic.worst), median=figure(statistic.median),
+                            best=figure(statistic.best), worst_position_m=_vec(statistic.position),
                             count=statistic.count)
 
 
@@ -126,6 +130,9 @@ def scorecard_to_wire(card: EngineScorecard, inside_keepout: bool) -> S.Scorecar
         n_jump_positions=card.n_jump_positions,
         n_jump_pairs=card.n_jump_pairs,
         n_pairs=card.n_pairs,
+        temperature_rise_K=_statistic(card.temperature_rise),
+        max_rise_K=card.heat.max_rise,
+        n_over_temperature=card.n_over_temperature,
         objective_W=objective if np.isfinite(objective) else None,
         flags=flags,
     )
@@ -160,8 +167,9 @@ async def compute_hold_map(request: S.HoldMapRequest, http: Request) -> Response
     """The hold solve with the ball's centre at every node of a lattice in the ball-centre region, as a binary frame.
 
     Per node: whether the ball is held within the limits, the peak current,
-    the total copper power, the fall-away time constant, |B| at the ball and,
-    if asked for, the force reserve. The header carries the scorecard: the
+    the total copper power, the fall-away time constant, |B| at the ball, the
+    steady temperature rise of the hottest coil and, if asked for, the force
+    reserve. The header carries the scorecard: the
     worst and the median of each over the nodes, the counts, and the flags of
     a layout that does not hold everywhere. A slice lattice gives a map to
     draw; a volume lattice gives the scorecard of the layout.
@@ -190,13 +198,13 @@ async def compute_hold_map(request: S.HoldMapRequest, http: Request) -> Response
             grid = region_grid(scene.workspace, target.radius, lattice.counts)
     except ValueError as e:
         raise SceneError(str(e)) from e
-    limits = HoldLimits(request.limits.max_current_A, request.limits.min_field_T)
+    limits, heat = limits_to_engine(request.limits), heat_to_engine(request.heat)
     cache: BasisCache = http.app.state.basis_cache
 
     def work(should_stop: Callable[[], bool]) -> HoldMap:
         return hold_map(scene.coils, target, grid, limits, reserve=request.reserve,
                         reserve_count=request.reserve_count, reserve_stride=request.reserve_stride,
-                        detect_jumps=request.detect_jumps, cache=cache, should_stop=should_stop)
+                        detect_jumps=request.detect_jumps, cache=cache, should_stop=should_stop, heat=heat)
 
     start = time.perf_counter()
     hits, misses = cache.hits, cache.misses
@@ -225,6 +233,7 @@ async def compute_hold_map(request: S.HoldMapRequest, http: Request) -> Response
         ("B_mag_T", wire(result.field)),
         ("reserve_N", wire(result.reserve)),
         ("frozen_reserve_N", wire(result.frozen_reserve)),
+        ("temperature_rise_K", wire(result.temperature_rise)),
     ]
     header = S.HoldMapHeader(
         kind="hold_map",
@@ -234,6 +243,7 @@ async def compute_hold_map(request: S.HoldMapRequest, http: Request) -> Response
         shape=list(grid.shape),
         spacing_m=_vec(grid.steps),
         limits=request.limits,
+        heat=request.heat,
         orientation=result.orientation,
         target=_target_properties(target),
         active_coil_ids=[request.scene.coils[k].id for k in result.contributing],
