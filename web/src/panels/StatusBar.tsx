@@ -13,6 +13,9 @@ export function StatusBar() {
     results.probe.error ??
     results.ball.error ??
     results.hold.error ??
+    results.holdMap.error ??
+    results.score.error ??
+    results.regions.error ??
     results.copper.error ??
     results.profile.error;
   const busy = Object.values(results).some((r) => r.status === "loading");

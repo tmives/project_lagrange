@@ -495,9 +495,15 @@ function TargetProperties({ target }: { target: Target }) {
 function WorkspaceProperties() {
   const workspace = useApp((s) => s.scene?.workspace);
   const lengthUnit = useApp((s) => s.units.length);
+  const regions = useApp((s) => s.results.regions.data);
+  const coils = useApp((s) => s.scene?.coils);
   const { updateWorkspace } = useApp.getState();
   if (!workspace) return null;
   const [lower, upper] = workspace.bounds_m;
+  const region = regions?.ball_centre_region_m ?? null;
+  const inside = regions?.inside_keepout_coil_ids ?? [];
+  const coilName = (id: string) => coils?.find((c) => c.id === id)?.name || id;
+  const notNegative = (v: number) => (v >= 0 ? null : "Cannot be negative");
 
   return (
     <>
@@ -531,12 +537,57 @@ function WorkspaceProperties() {
           onCommit_m={(grid_spacing_m) => updateWorkspace({ grid_spacing_m })}
         />
       </Row>
+      <Row label="Ball clearance" unit={lengthUnit}>
+        <LengthInput
+          label="Clearance between the ball and the workspace faces"
+          testId="workspace-ball-clearance"
+          value_m={workspace.ball_clearance_m}
+          validate_m={notNegative}
+          onCommit_m={(ball_clearance_m) => updateWorkspace({ ball_clearance_m })}
+        />
+      </Row>
+      <Row label="Coil keep-out" unit={lengthUnit}>
+        <LengthInput
+          label="Margin around the workspace that windings stay out of"
+          testId="workspace-coil-keepout"
+          value_m={workspace.coil_keepout_m}
+          validate_m={notNegative}
+          onCommit_m={(coil_keepout_m) => updateWorkspace({ coil_keepout_m })}
+        />
+      </Row>
       <dl className="derived">
         <dt>Size</dt>
         <dd data-testid="workspace-size">
           {[0, 1, 2].map((k) => formatLength(upper[k]! - lower[k]!, lengthUnit)).join(" × ")} {lengthUnit}
         </dd>
+        <dt title="Where the ball's centre may be: the workspace less the ball's radius and the clearance">
+          Ball-centre region
+        </dt>
+        <dd data-testid="workspace-ball-region">
+          {region
+            ? `${[0, 1, 2].map((k) => formatLength(region.upper_m[k]! - region.lower_m[k]!, lengthUnit)).join(" × ")} ${lengthUnit}`
+            : regions
+              ? `none: ${regions.ball_centre_region_missing ?? "no ball"}`
+              : "—"}
+        </dd>
+        <dt title="The workspace grown by the keep-out margin">Keep-out</dt>
+        <dd data-testid="workspace-keepout">
+          {regions
+            ? `${[0, 1, 2]
+                .map((k) => formatLength(regions.keepout_m.upper_m[k]! - regions.keepout_m.lower_m[k]!, lengthUnit))
+                .join(" × ")} ${lengthUnit}`
+            : "—"}
+        </dd>
       </dl>
+      {inside.length > 0 && (
+        <p className="badge warn" data-testid="workspace-keepout-violation">
+          Inside the keep-out: {inside.map(coilName).join(", ")}.
+        </p>
+      )}
+      <p className="hint">
+        Maps of the hold and the layout score sample the ball-centre region (green outline). Windings are meant to
+        stay outside the keep-out (amber outline); one that enters it is reported, not prevented.
+      </p>
     </>
   );
 }

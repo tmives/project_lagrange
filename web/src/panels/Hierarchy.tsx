@@ -1,10 +1,20 @@
 import { autoSliceHalfExtent, planeNormalAxis, type SlicePlaneName, workspaceSize } from "../state/scene";
-import { ARROW_DENSITY, type ArrowQuantity, type ArrowView, LINE_SEEDS, type LineView, useApp } from "../state/store";
+import {
+  ARROW_DENSITY,
+  type ArrowQuantity,
+  type ArrowView,
+  LINE_SEEDS,
+  type LineView,
+  MAP_NODES,
+  type SliceQuantity,
+  useApp,
+} from "../state/store";
 import { LengthInput, Row } from "../ui/fields";
 import { NumberInput } from "../ui/NumberInput";
 import { formatLength, type LengthUnit, trimNumber } from "../units/units";
 import type { ArrowScale } from "../viz/arrows";
 import type { ColorScale } from "../viz/colormaps";
+import { MAP_QUANTITIES, MAP_QUANTITY_LABELS } from "../viz/holdmap";
 
 const PLANE_LABELS: Record<SlicePlaneName, string> = {
   xz: "XZ (vertical, through Y)",
@@ -152,6 +162,7 @@ function SliceControls() {
   const { setSliceView, setArrowView, setLineView, setView } = useApp.getState();
   if (!scene) return null;
   const hasBall = scene.target != null;
+  const showsMap = slice.quantity !== "B";
   const normal = AXIS_NAMES[planeNormalAxis(slice.plane)];
   const autoExtent = autoSliceHalfExtent(scene);
   const onPlane = arrows.placement === "slice";
@@ -169,8 +180,48 @@ function SliceControls() {
           onChange={(e) => setSliceView({ visible: e.currentTarget.checked })}
           data-testid="slice-visible"
         />
-        Show |B| heatmap
+        Show slice
       </label>
+
+      <Row label="Quantity">
+        <select
+          value={slice.quantity}
+          onChange={(e) => setSliceView({ quantity: e.currentTarget.value as SliceQuantity })}
+          data-testid="slice-quantity"
+          title={hasBall ? undefined : "Add a ball to the scene to map its hold"}
+        >
+          <option value="B">Field |B|</option>
+          <optgroup label="Hold, by ball position">
+            {MAP_QUANTITIES.map((quantity) => (
+              <option key={quantity} value={quantity} disabled={!hasBall}>
+                {MAP_QUANTITY_LABELS[quantity]}
+              </option>
+            ))}
+          </optgroup>
+        </select>
+      </Row>
+      {showsMap && (
+        <>
+          <Row label="Positions">
+            <select
+              value={slice.mapNodes}
+              onChange={(e) => setSliceView({ mapNodes: Number(e.currentTarget.value) })}
+              data-testid="slice-map-nodes"
+            >
+              {MAP_NODES.map((n) => (
+                <option key={n} value={n}>
+                  {n} × {n}
+                </option>
+              ))}
+            </select>
+          </Row>
+          <p className="hint" data-testid="slice-map-hint">
+            The hold is solved with the ball&apos;s centre at each position on the cut of the ball-centre region, with
+            the limits of the hold panel. Each position is a solve, so a map takes seconds. Click a cell to put the
+            ball there.
+          </p>
+        </>
+      )}
 
       <Row label="Field of">
         <select
@@ -413,6 +464,15 @@ function SliceControls() {
           onChange={(e) => setView({ showWorkspace: e.currentTarget.checked })}
         />
         Workspace outline
+      </label>
+      <label className="check" title="Drawn while the scene has a ball">
+        <input
+          type="checkbox"
+          checked={view.showRegions}
+          onChange={(e) => setView({ showRegions: e.currentTarget.checked })}
+          data-testid="show-regions"
+        />
+        Ball-centre region and coil keep-out
       </label>
     </section>
   );

@@ -829,3 +829,39 @@ table.readout tr.over td,
 .derived dd.over {
   color: #e6c35c;
 }
+
+/* Layout score */
+.toolbar > button.active {
+  background: var(--accent-dim);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+table.readout.score th:first-child {
+  max-width: none;
+}
+
+table.readout.score tr.reference th {
+  padding-left: 12px;
+  font-style: italic;
+}
+
+table.readout.score tr.reference td,
+table.readout.score tr.reference th {
+  color: #8894a4;
+}
+
+table.readout.score td:last-child {
+  padding-right: 0;
+  width: 1%;
+}
+
+button.link {
+  background: transparent;
+  border: none;
+  color: var(--accent);
+  height: auto;
+  padding: 0 2px;
+  font-size: 11px;
+  text-decoration: underline;
+}

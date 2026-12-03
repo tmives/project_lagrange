@@ -40,7 +40,7 @@ function coil(id: string, position: Vec3 = [0, 0, 0], quat: Quat = [0, 0, 0, 1])
 function scene(coils: Coil[] = [coil("c1")], drive_mode: Scene["drive_mode"] = null): Scene {
   return {
     schema_version: 1,
-    workspace: { bounds_m: [[-0.0508, -0.0508, -0.0508], [0.0508, 0.0508, 0.0508]], grid_spacing_m: 0.0127 },
+    workspace: { bounds_m: [[-0.0508, -0.0508, -0.0508], [0.0508, 0.0508, 0.0508]], grid_spacing_m: 0.0127, ball_clearance_m: 0.003, coil_keepout_m: 0.005 },
     coils,
     drive_mode,
   };

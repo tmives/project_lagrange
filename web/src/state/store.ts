@@ -2,7 +2,7 @@
 // truth; display units and view settings live beside it and never alter it.
 import { create } from "zustand";
 
-import type { ArrowsResult, FieldLinesResult, ForceArrowsResult, SliceResult } from "../api/client";
+import type { ArrowsResult, FieldLinesResult, ForceArrowsResult, HoldMapResult, SliceResult } from "../api/client";
 import type {
   AxisProfileResponse,
   Coil,
@@ -15,13 +15,16 @@ import type {
   PresetInfo,
   ProbeResponse,
   Scene,
+  Scorecard,
   Target,
   Vec3,
   Workspace,
+  WorkspaceRegions,
 } from "../api/types";
 import { DEFAULT_UNITS, type DisplayUnits } from "../units/units";
 import type { ArrowScale } from "../viz/arrows";
 import type { ColorScale } from "../viz/colormaps";
+import type { MapQuantity } from "../viz/holdmap";
 import {
   defaultCoil,
   defaultTarget,
@@ -42,8 +45,20 @@ import {
 export type Selection = { kind: "coil"; id: string } | { kind: "workspace" } | { kind: "target" } | null;
 export type CameraPreset = "iso" | "front" | "side" | "top";
 
+/** What the slice shows: the field, or a quantity of the hold with the ball's centre at each position. */
+export type SliceQuantity = "B" | MapQuantity;
+
+/** Nodes per side of a map of the hold on the slice. Every node is a hold solve. */
+export const MAP_NODES = [5, 7, 9, 13, 17] as const;
+
+/** Nodes per side of the lattice a layout is scored on. */
+export const SCORE_NODES = [3, 5, 7, 9] as const;
+
 export interface SliceView {
   visible: boolean;
+  quantity: SliceQuantity;
+  /** Nodes per side of the map of the hold. */
+  mapNodes: number;
   plane: SlicePlaneName;
   offset_m: number;
   /** null: fit to the scene. */
@@ -107,11 +122,15 @@ export interface ViewSettings {
   coilOpacity: number;
   showGrid: boolean;
   showWorkspace: boolean;
+  /** Outlines of the ball-centre region and the coil keep-out, drawn while the scene has a ball. */
+  showRegions: boolean;
 }
 
 export const DEFAULT_VIEW: ViewSettings = {
   slice: {
     visible: true,
+    quantity: "B",
+    mapNodes: 9,
     plane: "xz",
     offset_m: 0,
     halfExtent_m: null,
@@ -140,6 +159,7 @@ export const DEFAULT_VIEW: ViewSettings = {
   coilOpacity: 0.45,
   showGrid: true,
   showWorkspace: true,
+  showRegions: true,
 };
 
 /**
@@ -158,6 +178,30 @@ export const DEFAULT_HOLD: HoldMode = {
   limits: { max_current_A: 5, min_field_T: 5e-4 },
   step_m: 0.005,
 };
+
+/** A scorecard kept to compare the present layout against. */
+export interface ScoreReference {
+  label: string;
+  card: Scorecard;
+  limits: HoldLimits;
+  /** Nodes per side of the lattice it was scored on. */
+  nodes: number;
+}
+
+/**
+ * Score mode: the layout is scored over the whole ball-centre region, and
+ * again after every edit. View state, not part of the scene document.
+ */
+export interface ScoreMode {
+  active: boolean;
+  /** Nodes per side of the lattice. */
+  nodes: number;
+  /** Draw the scored positions in the 3D view. */
+  showPositions: boolean;
+  reference: ScoreReference | null;
+}
+
+export const DEFAULT_SCORE: ScoreMode = { active: false, nodes: 5, showPositions: true, reference: null };
 
 export type Status = "idle" | "loading" | "ready" | "error";
 
@@ -181,6 +225,12 @@ export interface Results {
   copper: Async<CopperResponse>;
   /** The hold solve for the ball where it is; idle unless hold mode is on. */
   hold: Async<HoldResponse>;
+  /** The hold over the cut of the ball-centre region on the slice plane; idle unless the slice shows a hold quantity. */
+  holdMap: Async<HoldMapResult>;
+  /** The hold over the whole ball-centre region, with the layout's scorecard; idle unless score mode is on. */
+  score: Async<HoldMapResult>;
+  /** The ball-centre region, the coil keep-out and each coil's clearance to it. */
+  regions: Async<WorkspaceRegions>;
 }
 
 const IDLE = { data: null, status: "idle", error: null } as const;
@@ -194,17 +244,28 @@ const EMPTY_RESULTS: Results = {
   profile: IDLE,
   copper: IDLE,
   hold: IDLE,
+  holdMap: IDLE,
+  score: IDLE,
+  regions: IDLE,
 };
+
+/** The coil geometry of a scene as a string, to tell whether a loaded arrangement has been edited. */
+function arrangement(scene: Scene): string {
+  return JSON.stringify(scene.coils.map((c) => [c.geometry, c.drive.polarity, c.drive.enabled]));
+}
 
 export interface AppState {
   scene: Scene | null;
   presetId: string | null;
+  /** The arrangement as it was loaded; null before a scene is loaded. */
+  loadedArrangement: string | null;
   presets: PresetInfo[];
   model: ModelInfo | null;
   selection: Selection;
   units: DisplayUnits;
   view: ViewSettings;
   hold: HoldMode;
+  score: ScoreMode;
   probePosition_m: Vec3;
   camera: { preset: CameraPreset; nonce: number };
   results: Results;
@@ -239,6 +300,12 @@ export interface AppState {
   setHoldActive: (active: boolean) => void;
   setHoldLimits: (patch: Partial<HoldLimits>) => void;
   setHoldStep: (step_m: number) => void;
+  /** Switch score mode on (adding the default ball if the scene has none) or off. */
+  setScoreActive: (active: boolean) => void;
+  setScore: (patch: Partial<Pick<ScoreMode, "nodes" | "showPositions">>) => void;
+  /** Keep the present scorecard as the reference to compare against; nothing happens without one. */
+  keepScoreReference: () => void;
+  clearScoreReference: () => void;
   /** Write the currents of a hold solve into the scene, if hold mode is still on. */
   applyHold: (hold: HoldResponse) => void;
   setProbePosition: (position: Vec3) => void;
@@ -253,12 +320,14 @@ function edit(state: AppState, change: (scene: Scene) => Scene): Partial<AppStat
 export const useApp = create<AppState>()((set) => ({
   scene: null,
   presetId: null,
+  loadedArrangement: null,
   presets: [],
   model: null,
   selection: null,
   units: DEFAULT_UNITS,
   view: DEFAULT_VIEW,
   hold: DEFAULT_HOLD,
+  score: DEFAULT_SCORE,
   probePosition_m: [0, 0, 0],
   camera: { preset: "iso", nonce: 0 },
   results: EMPTY_RESULTS,
@@ -274,10 +343,22 @@ export const useApp = create<AppState>()((set) => ({
       return {
         scene,
         presetId,
+        loadedArrangement: arrangement(scene),
         selection: scene.coils[0] ? { kind: "coil", id: scene.coils[0].id } : { kind: "workspace" },
-        view: { ...s.view, slice: { ...s.view.slice, source: "combined", offset_m: 0, halfExtent_m: null } },
+        view: {
+          ...s.view,
+          slice: {
+            ...s.view.slice,
+            source: "combined",
+            offset_m: 0,
+            halfExtent_m: null,
+            quantity: scene.target ? s.view.slice.quantity : "B",
+          },
+        },
         // A loaded arrangement comes with its own currents: hold mode starts off.
         hold: { ...s.hold, active: false },
+        // Score mode stays on, so that arrangements can be compared; it needs a ball.
+        score: scene.target ? s.score : { ...s.score, active: false },
         probePosition_m: [0, 0, 0],
         camera: { preset: "iso", nonce: s.camera.nonce + 1 },
         results: EMPTY_RESULTS,
@@ -342,12 +423,17 @@ export const useApp = create<AppState>()((set) => ({
             : { kind: "workspace" }
           : s.selection;
       // Without a ball there is no force to draw and nothing to hold: the
-      // arrows go back to the field, and the coils keep their currents.
+      // arrows and the slice go back to the field, and the coils keep their currents.
       return {
         scene,
         selection,
-        view: { ...s.view, arrows: { ...s.view.arrows, quantity: "field" } },
+        view: {
+          ...s.view,
+          arrows: { ...s.view.arrows, quantity: "field" },
+          slice: { ...s.view.slice, quantity: "B" },
+        },
         hold: { ...s.hold, active: false },
+        score: { ...s.score, active: false },
       };
     }),
 
@@ -365,6 +451,35 @@ export const useApp = create<AppState>()((set) => ({
       }
       return { scene, selection, hold: { ...s.hold, active: true } };
     }),
+  setScoreActive: (active) =>
+    set((s) => {
+      if (!s.scene || active === s.score.active) return {};
+      if (!active) return { score: { ...s.score, active: false } };
+      let scene = s.scene;
+      if (!scene.target) {
+        if (!s.model) return {};
+        scene = withAddedTarget(scene, defaultTarget(scene, s.model.default_target));
+      }
+      return { scene, score: { ...s.score, active: true } };
+    }),
+  setScore: (patch) => set((s) => ({ score: { ...s.score, ...patch } })),
+  keepScoreReference: () =>
+    set((s) => {
+      const result = s.results.score.data;
+      if (!s.scene || !result || s.results.score.status !== "ready") return {};
+      const preset = s.presets.find((p) => p.id === s.presetId);
+      const edited = s.loadedArrangement !== arrangement(s.scene);
+      const count = `${s.scene.coils.length} coil${s.scene.coils.length === 1 ? "" : "s"}`;
+      const label = preset ? `${preset.name}${edited ? ", edited" : ""}` : `Custom layout, ${count}`;
+      const reference: ScoreReference = {
+        label,
+        card: result.header.scorecard,
+        limits: result.header.limits,
+        nodes: s.score.nodes,
+      };
+      return { score: { ...s.score, reference } };
+    }),
+  clearScoreReference: () => set((s) => ({ score: { ...s.score, reference: null } })),
   setHoldLimits: (patch) => set((s) => ({ hold: { ...s.hold, limits: { ...s.hold.limits, ...patch } } })),
   setHoldStep: (step_m) => set((s) => ({ hold: { ...s.hold, step_m } })),
   applyHold: (hold) => set((s) => (s.hold.active ? edit(s, (scene) => withHoldCurrents(scene, hold)) : {})),

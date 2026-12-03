@@ -37,6 +37,13 @@ export type HoldStiffness = Schemas["HoldStiffness"];
 export type CopperResponse = Schemas["CopperResponse"];
 export type CoilCopper = Schemas["CoilCopper"];
 export type Health = Schemas["Health"];
+export type MapLattice = Schemas["HoldMapRequest"]["lattice"];
+export type HoldMapHeader = Schemas["HoldMapHeader"];
+export type Scorecard = Schemas["Scorecard"];
+export type ScoreStatistic = Schemas["ScoreStatistic"];
+export type ScoreFlag = Scorecard["flags"][number];
+export type WorkspaceRegions = Schemas["WorkspaceRegions"];
+export type CoilClearance = Schemas["CoilClearance"];
 
 export type Vec3 = [number, number, number];
 export type Quat = [number, number, number, number];
