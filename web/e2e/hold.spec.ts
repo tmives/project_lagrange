@@ -73,7 +73,7 @@ test("exit check: on the six-coil cube the hold stops being feasible at 5 A as t
   await expect(id(page, "hold-status")).toHaveAttribute("data-status", "over_current");
   await expect(id(page, "hold-status")).toContainText("Not feasible at 5 A: the least-power hold needs 6.462 A");
   await expect(id(page, "hold-peak-current")).toHaveText("6.462 A of 5 A");
-  await expect(id(page, "hold-least-peak")).toHaveText("5.607 A");
+  await expect(id(page, "hold-least-peak")).toHaveText("5.235 A");
   // The currents shown still balance the ball.
   await expect(id(page, "ball-magnetic-weights")).toHaveText(/^1\.0000? × weight$/);
 

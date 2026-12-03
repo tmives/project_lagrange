@@ -105,35 +105,38 @@ the arrows and the force readout follow. The model and its assumptions H1–H5 a
 | Check | Result | How it is verified |
 |---|---|---|
 | Solved currents balance the ball | Net force at most 7e-14 of the weight over 125 positions, free and commanded (gate: 1e-6), from the force routine of Stage 1 and not the solver's own | Gate G16, `api/tests/test_hold.py` |
-| Limits are met or the miss is stated | \|B\| at or above the floor at every solved point; `feasible` within the current limit; `over_current` with the least peak current found | Gate G16 |
+| Limits are met or the miss is stated | \|B\| at or above the floor at every solved point; `feasible` within the current limit; `over_current` with the least peak current found, which a scan of 400 random field directions does not beat | Gate G16 |
 | Least power | A second formulation solved from 24 random starts never finds less power; the commanded problem is convex and agrees to 1e-6 | Gate G16 |
 | Stiffness trace is never positive | At every solved point, and equal to its closed form; stiffness against second differences of the energy to 7e-7 | Gate G17 |
 | Power does not depend on the turn count at fixed ampere-turns | 50, 200 and 800 turns give the same power to 1e-8 | Gate G18 |
 | Centre figures as a regression | 2.533 A peak, 5.56 W, 0.5 mT, 57.3 ms; one coil above the ball 5.6706 A, 15.5 W, 50.9 ms | Gate G19 |
-| Exit check: move the ball through the cube and see where the hold stops being feasible at 5 A | Down the vertical axis the hold is within 5 A at −15 mm (a coil at the limit) and not at −20 mm (6.46 A at least power, 5.61 A at the least peak found); raising the limit to 7 A makes it feasible | `web/e2e/hold.spec.ts`, `api/tests/test_hold.py`, gate G19 |
+| Exit check: move the ball through the cube and see where the hold stops being feasible at 5 A | Down the vertical axis the hold is within 5 A at −15 mm (a coil at the limit) and not at −20 mm (6.46 A at least power; the least peak current of any hold there is 5.23 A); raising the limit to 7 A makes it feasible | `web/e2e/hold.spec.ts`, `api/tests/test_hold.py`, gate G19 |
 | Hold panel | Per-coil current, voltage and power, peak current against the limit, \|B\| against the floor, unstable direction and time constant, force per ampere, force reserve; the unstable direction is drawn at the ball | `web/e2e/hold.spec.ts`, `web/tests/hold.test.ts` |
 | Copper figures per coil | Fill factor in the coil's properties; resistance, voltage, power and current density at its current | `api/tests/test_hold.py`, `web/e2e/hold.spec.ts` |
 
 Where the six-coil cube of placeholder coils stops holding the default ball at 5 A (9 × 9 × 9 positions over
-±40 mm; 672 hold, 57 do not): below the centre, on and near the vertical axis around z = −20 mm, in a band at
-z = −10 to −20 mm toward the side faces and vertical edges, at the bottom corners, and at a few points near
-the vertical edges at z = +30 mm. Everywhere else in that region the hold is within 5 A, from 0.64 W near
-the top to 44 W low on the axis.
+±40 mm; 672 hold, 57 do not): below the centre, on and near the vertical axis around z = −20 mm (on the axis
+from −21.4 mm to −18.8 mm, where the least peak current is 5.0 A to 5.3 A), in a band at z = −10 to −20 mm
+toward the side faces and vertical edges, at the bottom corners, and at a few points near the vertical edges
+at z = +30 mm. Everywhere else in that region the hold is within 5 A, from 0.64 W near the top to 38 W; just
+outside the band on the axis it takes up to 60 W with a coil at the limit.
 
 Known limits:
 
 - A hold is a balance point. With steady currents the ball leaves it with a time constant of 10 ms to 80 ms; nothing here closes
   a loop.
 - For a ball that is free to turn, the least-power currents and the reserve are the best a deterministic
-  search finds, not proven optima. "Over the limit" means no hold within the limit was found. The least
-  peak current reported can differ slightly between mirror-image positions.
+  search finds, not proven optima. "Over the limit" means no hold within the limit was found: the least
+  peak current comes from a scan of 256 directions of the field, which a scan of 400 random directions with
+  every one polished does not beat at the positions checked (gate G16).
 - The reserve of a commanded ball keeps B strictly along the commanded direction, so it is small or zero
   sideways with six coils; the reserve of a free ball assumes the ball has had time to turn.
 - Copper is at 20 °C with an assumed fill factor. Heating, supply voltage and the wire gauge that goes
   with a turn count are not modelled; voltage is reported for steady current only.
 - The limits and the nudge step are view settings: they are not saved in the scene document.
-- A solve takes about 0.02 s to 0.05 s without the reserve and 0.13 s to 0.7 s with it (six to eight
-  coils), so the panel follows typing and nudging, not dragging.
+- A solve takes about 0.02 s to 0.05 s without the reserve where the least-power hold fits the limit and
+  0.07 s to 0.2 s where the limit is active or missed; the reserve adds 0.15 s to 0.7 s (six to eight
+  coils). The panel follows typing and nudging, not dragging.
 
 ## Gaps to finish V0.1
 

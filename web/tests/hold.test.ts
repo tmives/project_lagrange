@@ -207,8 +207,8 @@ describe("hold: what the panel says", () => {
   it("states the outcome in one sentence", () => {
     expect(holdSummary(response())).toBe("Holds within 5 A.");
     expect(holdSummary(response({ limit_active: true }))).toBe("Holds within 5 A, with at least one coil at the limit.");
-    expect(holdSummary(response({ status: "over_current", max_current_A: 6.4621, least_peak_current_A: 5.6071 }))).toBe(
-      "Not feasible at 5 A: the least-power hold needs 6.462 A, and no hold was found below 5.607 A.",
+    expect(holdSummary(response({ status: "over_current", max_current_A: 6.4621, least_peak_current_A: 5.23454 }))).toBe(
+      "Not feasible at 5 A: the least-power hold needs 6.462 A, and no hold was found below 5.235 A.",
     );
     expect(holdSummary(response({ status: "no_balance", solved: false }))).toContain("No currents balance the ball");
     expect(holdSummary(response({ status: "touches_winding", solved: false }))).toContain("touch a winding");

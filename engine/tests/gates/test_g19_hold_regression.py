@@ -16,7 +16,7 @@ stable sideways (+0.915 N/m) and unstable vertically (-3.103 N/m, 50.9 ms).
 
 5 x 5 x 5 grid, +-40 mm: every position has a balance; 124 are within 5 A,
 16 of those only with a coil at the limit; at (0, 0, -20 mm) the least peak
-current is 5.61 A (6.46 A at least power). Power: median 9.2 W, 0.64 W to
+current is 5.23 A (6.46 A at least power). Power: median 9.2 W, 0.64 W to
 32 W. Time constant: 9.7 ms to 68 ms.
 """
 
@@ -92,7 +92,7 @@ def test_grid_of_the_exit_check(cube_hold_grid):
     (over,) = [r for r in results if r.status == "over_current"]
     np.testing.assert_allclose(over.position, [0, 0, -0.02], atol=1e-12)
     assert over.max_current == pytest.approx(6.462, abs=2e-3)
-    assert over.least_peak_current == pytest.approx(5.607, abs=2e-3)
+    assert over.least_peak_current == pytest.approx(5.2345, abs=5e-4)
     assert over.over_limit.tolist() == [False, False, False, False, True, False]
     power = np.array([r.total_power for r in results])
     assert np.median(power) == pytest.approx(9.22, abs=0.02)

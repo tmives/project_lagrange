@@ -221,7 +221,7 @@ def test_exit_check_where_the_cube_stops_holding_at_5_A(client, cube):
     assert [column[z]["status"] for z in (40, 20, 0, -10)] == ["feasible"] * 4
     assert column[-20]["status"] == "over_current"
     assert column[-20]["max_current_A"] == pytest.approx(6.462, abs=2e-3)
-    assert column[-20]["least_peak_current_A"] == pytest.approx(5.607, abs=2e-3)
+    assert column[-20]["least_peak_current_A"] == pytest.approx(5.2345, abs=5e-4)
     top = next(c for c in column[-20]["coils"] if c["over_limit"])
     assert top["coil_id"] == cube["coils"][4]["id"]  # the coil above the ball
     # Off the axis at the same height the cube holds again.

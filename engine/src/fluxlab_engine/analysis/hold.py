@@ -46,6 +46,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 import numpy as np
+from scipy import sparse
 from scipy.optimize import least_squares, linprog, minimize
 
 from fluxlab_engine.analysis.basis import BasisCache, compute_basis
@@ -71,6 +72,7 @@ DEFAULT_MIN_FIELD = 5e-4
 BALANCE_TOLERANCE = 1e-9
 _SLACK = 1e-9  # relative slack on the field floor and the current limit
 _RANK = 1e-9  # relative singular value below which a direction of the linear problem is dropped
+_SLACK_PRICE = 1e7  # cost, in amperes of peak current, of missing the field floor by one floor in a stacked programme
 _CANDIDATES = 5  # best field directions of the coarse search that the free search refines
 _SEPARATION = math.cos(math.radians(25.0))  # refined directions are at least this far apart
 _RESERVE_STARTS = 2  # field directions each reserve direction is searched from, besides the hold currents
@@ -477,6 +479,87 @@ def _free_candidates(model: _Model) -> list[np.ndarray]:
     return starts
 
 
+def _least_peak_linear(model: _Model, a: np.ndarray, rhs: np.ndarray, c: np.ndarray) -> np.ndarray | None:
+    """Currents of the linear problem for one direction of B (a (5, n), c (n,))
+    with the smallest peak: a linear programme in (currents, peak). None if
+    the direction has no balance with the field floor kept."""
+    n = model.n
+    eye = np.eye(n)
+    ones = np.ones((n, 1))
+    result = linprog(
+        np.append(np.zeros(n), 1.0),
+        A_ub=np.vstack([np.append(-c, 0.0), np.hstack([eye, -ones]), np.hstack([-eye, -ones])]),
+        b_ub=np.concatenate([[-1.0], np.zeros(2 * n)]),
+        A_eq=np.hstack([a, np.zeros((5, 1))]), b_eq=rhs,
+        bounds=[(None, None)] * n + [(0, None)], method="highs")
+    return result.x[:n] if result.success else None
+
+
+def _least_peak_linear_stack(model: _Model, a: np.ndarray, rhs: np.ndarray, c: np.ndarray) -> np.ndarray:
+    """`_least_peak_linear` for a stack of directions (a (d, 5, n), c (d, n)):
+    (d, n) currents, NaN where a direction has no balance with the floor kept.
+
+    The directions are independent, so they are solved as one sparse linear
+    programme whose cost is the sum of their peaks, which is several times
+    faster than one programme each. Every direction gets a slack on its field
+    floor at a prohibitive price, so that one direction without a solution
+    does not make the whole programme infeasible; a slack that is used marks
+    that direction as having none.
+    """
+    d, _, n = a.shape
+    out = np.full((d, n), np.nan)
+    if d == 0:
+        return out
+    width = n + 2  # currents, peak, slack on the floor
+    block = np.zeros((2 * n + 1, width))
+    block[1:n + 1, :n], block[n + 1:, :n] = np.eye(n), -np.eye(n)
+    block[1:, n] = -1.0
+    block[0, n + 1] = -1.0
+    upper, equal = [], []
+    for k in range(d):
+        rows = block.copy()
+        rows[0, :n] = -c[k]
+        upper.append(sparse.csr_matrix(rows))
+        equal.append(sparse.csr_matrix(np.hstack([a[k], np.zeros((5, 2))])))
+    result = linprog(
+        np.tile(np.concatenate([np.zeros(n), [1.0, _SLACK_PRICE]]), d),
+        A_ub=sparse.block_diag(upper, format="csr"), b_ub=np.tile(np.concatenate([[-1.0], np.zeros(2 * n)]), d),
+        A_eq=sparse.block_diag(equal, format="csr"), b_eq=np.tile(rhs, d),
+        bounds=([(None, None)] * n + [(0, None), (0, None)]) * d, method="highs")
+    if result.success:
+        x = result.x.reshape(d, width)
+        kept = x[:, n + 1] <= _SLACK
+        out[kept] = x[kept, :n]
+        return out
+    for k in range(d):
+        single = _least_peak_linear(model, a[k], rhs, c[k])
+        if single is not None:
+            out[k] = single
+    return out
+
+
+def _least_peak_candidates(model: _Model) -> list[np.ndarray]:
+    """Starting currents for the least-peak search: the least-peak currents of
+    the linear problem for the best few directions of B on the coarse search,
+    well separated. The least-power solutions alone are poor starts for it:
+    the least peak often lies on another branch."""
+    directions = _SEARCH_DIRECTIONS
+    a, rhs, c = model.linear(directions)
+    currents, residual, _ = _least_power_linear(model, a, rhs, c)
+    # A direction whose equations have no solution has none within any limit.
+    exact = np.flatnonzero(np.all(np.isfinite(currents), axis=1) & (residual < 1e-7))
+    lowest = _least_peak_linear_stack(model, a[exact], rhs, c[exact])
+    solved = np.flatnonzero(np.all(np.isfinite(lowest), axis=1))
+    peak = np.abs(lowest[solved]).max(axis=1)
+    chosen: list[int] = []
+    for j in solved[np.argsort(peak, kind="stable")]:
+        if len(chosen) >= _CANDIDATES:
+            break
+        if all(abs(float(directions[exact[j]] @ directions[exact[k]])) < _SEPARATION for k in chosen):
+            chosen.append(int(j))
+    return [lowest[j] for j in chosen]
+
+
 def _distinct(solutions: list[np.ndarray]) -> list[np.ndarray]:
     """Drop repeats and mirror images (all currents reversed) from a list of solutions."""
     out: list[np.ndarray] = []
@@ -592,7 +675,7 @@ def _solve_free(model: _Model, near: np.ndarray | None,
     # The least-power currents exceed the limit. Is there a balance within it?
     least_peak = float(np.abs(best).max())
     limited = [x for x in good if float(np.abs(x).max()) <= limit]
-    for x in sorted(good, key=lambda x: float(np.abs(x).max())):
+    for x in sorted(good + _least_peak_candidates(model), key=lambda x: float(np.abs(x).max())):
         lowest, ok = (x, True) if float(np.abs(x).max()) <= limit else _least_peak_free(model, x)
         if not ok:
             continue
@@ -649,20 +732,13 @@ def _solve_commanded(model: _Model, direction: np.ndarray) -> tuple[HoldStatus, 
     if float(np.abs(least).max()) <= model.imax * (1 + _SLACK):
         return "feasible", least, False, None
 
-    # Smallest peak current of any balance: a linear programme in (currents, peak).
-    n = model.n
-    eye = np.eye(n)
-    peak = linprog(
-        np.append(np.zeros(n), 1.0),
-        A_ub=np.vstack([np.append(-c, 0.0), np.hstack([eye, -np.ones((n, 1))]), np.hstack([-eye, -np.ones((n, 1))])]),
-        b_ub=np.concatenate([[-1.0], np.zeros(2 * n)]),
-        A_eq=np.hstack([a, np.zeros((5, 1))]), b_eq=rhs,
-        bounds=[(None, None)] * n + [(0, None)], method="highs")
-    if not peak.success:
+    # Smallest peak current of any balance.
+    lowest = _least_peak_linear(model, a, rhs, c)
+    if lowest is None:
         return "over_current", least, False, float(np.abs(least).max())
-    if peak.x[n] > model.imax * (1 + _SLACK):
-        return "over_current", least, False, float(peak.x[n])
-    return "feasible", _least_power_in_box(model, a, rhs, c, peak.x[:n]), True, None
+    if float(np.abs(lowest).max()) > model.imax * (1 + _SLACK):
+        return "over_current", least, False, float(np.abs(lowest).max())
+    return "feasible", _least_power_in_box(model, a, rhs, c, lowest), True, None
 
 
 def _least_power_in_box(model: _Model, a: np.ndarray, rhs: np.ndarray, c: np.ndarray,

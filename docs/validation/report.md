@@ -68,15 +68,15 @@ Measured by this run (x86_64, Linux, 4 CPUs), single process, best of several ru
 
 | Workload | Time |
 |---|---|
-| Single coil, 128 × 128 slice ±80 mm: geometry changed (basis computed) | 358.24 ms |
+| Single coil, 128 × 128 slice ±80 mm: geometry changed (basis computed) | 335.82 ms |
 | Single coil, 128 × 128 slice ±80 mm: current, polarity or enable changed (cached basis) | 0.04 ms |
-| Single coil, 128 × 128 slice ±80 mm: validity masks | 0.83 ms |
-| Single coil: probe, one point with per-coil breakdown | 0.85 ms |
-| Six-coil cube, 128 × 128 slice ±190 mm: geometry changed (basis computed) | 402.79 ms |
-| Six-coil cube, 128 × 128 slice ±190 mm: current, polarity or enable changed (cached basis) | 0.25 ms |
-| Six-coil cube, 128 × 128 slice ±190 mm: validity masks | 5.52 ms |
-| Six-coil cube: probe, one point with per-coil breakdown | 4.99 ms |
-| Six-coil cube, 128 × 128 slice ±100 mm (a larger share of samples near copper): geometry changed | 997.38 ms |
+| Single coil, 128 × 128 slice ±80 mm: validity masks | 0.80 ms |
+| Single coil: probe, one point with per-coil breakdown | 0.84 ms |
+| Six-coil cube, 128 × 128 slice ±190 mm: geometry changed (basis computed) | 359.40 ms |
+| Six-coil cube, 128 × 128 slice ±190 mm: current, polarity or enable changed (cached basis) | 0.23 ms |
+| Six-coil cube, 128 × 128 slice ±190 mm: validity masks | 4.84 ms |
+| Six-coil cube: probe, one point with per-coil breakdown | 4.57 ms |
+| Six-coil cube, 128 × 128 slice ±100 mm (a larger share of samples near copper): geometry changed | 911.89 ms |
 
 Six-coil slice from the cached basis versus direct summation: maximum difference 2.4e-15 of the peak field.
 
@@ -111,12 +111,12 @@ coils, currents, polarity, other start points).
 
 | Preset | Cube side | Lines | Vertices | Closed loops | Ends: bounds / winding / length limit / null | Tables | Table | Trace |
 |---|---|---|---|---|---|---|---|---|
-| Single coil | 160 mm | 48 | 3456 | 0 | 94 / 2 / 0 / 0 | 1 | 347 ms | 29 ms |
-| Opposing pair | 380 mm | 48 | 5434 | 36 | 20 / 4 / 0 / 0 | 1 | 363 ms | 54 ms |
-| Helmholtz pair | 220 mm | 48 | 3556 | 0 | 88 / 8 / 0 / 0 | 1 | 347 ms | 32 ms |
-| Anti-Helmholtz pair | 220 mm | 48 | 5550 | 8 | 36 / 44 / 0 / 0 | 1 | 347 ms | 61 ms |
-| Six-coil cube, gradient | 380 mm | 48 | 6894 | 36 | 6 / 12 / 6 / 0 | 1 | 351 ms | 122 ms |
-| Six-coil cube, uniform_x | 380 mm | 48 | 5942 | 14 | 64 / 4 / 0 / 0 | 1 | 253 ms | 56 ms |
+| Single coil | 160 mm | 48 | 3456 | 0 | 94 / 2 / 0 / 0 | 1 | 325 ms | 28 ms |
+| Opposing pair | 380 mm | 48 | 5434 | 36 | 20 / 4 / 0 / 0 | 1 | 368 ms | 57 ms |
+| Helmholtz pair | 220 mm | 48 | 3556 | 0 | 88 / 8 / 0 / 0 | 1 | 331 ms | 34 ms |
+| Anti-Helmholtz pair | 220 mm | 48 | 5550 | 8 | 36 / 44 / 0 / 0 | 1 | 332 ms | 60 ms |
+| Six-coil cube, gradient | 380 mm | 48 | 6894 | 36 | 6 / 12 / 6 / 0 | 1 | 377 ms | 124 ms |
+| Six-coil cube, uniform_x | 380 mm | 48 | 5942 | 14 | 64 / 4 / 0 / 0 | 1 | 264 ms | 60 ms |
 
 The plan's budget for field lines is 1 s; the prototype tracer took about 5 s for the six-coil cube.
 
@@ -202,12 +202,12 @@ levitation.
 
 | Workload | Time |
 |---|---|
-| Single coil above the ball, force map on a 15 × 15 slice ±160 mm: geometry changed (field and gradient basis computed) | 8.04 ms |
-| Single coil above the ball, force map on a 15 × 15 slice ±160 mm: current or ball changed (cached basis) | 0.17 ms |
-| Single coil above the ball: force on the ball where it is, with per-coil shares | 0.93 ms |
-| Six-coil cube, force map on a 15 × 15 slice ±160 mm: geometry changed (field and gradient basis computed) | 37.19 ms |
-| Six-coil cube, force map on a 15 × 15 slice ±160 mm: current or ball changed (cached basis) | 0.52 ms |
-| Six-coil cube: force on the ball where it is, with per-coil shares | 5.26 ms |
+| Single coil above the ball, force map on a 15 × 15 slice ±160 mm: geometry changed (field and gradient basis computed) | 8.96 ms |
+| Single coil above the ball, force map on a 15 × 15 slice ±160 mm: current or ball changed (cached basis) | 0.19 ms |
+| Single coil above the ball: force on the ball where it is, with per-coil shares | 1.08 ms |
+| Six-coil cube, force map on a 15 × 15 slice ±160 mm: geometry changed (field and gradient basis computed) | 40.66 ms |
+| Six-coil cube, force map on a 15 × 15 slice ±160 mm: current or ball changed (cached basis) | 0.56 ms |
+| Six-coil cube: force on the ball where it is, with per-coil shares | 5.72 ms |
 
 ## Holding the ball (G16–G19)
 
@@ -246,8 +246,8 @@ Preset “Coil above a ball”: status over_current, 5.6706 A (the closed-form b
 125 positions, 5 × 5 × 5 over ±40 mm about the centre of the cube:
 
 - a balance exists at 125; 124 are within 5 A, 16 of those only with a coil at the limit;
-- at (0, 0, -20) mm no hold was found within the limit: 6.462 A at least power, 5.607 A at the least peak found;
-- net force with the solved currents applied, from the force routine of G12–G15: at most 7.2e-14 of the weight (gate: 1e-6);
+- at (0, 0, -20) mm no hold was found within the limit: 6.462 A at least power, 5.235 A at the least peak found;
+- net force with the solved currents applied, from the force routine of G12–G15: at most 7.4e-14 of the weight (gate: 1e-6);
 - trace of the stiffness: at most -1.361 N/m, never positive (Earnshaw's theorem);
 - copper power 0.64 W to 32.0 W, median 9.22 W; time constant 9.7 ms to 68.4 ms;
 - second derivative of B_z on the axis of a filament loop against its closed form: 1.5e-07 of its peak.
@@ -260,9 +260,9 @@ The ball moved along the vertical axis of the cube:
 |---|---|---|---|---|---|---|---|
 | -40 | feasible | 4.403 |  | 25.55 | 0.500 | 2 | 41.8 |
 | -35 | feasible, a coil at the limit | 5.000 |  | 29.13 | 0.500 | 2 | 40.1 |
-| -30 | feasible | 4.311 |  | 35.79 | 3.530 | 1 | 49.7 |
-| -25 | feasible | 4.785 |  | 44.10 | 4.294 | 1 | 43.8 |
-| -20 | over_current | 6.462 | 5.607 | 20.81 | 0.500 | 3 | 57.0 |
+| -30 | feasible | 4.389 |  | 35.79 | 3.530 | 1 | 49.7 |
+| -25 | feasible | 4.796 |  | 44.10 | 4.294 | 1 | 43.8 |
+| -20 | over_current | 6.462 | 5.235 | 20.81 | 0.500 | 3 | 57.0 |
 | -15 | feasible, a coil at the limit | 5.000 |  | 14.52 | 0.500 | 3 | 62.3 |
 | -10 | feasible | 4.009 |  | 9.86 | 0.500 | 3 | 60.0 |
 | -5 | feasible | 3.161 |  | 7.09 | 0.500 | 3 | 58.7 |
@@ -278,8 +278,10 @@ The ball moved along the vertical axis of the cube:
 
 ![Peak current to hold the ball over the y = 0 plane of the six-coil cube](hold_xz.png)
 
-For a free ball the search has several local solutions and reports the best it finds: a position marked
-as needing more than the limit is one where no hold within the limit was found, not a proof that none exists.
+For a free ball the search has several local solutions and reports the best it finds. The least peak
+current comes from a scan over the direction of the field at the ball (gate G16 checks it against a wider
+scan); a position marked as needing more than the limit is one where no hold within the limit was found,
+not a proof that none exists.
 
 ### Copper power does not depend on the turn count (G18)
 
@@ -293,10 +295,10 @@ The hold at (20, 10, −10) mm with the cube wound with other turn counts, limit
 
 | Workload | Time |
 |---|---|
-| Six-coil cube, hold at the centre, free ball, with the 26-direction force reserve | 130.2 ms |
-| Six-coil cube, hold at the centre, free ball, without the reserve | 18.9 ms |
-| Six-coil cube, hold at the centre, commanded along Z, with the reserve | 55.0 ms |
-| Six-coil cube, hold at a new position (field, gradient and second-derivative basis computed), without the reserve | 22.4 ms |
+| Six-coil cube, hold at the centre, free ball, with the 26-direction force reserve | 128.2 ms |
+| Six-coil cube, hold at the centre, free ball, without the reserve | 17.9 ms |
+| Six-coil cube, hold at the centre, commanded along Z, with the reserve | 54.4 ms |
+| Six-coil cube, hold at a new position (field, gradient and second-derivative basis computed), without the reserve | 20.9 ms |
 
 ## Not yet validated
 

@@ -9,6 +9,11 @@
   "feasible" result has every current within the limit, an "over_current"
   result has not, and the least peak current it reports lies between the
   limit and the peak of the least-power currents;
+- least peak: for a free ball the least peak current is searched over the
+  direction of B as well. The test scans 400 random directions with its own
+  linear programme for each and polishes each in current space; it never
+  finds a lower peak than the solver reports (1e-6), and agrees with it to
+  1e-3. Where it finds a hold within the limit, so does the solver;
 - least power: the hold problem written again in the test, from the per-ampere
   field and gradient of each coil, and solved from 24 random starts, never
   finds less power than the solver does. Tolerance 1e-6 relative. For a
@@ -20,7 +25,7 @@ import itertools
 
 import numpy as np
 import pytest
-from scipy.optimize import minimize
+from scipy.optimize import linprog, minimize
 
 from fluxlab_engine import (
     HoldLimits,
@@ -123,6 +128,77 @@ class _Problem:
                 best = min(best, self.power(out.x))
         return best
 
+    def least_peak_free(self, directions, enough=0.0):
+        """Least peak current over the given directions of B (for each one the
+        problem is linear), each then polished with the direction free. Stops
+        at the first peak below `enough`."""
+        n = len(self.r)
+        cost = np.append(np.zeros(n), 1.0)
+        within = np.hstack([np.vstack([np.eye(n), -np.eye(n)]), -np.ones((2 * n, 1))])
+        found = []
+        for u in directions:
+            across = np.linalg.svd(u[None, :])[2][1:]  # two directions perpendicular to u
+            force = self.moment * np.einsum("i,kij->jk", u, self.g) / self.w
+            equal = np.hstack([np.vstack([force, across @ self.b.T / LIMITS.min_field]), np.zeros((5, 1))])
+            floor = np.append(-(self.b @ u) / LIMITS.min_field, 0.0)[None, :]
+            out = linprog(cost, A_ub=np.vstack([floor, within]), b_ub=np.append(-1.0, np.zeros(2 * n)),
+                          A_eq=equal, b_eq=np.append(-self.weight / self.w, [0.0, 0.0]),
+                          bounds=[(None, None)] * n + [(0, None)], method="highs")
+            if out.success:
+                found.append(out.x)
+        found.sort(key=lambda x: x[n])
+        best = found[0][n] if found else np.inf
+        constraints = [
+            {"type": "eq", "fun": lambda x: self.free_net(x[:n])},
+            {"type": "ineq", "fun": lambda x: self.field(x[:n])},
+            {"type": "ineq", "fun": lambda x: -within @ x},
+        ]
+        for start in found:
+            if best < enough:
+                break
+            out = minimize(lambda x: x[n], start, constraints=constraints, method="SLSQP",
+                           options={"maxiter": 500, "ftol": 1e-13})
+            if out.success and np.abs(self.free_net(out.x[:n])).max() < 1e-8 and self.field(out.x[:n]) > -1e-8:
+                best = min(best, float(np.abs(out.x[:n]).max()))
+        return best
+
+
+def _random_directions(count, seed):
+    directions = np.random.default_rng(seed).normal(size=(count, 3))
+    return directions / np.linalg.norm(directions, axis=1, keepdims=True)
+
+
+@pytest.mark.parametrize("position", [(0, 0, -0.02), (0.04, 0.02, -0.01), (0.04, 0.04, -0.03)])
+def test_direction_scan_finds_no_lower_peak_than_the_free_solver(position):
+    """Positions where no hold fits 5 A: the peak current reported is the least there is."""
+    coils = presets.six_coil_cube().coils
+    ball = MagneticSphere("Ball", (0, 0, 0))
+    result = hold_solve(coils, ball, position=position, reserve=False)
+    assert result.status == "over_current"
+    best = _Problem(coils, ball, position).least_peak_free(_random_directions(400, 16))
+    assert best > LIMITS.max_current
+    assert result.least_peak_current <= best * (1 + 1e-6)
+    assert result.least_peak_current == pytest.approx(best, rel=1e-3)
+
+
+@pytest.mark.parametrize("position", [(0, 0, -0.023), (0, 0, -0.0185), (0.04, 0.02, -0.02), (0.01, 0, -0.03)])
+def test_free_solver_finds_the_hold_within_the_limit_on_another_branch(position):
+    """Positions where the least-power currents are well over 5 A and a hold
+    within 5 A exists with B in another direction."""
+    coils = presets.six_coil_cube().coils
+    ball = MagneticSphere("Ball", (0, 0, 0))
+    wide = hold_solve(coils, ball, position=position, limits=HoldLimits(max_current=100.0), reserve=False)
+    assert wide.max_current > 1.1 * LIMITS.max_current
+    scan = _Problem(coils, ball, position).least_peak_free(_random_directions(400, 61), enough=LIMITS.max_current)
+    assert scan < LIMITS.max_current
+    result = hold_solve(coils, ball, position=position, reserve=False)
+    assert result.status == "feasible" and result.limit_active
+    assert result.max_current == pytest.approx(LIMITS.max_current, rel=1e-8)
+    assert result.total_power > wide.total_power
+    check = _independent_net(coils, ball, result)
+    assert np.linalg.norm(check.net_force) < 1e-6 * np.linalg.norm(ball.weight())
+    assert np.linalg.norm(check.B) >= LIMITS.min_field * (1 - 1e-8)
+
 
 @pytest.mark.parametrize("position", [
     (0, 0, 0), (0.03, 0.01, -0.02), (-0.04, 0.0, 0.02), (0.02, -0.04, 0.04), (0.0, 0.0, 0.04), (-0.02, 0.03, -0.01),
@@ -141,7 +217,7 @@ def test_random_starts_find_no_less_power_than_the_free_solver(position):
     assert result.total_power <= best * (1 + 1e-6)
 
 
-@pytest.mark.parametrize("position", [(-0.04, -0.02, -0.02), (0.02, 0.04, 0.04), (0.04, -0.02, 0.04)])
+@pytest.mark.parametrize("position", [(-0.04, -0.02, -0.02), (0.02, 0.04, 0.04), (0.04, -0.02, 0.04), (0, 0, -0.023)])
 def test_random_starts_find_no_less_power_within_the_current_limit(position):
     """Positions where the least-power currents exceed 5 A and the solver has to work within the limit."""
     coils = presets.six_coil_cube().coils
