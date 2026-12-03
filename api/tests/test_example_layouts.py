@@ -47,7 +47,8 @@ def test_examples_beat_the_cube_on_the_limit_they_were_searched_for(client, cube
     ball = json.loads((LAYOUTS / "six-coils-5A.json").read_text())["target"]
     reference = _scorecard(client, {**cube, "target": ball}, max_current)
     held, power, short, checked = CUBE[max_current]
-    assert (reference["n_feasible"], reference["n_reserve_short"], reference["reserve_N"]["count"]) == (held, short, checked)
+    assert (reference["n_feasible"], reference["n_reserve_short"]) == (held, short)
+    assert reference["reserve_N"]["count"] == checked
     assert reference["objective_W"] == pytest.approx(power, abs=0.01) and not reference["full_coverage"]
 
     for name, (limit, held, power, short) in EXPECTED.items():
