@@ -608,6 +608,10 @@ def _solve_free(model: _Model, near: np.ndarray | None,
     return "over_current", best, False, least_peak, len(starts)
 
 
+#: Cosine between a solution and `near` below which the two mirror solutions count as equally close.
+_MIRROR_TIE = 1e-6
+
+
 def _closest_of_the_best(model: _Model, solutions: list[np.ndarray], near: np.ndarray | None) -> np.ndarray:
     """The least-power solution; among solutions of equal power, the one closest to `near`."""
     costs = np.array([model.cost(x) for x in solutions])
@@ -619,10 +623,14 @@ def _closest_of_the_best(model: _Model, solutions: list[np.ndarray], near: np.nd
 
 def _mirror(model: _Model, i: np.ndarray, near: np.ndarray | None) -> np.ndarray:
     """Pick one of the two mirror solutions of a free ball: the one closer to
-    `near`, or else the one with the north pole up (then toward +X, then +Y)."""
+    `near`, or else the one with the north pole up (then toward +X, then +Y).
+
+    `near` decides only if it leans to one side by more than rounding. Equal
+    currents in every coil of the cube are exactly as far from both solutions
+    at its centre, and the choice must not depend on the last bit there."""
     if near is not None and np.all(np.isfinite(near)):
         along = float(i @ near)
-        if abs(along) > 1e-12 * float(np.linalg.norm(i) * np.linalg.norm(near)):
+        if abs(along) > _MIRROR_TIE * float(np.linalg.norm(i) * np.linalg.norm(near)):
             return i if along > 0 else -i
     b = model.field(i)
     for component in (b[2], b[0], b[1]):

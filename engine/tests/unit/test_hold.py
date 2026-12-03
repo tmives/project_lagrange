@@ -78,6 +78,18 @@ def test_position_argument_overrides_the_ball_position():
     np.testing.assert_allclose(moved.currents, placed.currents, rtol=1e-12)
 
 
+@pytest.mark.parametrize("lean", [0.0, 1e-9, -1e-9])
+def test_near_that_is_as_far_from_both_mirror_solutions_does_not_pick_one(lean):
+    """The cube preset drives every coil with the same current, which at the
+    centre is exactly orthogonal to the hold currents. The choice between the
+    two mirror solutions must then not hang on rounding: north pole up."""
+    up = hold_solve(CUBE, BALL, reserve=False)
+    assert abs(float(up.currents @ np.full(6, 3.0))) < 1e-9 * 3.0 * float(np.linalg.norm(up.currents))
+    result = hold_solve(CUBE, BALL, near=np.full(6, 3.0) + lean * up.currents, reserve=False)
+    assert result.B[2] > 0
+    np.testing.assert_allclose(result.currents, up.currents, atol=1e-9)
+
+
 def test_free_solutions_come_in_mirror_pairs_and_near_picks_one():
     up = hold_solve(CUBE, BALL, reserve=False)
     assert up.B[2] > 0  # north pole up unless told otherwise

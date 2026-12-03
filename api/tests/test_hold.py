@@ -168,6 +168,8 @@ def test_mirror_solution_follows_the_scene_currents(client, cube):
     assert [c["current_A"] for c in down["coils"]] == pytest.approx([-c["current_A"] for c in up["coils"]], rel=1e-8)
     # Without the flag the scene's currents play no part.
     assert _hold(client, flipped, reserve=False)["B_T"][2] > 0
+    # The preset's equal currents are as far from one mirror solution as from the other: north pole up.
+    assert _hold(client, scene, reserve=False, near_scene_currents=True)["B_T"][2] > 0
 
 
 def test_disabled_coils_are_left_out(client, cube):
