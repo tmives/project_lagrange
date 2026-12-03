@@ -163,8 +163,36 @@ class DriveModeRequest(WireModel):
 class HoldLimits(WireModel):
     """What a hold must respect besides the force balance."""
 
-    max_current_A: Positive = Field(default=5.0, description="Largest command current per coil, either sign")
+    max_current_A: Positive = Field(
+        default=5.0, description="Largest command current per coil, either sign: what a hold may take without end")
     min_field_T: Positive = Field(default=5e-4, description="Smallest |B| at the ball")
+    peak_current_A: Positive | None = Field(
+        default=None,
+        description="Largest current per coil for a short time, at least `max_current_A`: the force reserve is "
+                    "taken within it. Null: the same as `max_current_A`")
+
+    @model_validator(mode="after")
+    def _peak_not_below_the_hold(self) -> HoldLimits:
+        if self.peak_current_A is not None and self.peak_current_A < self.max_current_A:
+            raise ValueError("the peak current must be at least the current limit of the hold")
+        return self
+
+
+class HeatModel(WireModel):
+    """How a winding loses heat, and how warm it may get.
+
+    A coil settles at the temperature where its copper power leaves through
+    its surface (outer cylinder, bore and both end faces) to still air:
+    power = film coefficient x surface x rise, the copper's resistance
+    rising 0.393 % per kelvin. The film coefficient is an estimate until a
+    wound coil has been measured.
+    """
+
+    film_coefficient_W_per_m2_K: Positive = Field(
+        default=12.0, description="Heat a square metre of the winding's surface loses per kelvin above ambient")
+    ambient_C: Annotated[Finite, Field(ge=-50, le=150)] = Field(default=25.0, description="Air temperature")
+    max_rise_K: Positive = Field(
+        default=40.0, description="The heat limit: largest steady rise of a winding above ambient")
 
 
 class HoldRequest(WireModel):
@@ -176,6 +204,9 @@ class HoldRequest(WireModel):
 
     scene: Scene
     limits: HoldLimits = Field(default_factory=HoldLimits)
+    heat: HeatModel = Field(
+        default_factory=HeatModel, description="For the temperature of each coil at the hold; it does not "
+                                               "change the currents")
     reserve: bool = Field(default=True, description="Also evaluate the force reserve (the slowest part)")
     near_scene_currents: bool = Field(
         default=False,
@@ -186,6 +217,43 @@ class HoldRequest(WireModel):
 
 class CopperRequest(WireModel):
     scene: Scene
+    heat: HeatModel = Field(default_factory=HeatModel)
+
+
+class WindingRule(WireModel):
+    """How a coil's section is wound for the drivers.
+
+    A coil gets the most turns of one wire that fit its section at no more
+    than `max_fill` and keep it within the heat limit at the current limit
+    of the hold (`limits.max_current_A`). Every coil is wound for that same
+    current, so any hold within the limit can be kept up without end.
+    """
+
+    max_fill: Annotated[Finite, Field(gt=0, le=1)] = Field(
+        default=0.6, description="Largest share of the section that is copper")
+    wire: Literal["awg", "ideal"] = Field(
+        default="awg", description="awg: a gauge of the American wire table, AWG 10 to 40; ideal: wire of any "
+                                   "diameter, which fills the section with exactly the turns the heat allows")
+    max_ampere_turns_A: Positive | None = Field(
+        default=None, description="Ampere-turn budget per coil at the peak current; null: what the heat allows")
+
+
+class WindingSpecRequest(WireModel):
+    """The winding spec of the scene's coils, driven within `limits`.
+
+    With `rewind` the turns and the fill factor of every coil are first
+    chosen by the winding rule, each coil keeping its place, its section
+    and its ampere-turns; the response carries the scene so changed.
+    """
+
+    scene: Scene
+    limits: HoldLimits = Field(default_factory=HoldLimits)
+    heat: HeatModel = Field(default_factory=HeatModel)
+    supply_voltage_V: Positive | None = Field(
+        default=None, description="Supply of the drivers; null: one is suggested")
+    rewind: WindingRule | None = Field(
+        default=None, description="Choose turns and wire by this rule before the spec is taken; null: the coils "
+                                  "as they are")
 
 
 MapCount = Annotated[int, Field(ge=1, le=MAX_MAP_NODES_PER_AXIS)]
@@ -221,6 +289,9 @@ class HoldMapRequest(WireModel):
 
     scene: Scene
     limits: HoldLimits = Field(default_factory=HoldLimits)
+    heat: HeatModel = Field(
+        default_factory=HeatModel, description="For the temperature of the coils at each hold; it does not "
+                                               "change the holds")
     lattice: MapLattice
     reserve: bool = Field(default=False, description="Also evaluate the force reserve (the slowest part)")
     reserve_count: Literal[6, 14, 26] = Field(

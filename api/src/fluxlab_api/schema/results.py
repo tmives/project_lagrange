@@ -8,8 +8,8 @@ from typing import Literal
 
 from pydantic import Field
 
-from fluxlab_api.schema.scene import DriveMode, Target, Vec3, WireModel
-from fluxlab_api.schema.views import Bounds, Box, HoldLimits, MapLattice, Plane, Seeds
+from fluxlab_api.schema.scene import DriveMode, Scene, Target, Vec3, WireModel
+from fluxlab_api.schema.views import Bounds, Box, HeatModel, HoldLimits, MapLattice, Plane, Seeds
 
 
 class Health(WireModel):
@@ -61,6 +61,15 @@ class ModelInfo(WireModel):
     search_assumptions: list[AssumptionInfo] = Field(
         description="What is assumed, on top of the above, when a search for coil layouts is run")
     search_statement: str
+    winding_assumptions: list[AssumptionInfo] = Field(
+        description="What is assumed when a coil temperature, a winding spec or a search over winding shapes "
+                    "is shown")
+    winding_statement: str
+    default_heat: HeatModel
+    copper_temperature_coefficient_per_K: float = Field(
+        description="Relative rise of the copper's resistance per kelvin, at 20 °C")
+    copper_density_kg_m3: float
+    awg_gauges: list[int] = Field(description="The wire gauges a winding is chosen from")
 
 
 class PresetInfo(WireModel):
@@ -301,12 +310,20 @@ class CoilCopper(WireModel):
     current_density_A_per_m2: float | None = Field(description="In the copper, signed like the current")
     copper_area_m2: float | None = Field(description="Conductor cross-section of one turn")
     wire_length_m: float | None = Field(description="All turns")
+    temperature_rise_K: float | None = Field(
+        description="Steady rise of the winding above ambient at its command current; null also where the coil "
+                    "has no steady temperature (see `over_temperature`)")
+    continuous_current_A: float | None = Field(
+        description="Largest current the winding carries without end within the heat limit")
+    over_temperature: bool = Field(description="True: at its command current the winding settles above the "
+                                               "heat limit, or nowhere")
 
 
 class CopperResponse(WireModel):
     coils: list[CoilCopper]
     total_power_W: float = Field(description="Sum over the enabled coils that have a copper model")
     resistivity_ohm_m: float
+    heat: HeatModel
 
 
 HoldStatus = Literal["feasible", "over_current", "no_balance", "touches_winding"]
@@ -321,9 +338,14 @@ class HoldCoil(WireModel):
     current_A: float | None = Field(description="Solved command current")
     resistance_ohm: float | None
     voltage_V: float | None
-    power_W: float | None
+    power_W: float | None = Field(description="At the resistance of 20 °C")
     current_density_A_per_m2: float | None
     over_limit: bool = Field(description="True: the solved current exceeds the current limit")
+    temperature_rise_K: float | None = Field(
+        description="Steady rise of the winding above ambient if the hold is kept up; null also where the coil "
+                    "has no steady temperature (see `over_temperature`)")
+    over_temperature: bool = Field(description="True: kept up, the hold takes this winding above the heat "
+                                               "limit")
 
 
 class HoldStiffness(WireModel):
@@ -406,7 +428,12 @@ class HoldResponse(WireModel):
     max_current_A: float | None = Field(description="Largest |current| of the solved currents")
     least_peak_current_A: float | None = Field(
         description="For over_current: the smallest peak current found that balances the ball")
-    total_power_W: float | None
+    total_power_W: float | None = Field(description="At the resistance of 20 °C")
+    heat: HeatModel
+    max_temperature_rise_K: float | None = Field(
+        description="Steady rise of the hottest coil if the hold is kept up; null without a solution or where "
+                    "a coil has no steady temperature")
+    over_temperature: bool = Field(description="True: kept up, the hold takes a winding above the heat limit")
     B_T: Vec3 | None = Field(description="Field at the ball at the solved currents")
     B_mag_T: float | None
     moment_A_m2: Vec3 | None
@@ -417,6 +444,79 @@ class HoldResponse(WireModel):
     authority: HoldAuthority | None
     reserve: HoldReserve | None = Field(description="Null unless requested and the hold is feasible")
     compute: HoldCompute
+
+
+class CoilWinding(WireModel):
+    """One coil as it is wound and driven: what to wind, and what it then is."""
+
+    coil_id: str
+    name: str
+    inner_diameter_m: float
+    outer_diameter_m: float
+    length_m: float
+    turns: int
+    fill_factor: float = Field(description="Share of the section that is copper, with this wire")
+    wire_diameter_m: float = Field(description="Bare diameter of a round wire with the copper area of one turn")
+    wire_area_m2: float = Field(description="Copper cross-section of one turn")
+    awg: int | None = Field(description="The nearest gauge of the wire table; null for wire outside it")
+    awg_exact: bool = Field(description="True: the wire is that gauge. False: the turns and the fill factor "
+                                        "were not chosen from the wire table")
+    layers: float = Field(description="About how many layers: the radial build over the pitch of a turn")
+    turns_per_layer: float = Field(description="About how many turns side by side along the length")
+    wire_length_m: float
+    copper_mass_kg: float
+    resistance_ohm: float = Field(description="At 20 °C")
+    resistance_hot_ohm: float = Field(description="At the heat limit")
+    inductance_H: float = Field(description="Of the winding alone, in air")
+    time_constant_ms: float = Field(description="Inductance over resistance at 20 °C")
+    continuous_current_A: float = Field(
+        description="The heat limit as a current: kept up, it takes the winding to the largest rise allowed")
+    continuous_ampere_turns_A: float = Field(description="That current times the turns")
+    continuous_power_W: float = Field(description="Copper power at that current, in the warm coil")
+    hold_rise_K: float | None = Field(
+        description="Steady rise at the current limit of the hold; null: the coil has no steady temperature there")
+    within_heat_limit: bool = Field(
+        description="True: the coil carries the current limit of the hold without end. False: a hold within "
+                    "the current limit can overheat it")
+    peak_ampere_turns_A: float = Field(description="The peak current times the turns")
+    peak_voltage_V: float = Field(description="Across the warm coil at the peak current, steady")
+    peak_power_W: float = Field(description="In the warm coil at the peak current")
+    ampere_turn_rate_A_per_s: float = Field(
+        description="How fast the ampere-turns change at the peak current, from the supply voltage: what the "
+                    "supply leaves after the resistive voltage, over the inductance per turn. Negative: the "
+                    "supply does not reach the peak current")
+
+
+class DriverRequirements(WireModel):
+    """What the coils ask of their drivers: one bipolar channel per coil."""
+
+    channels: int
+    bipolar: bool = Field(description="True: every channel drives its coil with either sign of current")
+    continuous_current_A: float = Field(description="Per channel, either sign, without end")
+    peak_current_A: float = Field(description="Per channel, for a short time")
+    resistive_voltage_V: float = Field(
+        description="Largest steady voltage of a coil: at the peak current, in the warm coil")
+    supply_voltage_V: float
+    supply_suggested: bool = Field(
+        description="True: the supply was chosen here, the smallest of 12, 24, 36 and 48 V with twice the "
+                    "resistive voltage. False: it was given")
+    peak_power_W: float = Field(description="With every coil at the peak current at once: an upper bound")
+    ampere_turn_rate_A_per_s: float = Field(description="Of the slowest coil, at the peak current")
+
+
+class WindingReport(WireModel):
+    """The winding spec of every coil of a layout, and what they ask of the drivers."""
+
+    coils: list[CoilWinding]
+    driver: DriverRequirements
+    limits: HoldLimits
+    heat: HeatModel
+    copper_mass_kg: float = Field(description="Of all coils")
+
+
+class WindingSpecResponse(WindingReport):
+    scene: Scene = Field(description="The scene the spec is of: the request's, with its coils rewound if asked")
+    rewound: bool
 
 
 class CoilClearance(WireModel):
@@ -448,7 +548,8 @@ class ScoreStatistic(WireModel):
     count: int = Field(description="Positions the figures are taken over")
 
 
-ScoreFlag = Literal["no_balance", "touches_winding", "over_current", "reserve_short", "inside_keepout"]
+ScoreFlag = Literal["no_balance", "touches_winding", "over_current", "reserve_short", "over_temperature",
+                    "inside_keepout"]
 
 
 class Scorecard(WireModel):
@@ -460,7 +561,8 @@ class Scorecard(WireModel):
     balances there: `peak_current_A.worst` is the limit the layout would need
     to hold everywhere sampled. `time_constant_ms` and `B_mag_T` are over the
     same positions; `reserve_N` and `frozen_reserve_N` over the held
-    positions where the reserve was evaluated.
+    positions where the reserve was evaluated, and `temperature_rise_K`
+    over the held positions.
     """
 
     n_positions: int
@@ -486,6 +588,12 @@ class Scorecard(WireModel):
     n_jump_positions: int = Field(description="Positions next to which the best hold changes solution branch")
     n_jump_pairs: int
     n_pairs: int = Field(description="Pairs of neighbouring positions that both have a balance")
+    temperature_rise_K: ScoreStatistic = Field(
+        description="Steady rise above ambient of the hottest coil if a hold is kept up; worst = largest. A "
+                    "figure is null where a coil has no steady temperature")
+    max_rise_K: float = Field(description="The heat limit the temperatures are held against")
+    n_over_temperature: int = Field(
+        description="Held positions where a coil would settle above the heat limit: held, but not for long")
     objective_W: float | None = Field(
         description="What a layout is ranked on, smaller is better: the worst-case power. Null if some "
                     "position has no balance at all")
@@ -505,7 +613,9 @@ class HoldMapHeader(WireModel):
     [n] each, NaN where there is no value: `peak_current_A` (over the limit:
     the least peak current found that balances), `total_power_W`,
     `time_constant_ms`, `B_mag_T`, `reserve_N` and `frozen_reserve_N` (held
-    nodes where the reserve was evaluated).
+    nodes where the reserve was evaluated), and `temperature_rise_K`, the
+    steady rise of the hottest coil at the node's currents (infinite where a
+    coil has no steady temperature).
     """
 
     kind: Literal["hold_map"]
@@ -515,6 +625,7 @@ class HoldMapHeader(WireModel):
     shape: list[int] = Field(description="[n_z, n_y, n_x]; 1 along the normal of a slice")
     spacing_m: Vec3 = Field(description="Distance between neighbouring nodes along X, Y and Z; 0 across a slice")
     limits: HoldLimits
+    heat: HeatModel
     orientation: Literal["free", "commanded"]
     target: TargetProperties
     active_coil_ids: list[str] = Field(description="Coils the solve used")

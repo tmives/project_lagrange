@@ -12,6 +12,7 @@ import { Properties } from "./panels/Properties";
 import { ScorePanel } from "./panels/ScorePanel";
 import { StatusBar } from "./panels/StatusBar";
 import { Toolbar } from "./panels/Toolbar";
+import { WindingPanel } from "./panels/WindingPanel";
 import { resumeOptimise } from "./state/optimiseJob";
 import { useApp } from "./state/store";
 import { useCompute } from "./state/useCompute";
@@ -74,6 +75,7 @@ export function App() {
       <Viewport />
       <aside className="panel right" aria-label="Properties and measurement">
         <OptimisePanel />
+        <WindingPanel />
         <ScorePanel />
         <HoldPanel />
         <Properties />

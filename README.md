@@ -32,6 +32,14 @@ balance the ball at a position, with numbers that can be checked.
   the ball everywhere in that region within the current limit, with a force reserve, at the least
   worst-case power. It runs in the background, shows the best layout so far, can be cancelled, and returns
   several different layouts beside the six-coil cube, each of which opens as a scene to edit.
+- See how warm the coils get: every hold gives the steady temperature of each coil, a map can show the rise
+  of the hottest coil, and a hold that is within the current limit but above the heat limit is flagged.
+- Search for the windings with the layout: the same search can vary the bore, the build and the length of
+  the coils, winding each candidate for the drivers so that any hold within the current limit can be kept
+  up without end.
+- Get a winding spec: "Winding spec" lists for every coil its dimensions, turns, wire gauge, wire length,
+  copper mass, resistance, inductance and heat limit, and what the coils ask of the drivers (channels,
+  continuous and peak current, voltage, power). It exports as a table and as one design file.
 - Save a scene to a file and open it again (Scene → Save, Open).
 - Start from a preset: single coil, opposing pair, Helmholtz pair, anti-Helmholtz pair, a six-coil cube
   with selectable drive modes (gradient, or uniform along X, Y or Z), eight coils on the corners, or one
@@ -59,7 +67,11 @@ does not hold the ball everywhere within the current limit is still scored, and 
 A layout search finds good layouts, not the best one, and judges them at the positions of its lattice: its
 results come with a check on a finer lattice, which can read much worse.
 
-FluxLab does not yet search for windings, and does not compute heating, dynamics or control.
+A coil temperature is the steady one at which the coil's copper power leaves through its surface to still
+air. It rests on a film coefficient (12 W/m²K) that is an estimate and has not been measured on a wound
+coil: wind one and check its rise before winding a set.
+
+FluxLab does not compute how fast a winding warms or cools, dynamics or control.
 
 ### Run it
 
@@ -152,6 +164,44 @@ The same search from a script, with its results written as scene files:
 uv run python engine/scripts/layout_study.py --coils 8 --symmetry rot4 --out eight.json
 ```
 
+### Wind the coils
+
+The coils of the presets are a placeholder: 200 turns in a 20 mm × 30 mm section. Hold the ball 15 mm below
+the centre of the six-coil cube and the hold panel reads "Held, but not for long": the top coil carries 5 A
+and would settle 48 K above the air, where the heat limit is 40 K.
+
+1. Press "Winding spec" in the toolbar. The table has one column per group of coils wound alike. For the
+   cube: 200 turns of a 1.51 mm wire, which is no gauge of the wire table, 0.481 Ω, and a heat limit of
+   4.61 A, below the current limit of 5 A.
+2. "Derive turns and wire" winds every coil of the scene for the drivers: the most turns of one gauge that
+   fit the section at a fill of 0.6 and keep the coil within the heat limit at the current limit. The cube's
+   coils become 173 turns of AWG 14, which carry 5 A at +34.5 K. Each coil keeps its place and its section.
+3. The limits at the top of the panel are those of the hold, with two more: a peak current, within which the
+   force reserve is taken, and the heat limit (under "Heat model", the air temperature and the film
+   coefficient). "Supply" is the voltage of the drivers; 0 suggests one. The Drivers line reads what the
+   set needs: channels, continuous and peak current, the voltage across a warm coil at the peak, the power.
+4. "Export table (CSV)" writes one line per coil with its place, axis, dimensions, turns, gauge and
+   figures. "Export design (JSON)" writes the scene, the spec and, if the layout is being scored, its
+   scorecard.
+
+To search for the shape of the windings with the layout, set "Windings" in the Optimise panel to "Wound for
+the drivers" and tick the dimensions to vary, with their ranges. Every layout tried is then wound as in
+step 2, so the layouts found have no heat flag, and their rows list the winding, the coil size, the copper
+mass and the voltage. "spec" beside a layout opens it with its winding spec.
+
+`examples/layouts/eight-coils-wound.json` is the design this ends on: eight identical coils of 76 mm bore,
+140 mm outer diameter and 52 mm length, 379 turns of AWG 13 each (3.0 kg, 0.85 Ω, 12 mH), on eight bipolar
+channels of 5 A continuous and 7.5 A peak from 24 V. It holds the ball at every position of the 5 × 5 × 5,
+7 × 7 × 7 and 9 × 9 × 9 lattices within 5 A at no more than 46 W, with a force reserve of at least 0.97 ×
+weight and no coil more than 36 K above the air. Its winding table and design file are in
+`examples/designs/`; [docs/em-model.md](docs/em-model.md) §10 has the model, the other designs found and
+what the figures leave out.
+
+```bash
+uv run python engine/scripts/winding_study.py --start examples/layouts/eight-coils-8A.json \
+    --symmetry rot4 --continuous 5 --peak 7.5 --inner 10:50 --build 8:50 --length 10:70 --out wound.json
+```
+
 ### Develop
 
 Run the API and the UI's dev server side by side; the dev server proxies `/api` to port 8000 and reloads on
@@ -197,18 +247,19 @@ print(probe(scene.coils, [[0.0, 0.0, 0.0]]).B)  # tesla
 | `engine/` | `fluxlab_engine`: the physics. NumPy, SciPy and Magpylib; no web code, no I/O. |
 | `api/` | `fluxlab_api`: FastAPI service and the `fluxlab` command. No physics. |
 | `web/` | React + React Three Fiber client. Renders results; computes no physics. |
-| `docs/` | [Architecture](docs/architecture.md), [EM model and validation](docs/em-model.md), [API](docs/api.md), decisions ([foundation](docs/decisions/0001-v0.1-foundation.md), [field lines](docs/decisions/0002-field-lines.md), [holding a magnetic ball](docs/decisions/0003-ball-hold-problem.md), [maps and the layout scorecard](docs/decisions/0004-maps-and-scorecard.md), [the layout search, jobs and scene files](docs/decisions/0005-layout-search.md)), [validation report](docs/validation/report.md), [status and gaps](docs/status.md). |
+| `docs/` | [Architecture](docs/architecture.md), [EM model and validation](docs/em-model.md), [API](docs/api.md), decisions ([foundation](docs/decisions/0001-v0.1-foundation.md), [field lines](docs/decisions/0002-field-lines.md), [holding a magnetic ball](docs/decisions/0003-ball-hold-problem.md), [maps and the layout scorecard](docs/decisions/0004-maps-and-scorecard.md), [the layout search, jobs and scene files](docs/decisions/0005-layout-search.md), [windings, the heat limit and the winding spec](docs/decisions/0006-windings-and-heat.md)), [validation report](docs/validation/report.md), [status and gaps](docs/status.md). |
 | `tools/` | Type generation for the web client. |
-| `examples/` | Engine usage from a script; `examples/layouts/`, layouts found by the search, as scene files. |
+| `examples/` | Engine usage from a script; `examples/layouts/`, layouts found by the search, as scene files; `examples/designs/`, the winding tables and design files of the wound designs. |
 
 ### Status
 
 Field visualisation (V0.1) is in place except for arbitrary slice planes and in-viewport handles. [docs/status.md](docs/status.md) has the full list.
 
 The work after it is holding a neodymium ball in the work area, in the stages
-[ADR 0003](docs/decisions/0003-ball-hold-problem.md) defines. Stages 1 to 4 are implemented: the force on
+[ADR 0003](docs/decisions/0003-ball-hold-problem.md) defines. Stages 1 to 5 are implemented: the force on
 the ball, the coil currents that balance it at one position, maps of that hold over the work area with
-a scorecard per layout, and the search for coil layouts. The search for windings is not.
+a scorecard per layout, the search for coil layouts, and the windings: a heat limit, turns and wire for the
+drivers, and the search over the winding shape. The heat model has not been checked against a wound coil.
 
 ## Licence
 

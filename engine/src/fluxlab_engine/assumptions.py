@@ -61,13 +61,14 @@ HOLD_ASSUMPTIONS: tuple[Assumption, ...] = (
                      "factor, 0.6 unless set), at 20 °C: resistivity 1.7241e-8 Ω·m. Resistance, power and current "
                      "density follow from the section, the turn count and the fill factor.",
                "A warm coil: copper gains about 0.39 % resistance per kelvin, so power at a given current is "
-               "higher. Leads and connections add resistance. A filament or a single layer has no section and "
-               "no copper figures."),
+               "higher; the temperature shown beside a power accounts for it (W1). Leads and connections add "
+               "resistance. A filament or a single layer has no section and no copper figures."),
     Assumption("H2", "The hold currents are the least total copper power found that balance the ball with the "
                      "field floor and the current limit met. For a ball that is free to turn the problem has "
                      "several local solutions; the search is deterministic and reports the best it finds.",
-               "A better solution on a branch the search did not reach. Limits other than peak current: supply "
-               "voltage and heating are reported, not enforced."),
+               "A better solution on a branch the search did not reach. Limits other than the current limit: "
+               "supply voltage and heating are reported, not enforced. A hold is within the heat limit by "
+               "construction only in coils wound for it (W3)."),
     Assumption("H3", "A commanded direction means B at the ball lies along it, where a ball that is free to turn "
                      "then rests. Nothing holds the ball's direction otherwise.",
                "A ball restrained mechanically, which is not modelled."),
@@ -168,12 +169,49 @@ SEARCH_ASSUMPTIONS: tuple[Assumption, ...] = (
                      "and a least gap between windings. Every layout tried keeps the first two by the way it is "
                      "built; the gap is measured to about 0.1 mm while searching.",
                "Anything else a build needs: supports, leads, an outer envelope, a way to reach between coils."),
-    Assumption("L5", "The windings are given: identical copies of one, or those of the scene's coils. With a "
-                     "symmetry, the coils are placed as its images of each other, and a coil's axis leans at "
-                     "most a set angle (60 degrees unless set) from the direction to the workspace centre. The "
-                     "force reserve is asked for on 6 directions at every second node.",
+    Assumption("L5", "Unless the winding shape is searched too (W4), the windings are given: identical copies "
+                     "of one, or those of the scene's coils. With a symmetry, the coils are placed as its images "
+                     "of each other, and a coil's axis leans at most a set angle (60 degrees unless set) from the "
+                     "direction to the workspace centre. The force reserve is asked for on 6 directions at every "
+                     "second node.",
                "A better layout without the symmetry or with other windings: refine a result with the symmetry "
-               "off, and see the winding search for the coil itself."),
+               "off, and search the winding shape with the layout."),
+)
+
+#: What is assumed when a coil temperature, a winding spec or a search over winding shapes is shown.
+WINDING_ASSUMPTIONS: tuple[Assumption, ...] = (
+    Assumption("W1", "A coil's temperature is the steady one at which its copper power leaves through its outer "
+                     "surface (outer cylinder, bore and both end faces) to still air: power = h x surface x rise, "
+                     "with h = 12 W/(m² K) and air at 25 °C unless set, the winding at one temperature, and the "
+                     "copper's resistance rising 0.393 % per kelvin. The heat limit is a rise of 40 K unless set.",
+               "The film coefficient is an estimate, not a measurement, and is the least certain number here: "
+               "a coil on a closed former or beside warm neighbours loses less, one on a metal mount or in "
+               "moving air more. The middle of a thick winding is warmer than its surface. Measure a wound "
+               "coil and enter what it gives."),
+    Assumption("W2", "The temperature is for a current held without end. A coil takes several minutes to warm "
+                     "(its copper stores about 385 J per kilogram and kelvin), so a current above the "
+                     "continuous one for a few seconds, as the force reserve asks for, warms it little.",
+               "A reserve held for minutes; a duty cycle that keeps the mean power above the continuous one. "
+               "Neither is modelled: no temperature against time is computed."),
+    Assumption("W3", "A coil is wound for the driver: with the most turns of one wire gauge (AWG 10 to 40, bare "
+                     "diameter 0.127 mm x 92^((36 - AWG)/39)) that fit its section at no more than the largest "
+                     "fill factor and keep it within the heat limit at the continuous current. Every coil is "
+                     "wound for the same current, so one current limit in amperes serves all of them, and a "
+                     "hold within it can be kept up without end.",
+               "The fill factor counts copper only: insulation, layer-to-layer packing and the former take the "
+               "rest, and 0.6 needs a neat winding. Layer and turn counts are estimates from the fill. Half "
+               "gauges and metric wire are not in the table."),
+    Assumption("W4", "A search over winding shapes varies the inner radius, the radial build and the length "
+                     "of the section within the ranges given, together with the places of the coils, and winds "
+                     "every candidate by W3. The ampere-turns a coil may carry therefore follow from its shape.",
+               "A shape at the edge of its range means the range decides, not the physics. Copper mass, the "
+               "size of the whole device and cost are not weighed; read them in the winding spec."),
+    Assumption("W5", "The inductance is that of the section carrying uniform current in air, alone. The rate of "
+                     "change of the ampere-turns is what the supply voltage leaves after the resistive voltage "
+                     "of the warm coil at the peak current, divided by the inductance per turn.",
+               "Mutual inductance between the coils, eddy currents in a metal former or mount, and the "
+               "driver's own limits on voltage and switching. A suggested supply is the smallest of 12, 24, "
+               "36 and 48 V with twice the largest resistive voltage; it is a starting point."),
 )
 
 MAP_STATEMENT = (
@@ -189,6 +227,14 @@ SEARCH_STATEMENT = (
     "held at every node within the limits, and with the force reserve), then by worst-case power, each with the "
     "scorecard its scene gets. It does not show that no better layout exists, and its figures are for the "
     "lattice it searched on: the check on the finer lattice says how much they depend on it."
+)
+
+
+WINDING_STATEMENT = (
+    "A winding spec is what the copper and heat models give for the coils as drawn: turns and wire, resistance, "
+    "mass, inductance, the current each coil carries without end at the heat limit, and what the drivers must "
+    "supply. The heat model is an estimate with one coefficient that has not been measured; a coil should be "
+    "wound and its temperature rise checked before a full set is built."
 )
 
 

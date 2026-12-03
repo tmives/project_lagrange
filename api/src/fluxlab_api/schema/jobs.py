@@ -9,9 +9,9 @@ from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
-from fluxlab_api.schema.results import Scorecard
+from fluxlab_api.schema.results import Scorecard, WindingReport
 from fluxlab_api.schema.scene import Finite, Scene, WireModel
-from fluxlab_api.schema.views import MAX_MAP_NODES, HoldLimits, MapCount
+from fluxlab_api.schema.views import MAX_MAP_NODES, HeatModel, HoldLimits, MapCount, WindingRule
 
 MAX_OPTIMISE_COILS = 16
 
@@ -31,6 +31,26 @@ class OptimiseOpening(WireModel):
     width_m: Annotated[Finite, Field(gt=0)] = Field(description="Side of the passage")
 
 
+Length = Annotated[Finite, Field(ge=0, le=1)]
+
+
+class OptimiseWinding(WindingRule):
+    """Wind every coil of a candidate for the drivers, and search the shape of the section with the layout.
+
+    Each dimension is a range from its smallest to its largest value; null
+    keeps the dimension of the scene's first coil (the placeholder winding
+    without one), and a range of one value fixes it. With no range at all
+    the shape is kept and only the turns and the wire are chosen.
+    """
+
+    shapes: Literal["identical", "per_set"] = Field(
+        default="identical", description="identical: one shape for all coils; per_set: one for each set of coils "
+                                         "the symmetry maps onto each other, and each coil on the axis")
+    inner_radius_m: tuple[Length, Length] | None = None
+    build_m: tuple[Length, Length] | None = Field(default=None, description="Outer radius minus inner radius")
+    length_m: tuple[Length, Length] | None = None
+
+
 class OptimiseRequest(WireModel):
     """Search for layouts of `coil_count` coils that hold the scene's ball
     over the whole ball-centre region at the least worst-case power.
@@ -42,6 +62,11 @@ class OptimiseRequest(WireModel):
     the scene has fewer). A scene without coils gives the placeholder
     winding. Where the scene's coils stand does not matter, except that they
     are one of the layouts the search starts from if they fit the symmetry.
+
+    With `winding` the coils are not taken as wound: every candidate is
+    wound by the winding rule for the current limits of `limits`, and the
+    shape of its section can be searched too. `identical_coils` is then
+    not used.
     """
 
     scene: Scene
@@ -62,6 +87,10 @@ class OptimiseRequest(WireModel):
         default=1.0471975511965976,
         description="Largest tilt of a coil's axis away from the direction to the centre of the workspace")
     limits: HoldLimits = Field(default_factory=HoldLimits)
+    heat: HeatModel = Field(default_factory=HeatModel)
+    winding: OptimiseWinding | None = Field(
+        default=None, description="Wind the coils for the drivers and search their shape; null: the windings "
+                                  "are those of the scene")
     reserve_requirement: Annotated[Finite, Field(ge=0)] = Field(
         default=0.5, description="Force reserve a hold must have in every direction, as a multiple of the "
                                  "ball's weight; 0: none is asked for")
@@ -144,6 +173,7 @@ class OptimisedLayout(WireModel):
                     "reserve_short: holds everywhere; not_covered: does not")
     beats_reference: bool | None = Field(
         description="True if it ranks before the reference: on what it meets, then on worst-case power")
+    winding: WindingReport = Field(description="The winding spec of its coils and what they ask of the drivers")
 
 
 class OptimiseReference(WireModel):
@@ -152,6 +182,7 @@ class OptimiseReference(WireModel):
     scorecard: Scorecard
     fine: Scorecard | None
     meets: Literal["all", "reserve_short", "not_covered"]
+    winding: WindingReport = Field(description="The winding spec of its coils and what they ask of the drivers")
 
 
 class OptimiseResult(WireModel):
@@ -160,6 +191,8 @@ class OptimiseResult(WireModel):
     layouts: list[OptimisedLayout]
     reference: OptimiseReference | None
     limits: HoldLimits
+    heat: HeatModel
+    winding: OptimiseWinding | None = Field(description="How the coils were wound, as in the request")
     reserve_requirement: float
     counts: tuple[int, int, int]
     fine_counts: tuple[int, int, int] | None

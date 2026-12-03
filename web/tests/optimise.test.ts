@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { type EventStream, followJob, isFinished } from "../src/api/jobs";
 import type {
+  CoilWinding,
   JobStatus,
   OptimisedLayout,
   OptimiseEstimate,
@@ -10,6 +11,7 @@ import type {
   Scene,
   Scorecard,
   ScoreStatistic,
+  WindingReport,
 } from "../src/api/types";
 import {
   comparisonRows,
@@ -88,9 +90,69 @@ function scorecard(held: number, power: number, patch: Partial<Scorecard> = {}):
     n_jump_positions: 0,
     n_jump_pairs: 136,
     n_pairs: 300,
+    temperature_rise_K: statistic(held === 125 ? 39 : 48.26, held),
+    max_rise_K: 40,
+    n_over_temperature: held === 125 ? 0 : 12,
     objective_W: power,
     flags: held === 125 ? [] : ["over_current"],
     ...patch,
+  };
+}
+
+const HEAT = { film_coefficient_W_per_m2_K: 12, ambient_C: 25, max_rise_K: 40 };
+
+/** The winding of a coil: the placeholder wound for 5 A, or what `patch` says. */
+function coilWinding(k: number, patch: Partial<CoilWinding> = {}): CoilWinding {
+  return {
+    coil_id: `c${k + 1}`,
+    name: `Coil ${k + 1}`,
+    inner_diameter_m: 0.06,
+    outer_diameter_m: 0.1,
+    length_m: 0.03,
+    turns: 173,
+    fill_factor: 0.59999,
+    wire_diameter_m: 1.628e-3,
+    wire_area_m2: 2.081e-6,
+    awg: 14,
+    awg_exact: true,
+    layers: 10.9,
+    turns_per_layer: 15.9,
+    wire_length_m: 43.48,
+    copper_mass_kg: 0.811,
+    resistance_ohm: 0.3602,
+    resistance_hot_ohm: 0.4239,
+    inductance_H: 2.71e-3,
+    time_constant_ms: 7.52,
+    continuous_current_A: 5.33,
+    continuous_ampere_turns_A: 922.8,
+    continuous_power_W: 12.06,
+    hold_rise_K: 34.5,
+    within_heat_limit: true,
+    peak_ampere_turns_A: 865,
+    peak_voltage_V: 2.12,
+    peak_power_W: 10.6,
+    ampere_turn_rate_A_per_s: 631e3,
+    ...patch,
+  };
+}
+
+function report(coils: number, patch: Partial<CoilWinding> = {}): WindingReport {
+  return {
+    coils: Array.from({ length: coils }, (_, k) => coilWinding(k, patch)),
+    driver: {
+      channels: coils,
+      bipolar: true,
+      continuous_current_A: 5,
+      peak_current_A: 5,
+      resistive_voltage_V: 2.12,
+      supply_voltage_V: 12,
+      supply_suggested: true,
+      peak_power_W: 10.6 * coils,
+      ampere_turn_rate_A_per_s: 631e3,
+    },
+    limits: { max_current_A: 5, min_field_T: 5e-4, peak_current_A: null },
+    heat: HEAT,
+    copper_mass_kg: 0.811 * coils,
   };
 }
 
@@ -122,6 +184,7 @@ function layout(patch: Partial<OptimisedLayout> = {}): OptimisedLayout {
     clearance: { keepout_m: 0.0005, openings_m: null, gap_m: 0.0084, ok: true },
     meets: "reserve_short",
     beats_reference: true,
+    winding: report(8, { turns: 429, awg: 13 }),
     ...patch,
   };
 }
@@ -135,8 +198,11 @@ function result(patch: Partial<OptimiseResult> = {}): OptimiseResult {
       scorecard: scorecard(108, 127.84),
       fine: scorecard(295, 295.7, { n_positions: 343 }),
       meets: "not_covered",
+      winding: report(6),
     },
     limits: { max_current_A: 5, min_field_T: 5e-4 },
+    heat: HEAT,
+    winding: null,
     reserve_requirement: 0.5,
     counts: [5, 5, 5],
     fine_counts: [7, 7, 7],
@@ -336,6 +402,42 @@ describe("reading a search", () => {
     expect(jobToResume([job("cancelled"), job("failed")])).toBeNull();
     expect(jobToResume([job("done", { id: "a" }), job("done", { id: "b" })])?.id).toBe("b");
     expect(jobToResume([job("done", { id: "a" }), job("running", { id: "b" }), job("queued", { id: "c" })])?.id).toBe("b");
+  });
+});
+
+describe("reading the windings of a search", () => {
+  it("lists the hottest coil, the winding, the size, the copper and the voltage of each layout", () => {
+    const [cube, first, second] = comparisonRows(result());
+    expect([cube!.temperature, cube!.overTemperature]).toEqual(["+48.3", true]);
+    expect([first!.temperature, first!.overTemperature]).toEqual(["+39.0", false]);
+    expect(second!.overTemperature).toBe(true);
+    expect([cube!.winding, first!.winding]).toEqual(["173 × AWG 14", "429 × AWG 13"]);
+    expect(first!.size).toBe("60 / 100 / 30");
+    expect([cube!.copper, first!.copper]).toEqual(["4.87", "6.49"]);
+    expect(first!.voltage).toBe("2.12 (12)");
+
+    // Coils wound alike are given once; a layout that holds nowhere has no temperature.
+    const mixed = report(6);
+    mixed.coils[4] = coilWinding(4, { turns: 300, awg: 15, outer_diameter_m: 0.12 });
+    mixed.coils[5] = coilWinding(5, { turns: 300, awg: 15, outer_diameter_m: 0.12 });
+    const none = scorecard(0, 80, { temperature_rise_K: statistic(null, 0) });
+    const row = comparisonRows(result({ layouts: [layout({ winding: mixed, scorecard: none })] }))[1]!;
+    expect(row.winding).toBe("173 × AWG 14; 300 × AWG 15");
+    expect(row.size).toBe("60 / 100 / 30; 60 / 120 / 30");
+    expect(row.temperature).toBe("—");
+    const runaway = scorecard(125, 80, { temperature_rise_K: statistic(null, 125), n_over_temperature: 3 });
+    expect(comparisonRows(result({ layouts: [layout({ scorecard: runaway })] }))[1]!.temperature).toBe("∞");
+  });
+
+  it("says how the coils were wound and within which peak current the reserve was taken", () => {
+    const wound = result({
+      limits: { max_current_A: 5, min_field_T: 5e-4, peak_current_A: 7.5 },
+      winding: { shapes: "identical", inner_radius_m: [0.01, 0.05], build_m: null, length_m: null, max_fill: 0.6, wire: "awg", max_ampere_turns_A: null },
+    });
+    const text = conditionsText(wound, 0.003);
+    expect(text).toContain("at every second position within 7.5 A; checked on 7 × 7 × 7.");
+    expect(text).toContain("Every coil was wound for the drivers: the most turns of one wire gauge that keep it within +40 K at 5 A.");
+    expect(conditionsText(result(), 0.003)).not.toContain("wound for the drivers");
   });
 });
 

@@ -2,9 +2,10 @@
 
 What exists in this repository and what is still missing, in two parts: the V0.1 milestones (field
 visualisation), and the stages of holding a magnetic ball in the work area, which
-[ADR 0003](decisions/0003-ball-hold-problem.md) defines. Stages 1 to 4 of those, the force on the ball, the
-hold solve at one position, maps of the hold with a layout scorecard, and the search for coil layouts, are
-done. The winding search, thermal models, dynamics and control are not started.
+[ADR 0003](decisions/0003-ball-hold-problem.md) defines. Stages 1 to 5 of those, the force on the ball, the
+hold solve at one position, maps of the hold with a layout scorecard, the search for coil layouts, and the
+windings with a heat limit, are done: Stage 5 ends on a design that can be built. The heat model has not
+been checked against a wound coil. Dynamics and control are not started.
 
 ## Ball-hold stages
 
@@ -15,7 +16,7 @@ done. The winding search, thermal models, dynamics and control are not started.
 | 2 Hold solve at one position | Done | Currents that balance the ball within a current limit and a field floor at the least copper power, free or commanded; copper model; stiffness, unstable direction and time constant; force per ampere; force reserve. In the engine, the API and the UI (drive mode "Hold ball"); gates G16–G19. Details below. |
 | 3 Maps and scorecard | Done | The hold solve over a lattice of ball-centre positions, each node continued from a neighbour, with changes of solution branch flagged; ball-centre region and coil keep-out on the workspace; a scorecard (worst and median of power, peak current, fall-away time, reserve and \|B\|) that ranks layouts which miss the current limit and flags them; an eight-coil reference layout. In the engine, the API and the UI (slice quantity, "Score layout"); gates G20–G21; [ADR 0004](decisions/0004-maps-and-scorecard.md). Details below. |
 | 4 Layout search | Done | A layout as variables that always give a placement outside the keep-out and the access openings, with optional symmetry and identical or given windings; a quick bound on the hold that the search ranks with; differential evolution from several starts and a local polish; several distinct layouts returned, each with the scorecard of its scene and a check on a finer lattice, beside the six-coil cube. Jobs on the server with progress and cancel; scene files. In the engine, the API and the UI ("Optimise", Scene → Save and Open); gates G22–G24; [ADR 0005](decisions/0005-layout-search.md). Results for six and eight coils below. |
-| 5 Winding search | Not started | |
+| 5 Windings | Done | A steady-state heat model per coil (copper power against surface, with a film coefficient that is an estimate); coil temperatures in the hold, on maps and in the scorecard, with a flag for holds above the heat limit; a wire table and a rule that winds a coil for the drivers; a peak current for the force reserve; inductance; a winding spec per coil and driver requirements for the set, exportable; the winding shape (bore, build, length) as variables of the layout search. In the engine, the API and the UI ("Winding spec", "Windings" in Optimise, temperatures in the hold panel, maps and score); gates G25–G27; [ADR 0006](decisions/0006-windings-and-heat.md). The design it ends on is below. |
 
 ## V0.1 milestones
 
@@ -318,13 +319,98 @@ Known limits:
   cube.
 - The six-coil layouts found do not hold everywhere between the positions they were searched on.
 - A search without symmetry has not improved on a symmetric result: started from one, it returned it.
-- Windings are given, not searched (Stage 5). Supports, leads and an outer envelope are not rules (L4).
+- These layouts are in the placeholder winding, which carries 4.61 A without end: within 5 A they hold
+  everywhere, but at 33 to 73 of 125 positions not for long, and rewound for 5 A none of them holds
+  everywhere (Stage 5, below). Supports, leads and an outer envelope are not rules (L4).
 - One search runs at a time; others queue. Jobs are kept in the server's memory: a restart loses them, and
   the last eight that ended are kept.
 - A search with standard effort took 6 to 10 minutes on four cores for six or eight coils on 5 × 5 × 5
   positions, with a quarter-turn symmetry or without one, and 14 minutes on 7 × 7 × 7.
 - A scene file holds the scene, not the view: units, slice, hold limits, score settings and the kept
   reference are not saved.
+
+## Windings and heat (Stage 5)
+
+"Winding spec" in the toolbar opens the table of what to wind; "Windings" in the Optimise panel adds the
+winding shape to the search; the hold panel, the slice quantity "Coil temperature rise" and the Layout
+score panel show temperatures. The README has the steps. The model and its assumptions W1–W5 are in
+[em-model.md](em-model.md) §10, the decisions in [ADR 0006](decisions/0006-windings-and-heat.md).
+
+### The design this stage ends on
+
+`examples/layouts/eight-coils-wound.json` (the scene), `examples/designs/eight-coils-wound-windings.csv`
+(one line per coil: place, axis, what to wind) and `examples/designs/eight-coils-wound-design.json` (scene,
+winding spec, driver requirements and scorecard, as the UI exports them).
+
+| | |
+|---|---|
+| Coils | 8 identical, in two rings of four about the vertical; places and axes in the scene file |
+| Winding section | Bore 76.4 mm, outer diameter 140.0 mm, length 52.1 mm (build 31.8 mm) |
+| Winding | 379 turns of AWG 13 (1.83 mm bare), fill 0.600, about 15 layers of 25 turns |
+| Per coil | 129 m of wire, 3.03 kg of copper; 0.847 Ω at 20 °C, 0.996 Ω at the heat limit; 12.0 mH (L/R 14 ms) |
+| Heat limit | 5.24 A without end = 1987 ampere-turns, 27.4 W; kept at 5 A it settles +35.9 K (61 °C in 25 °C air) |
+| Drivers | 8 bipolar channels, 5 A continuous, 7.5 A peak; 7.5 V across a warm coil at the peak; 24 V supply suggested, which changes the ampere-turns at 524 kA·t/s; at most 448 W with every coil at the peak |
+| Copper, all coils | 24.2 kg |
+| Limits | 5 A, 0.5 mT floor, reserve of 0.5 × weight within 7.5 A, heat limit +40 K at 12 W/(m² K) |
+
+Its scorecard, by the hold map, with the default ball free to turn:
+
+| Lattice | Held within 5 A | Worst-case power | Median | Peak current | Short of reserve | Least reserve | Hottest coil | Held above +40 K |
+|---|---|---|---|---|---|---|---|---|
+| 5 × 5 × 5 | 125/125 | 38.9 W | 18.1 W | 4.86 A | 0/27 | 0.97 × weight | +33.6 K | 0 |
+| 7 × 7 × 7 (searched on) | 343/343 | 38.9 W | 19.2 W | 5.00 A | 0/64 | 1.11 × weight | +35.9 K | 0 |
+| 9 × 9 × 9 | 729/729 | 46.3 W | 19.5 W | 5.00 A | 0/27 | 0.97 × weight | +35.9 K | 0 |
+
+No flags on any of the three. The same table for the Stage 4 layouts rewound for 5 A, for a compact
+alternative (`eight-coils-wound-compact`: 243 turns of AWG 14, 11.1 kg of copper, 12 V, 47 to 80 W) and for
+three other searches is in em-model.md §10.
+
+```bash
+S="--symmetry rot4 --continuous 5 --peak 7.5 --inner 10:50 --length 10:70"
+uv run python engine/scripts/winding_study.py --start examples/layouts/eight-coils-8A.json $S --build 8:50 \
+    --check-nodes 9 --out first.json                                                # searched on 5³
+uv run python engine/scripts/winding_study.py --start examples/layouts/eight-coils-8A.json --start first.json \
+    $S --build 8:50 --nodes 7 --fine-nodes 9 --check-nodes 5 --out wound.json       # eight-coils-wound
+uv run python engine/scripts/winding_study.py --start examples/layouts/eight-coils-8A.json --symmetry rot4 \
+    --continuous 5 --peak 7.5 --inner 10:50 --build 8:30 --length 10:40 --check-nodes 9   # compact, design 2
+```
+
+Each search scored about 10 000 designs in 6 to 9 minutes on four cores, 12 minutes on 7 × 7 × 7.
+
+### What is in
+
+| Capability | Result | Evidence |
+|---|---|---|
+| Resistance and power against a hand calculation | The spec of a coil wound by the rule against the wire table (173 turns of AWG 14: 43.48 m, 0.3603 Ω, 0.811 kg, 9.01 W at 5 A), the wire length against a sum over layers, the power of a hold as Σ I²R | Gate G25 |
+| Heat model as documented | The placeholder coil at 5 A by hand (+48.26 K); its continuous power 10.25 W, the "about 10 W" of ADR 0003; every node of a map against the formula | Gate G26, `engine/tests/unit/test_thermal.py` |
+| Coils wound by the rule stay within the heat limit | In coils wound for 5 A no hold within 5 A is above +40 K at any position; in the placeholder winding some are | Gate G26, `api/tests/test_example_layouts.py` |
+| Search over winding shapes | Planted problems with a known answer: the length of least power, and the shortest coil that holds within the heat limit | Gate G27 |
+| A returned design is what it says | Saved as a scene it has the same scorecard from the hold map, and its spec is within the heat limit | Gate G27, `api/tests/test_winding.py` |
+| Temperatures in the hold, maps and score | Per-coil temperature and the hottest coil in the hold panel, "held, but not for long"; map quantity "Coil temperature rise"; scorecard row and flag | `web/e2e/winding.spec.ts`, `api/tests/test_winding.py`, `api/tests/test_maps.py` |
+| Winding spec, exportable | Table per group of coils wound alike, driver requirements, CSV and design file; "Derive turns and wire" rewinds the scene | `web/e2e/winding.spec.ts`, `web/tests/winding.test.ts` |
+| Winding options of the search | Wound as in the scene, or for the drivers with one shape for all or one per set; ranges per dimension, wire table or any diameter, largest fill, ampere-turn budget | `web/e2e/winding.spec.ts`, `api/tests/test_winding.py` |
+| The examples are what the documents say | The two wound designs hold everywhere on 5 × 5 × 5 with no flag, have the turns, gauge, copper mass and supply quoted, and are unchanged by winding them again | `api/tests/test_example_layouts.py` |
+
+Known limits:
+
+- **The film coefficient (12 W/m²K) is an estimate; no coil has been wound and measured.** Every temperature
+  and every heat limit follows it; the continuous current goes with its square root. Wind one coil, run it
+  at 5 A until it settles, compare with +35.9 K, and set the coefficient in the heat model. Gate G26 gains
+  that case then.
+- One temperature per winding, each coil alone in still air: no gradient to the middle of the winding, no
+  heating by neighbours, no former or mount (W1). No temperature against time: how long the peak current
+  may be kept is not computed (W2).
+- The fill factor of 0.6 counts copper only and needs a neat winding; layers and turns per layer are
+  estimates (W3). Leads, the former and its flanges are not in the dimensions.
+- Copper mass and the size of the device are not weighed by the search (W4): 24 kg of copper for a 4 in work
+  area is what least power asks for. The compact design shows the trade. Set the ranges to set the size.
+- The supply voltage is a suggestion (W5). Mutual inductance between the coils and the rate a controller
+  needs are not in it.
+- A hold is not refused for heat, only flagged (ADR 0006, W-2). In a winding that was not chosen by the
+  rule, "held" can mean held for a while.
+- In the UI a search runs on one lattice with one finer check; the design above was searched on 7 × 7 × 7 and
+  checked on two more from the script.
+- A search over shapes takes as long as a layout search: 6 to 12 minutes with standard effort.
 
 ## Gaps to finish V0.1
 
@@ -358,9 +444,10 @@ Project
 Validation
 
 - G9: cross-check against an axisymmetric FEM solve (FEMM). Not run. (G11, the field table behind field
-  lines, G12–G15, gradient and force, G16–G19, the hold solve, G20–G21, maps and the scorecard, and G22–G24, the
-  layout search, are in place and run in CI.)
+  lines, G12–G15, gradient and force, G16–G19, the hold solve, G20–G21, maps and the scorecard, G22–G24, the
+  layout search, and G25–G27, windings and heat, are in place and run in CI.)
 - G10: comparison with a Hall-probe measurement of a wound coil. Not run; until then the accuracy statement
-  is about the model, not about a physical coil.
+  is about the model, not about a physical coil. The same coil would give the heat model its first
+  measurement (G26).
 - The UI has been run in Chromium only: the automated browser tests (software WebGL) and a manual pass in
   desktop Chrome on Linux. Firefox, Safari and Windows are untested.

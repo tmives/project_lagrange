@@ -9,6 +9,7 @@ import type {
   CoilDrive,
   CoilGeometry,
   CopperResponse,
+  HeatModel,
   HoldLimits,
   HoldResponse,
   JobStatus,
@@ -19,6 +20,7 @@ import type {
   Scorecard,
   Target,
   Vec3,
+  WindingSpecResponse,
   Workspace,
   WorkspaceRegions,
 } from "../api/types";
@@ -26,7 +28,7 @@ import { DEFAULT_UNITS, type DisplayUnits } from "../units/units";
 import type { ArrowScale } from "../viz/arrows";
 import type { ColorScale } from "../viz/colormaps";
 import type { MapQuantity } from "../viz/holdmap";
-import { DEFAULT_OPTIMISE, fitShape, type OptimiseSettings } from "./optimise";
+import { DEFAULT_OPTIMISE, fitShape, type OptimiseSettings, type WindingSettings } from "./optimise";
 import {
   defaultCoil,
   defaultTarget,
@@ -43,6 +45,7 @@ import {
   withTarget,
   withWorkspace,
 } from "./scene";
+import { DEFAULT_HEAT } from "./winding";
 
 export type Selection = { kind: "coil"; id: string } | { kind: "workspace" } | { kind: "target" } | null;
 export type CameraPreset = "iso" | "front" | "side" | "top";
@@ -230,6 +233,23 @@ export const DEFAULT_OPTIMISE_MODE: OptimiseMode = {
   error: null,
 };
 
+/**
+ * The winding spec of the scene's coils: turns, wire, resistance, heat limit
+ * and what the coils ask of the drivers. View state, not part of the scene.
+ */
+export interface WindingPanelState {
+  /** Whether the panel is shown. */
+  open: boolean;
+  /** Supply voltage of the drivers [V]; null: one is suggested. */
+  supply_V: number | null;
+  /** True while the scene's coils are being rewound for the drivers. */
+  rewinding: boolean;
+  /** Why the coils could not be rewound. */
+  error: string | null;
+}
+
+export const DEFAULT_WINDING_PANEL: WindingPanelState = { open: false, supply_V: null, rewinding: false, error: null };
+
 export type Status = "idle" | "loading" | "ready" | "error";
 
 /** A server-computed result. `data` is null while unknown or after an error, never stale-after-error. */
@@ -258,6 +278,8 @@ export interface Results {
   score: Async<HoldMapResult>;
   /** The ball-centre region, the coil keep-out and each coil's clearance to it. */
   regions: Async<WorkspaceRegions>;
+  /** The winding spec of the scene's coils; idle unless the winding panel is open. */
+  winding: Async<WindingSpecResponse>;
 }
 
 const IDLE = { data: null, status: "idle", error: null } as const;
@@ -274,6 +296,7 @@ const EMPTY_RESULTS: Results = {
   holdMap: IDLE,
   score: IDLE,
   regions: IDLE,
+  winding: IDLE,
 };
 
 /** The coil geometry of a scene as a string, to tell whether a loaded arrangement has been edited. */
@@ -294,8 +317,11 @@ export interface AppState {
   units: DisplayUnits;
   view: ViewSettings;
   hold: HoldMode;
+  /** How a winding loses heat and how warm it may get. One model for the whole app, like the limits. */
+  heat: HeatModel;
   score: ScoreMode;
   optimise: OptimiseMode;
+  winding: WindingPanelState;
   probePosition_m: Vec3;
   camera: { preset: CameraPreset; nonce: number };
   results: Results;
@@ -329,7 +355,12 @@ export interface AppState {
   setView: (patch: Partial<Omit<ViewSettings, "slice" | "arrows" | "lines">>) => void;
   /** Switch hold mode on (adding the default ball if the scene has none) or off (the currents stay as solved). */
   setHoldActive: (active: boolean) => void;
+  /** Change limits of the hold. A peak current that is not above the current limit is dropped. */
   setHoldLimits: (patch: Partial<HoldLimits>) => void;
+  setHeat: (patch: Partial<HeatModel>) => void;
+  setWindingPanel: (patch: Partial<WindingPanelState>) => void;
+  /** Change how the search winds the coils. */
+  setOptimiseWinding: (patch: Partial<WindingSettings>) => void;
   setHoldStep: (step_m: number) => void;
   /** Switch score mode on (adding the default ball if the scene has none) or off. */
   setScoreActive: (active: boolean) => void;
@@ -363,8 +394,10 @@ export const useApp = create<AppState>()((set) => ({
   units: DEFAULT_UNITS,
   view: DEFAULT_VIEW,
   hold: DEFAULT_HOLD,
+  heat: DEFAULT_HEAT,
   score: DEFAULT_SCORE,
   optimise: DEFAULT_OPTIMISE_MODE,
+  winding: DEFAULT_WINDING_PANEL,
   sceneLabel: null,
   probePosition_m: [0, 0, 0],
   camera: { preset: "iso", nonce: 0 },
@@ -406,7 +439,12 @@ export const useApp = create<AppState>()((set) => ({
     }),
   replaceScene: (scene) => set({ scene, notice: null }),
   setPresets: (presets) => set({ presets }),
-  setModel: (model) => set((s) => ({ model, hold: { ...s.hold, limits: model.default_hold_limits } })),
+  setModel: (model) =>
+    set((s) => ({
+      model,
+      hold: { ...s.hold, limits: model.default_hold_limits },
+      heat: model.default_heat ?? s.heat,
+    })),
   setFatal: (fatal) => set({ fatal }),
   setNotice: (notice) => set({ notice }),
   select: (selection) => set({ selection }),
@@ -530,7 +568,22 @@ export const useApp = create<AppState>()((set) => ({
       return { optimise: { ...s.optimise, settings: { ...settings, ...shape } } };
     }),
   setOptimise: (patch) => set((s) => ({ optimise: { ...s.optimise, ...patch } })),
-  setHoldLimits: (patch) => set((s) => ({ hold: { ...s.hold, limits: { ...s.hold.limits, ...patch } } })),
+  setHoldLimits: (patch) =>
+    set((s) => {
+      const limits = { ...s.hold.limits, ...patch };
+      const peak = limits.peak_current_A ?? null;
+      if (peak !== null && !(peak > limits.max_current_A)) limits.peak_current_A = null;
+      return { hold: { ...s.hold, limits } };
+    }),
+  setHeat: (patch) => set((s) => ({ heat: { ...s.heat, ...patch } })),
+  setWindingPanel: (patch) => set((s) => ({ winding: { ...s.winding, ...patch } })),
+  setOptimiseWinding: (patch) =>
+    set((s) => ({
+      optimise: {
+        ...s.optimise,
+        settings: { ...s.optimise.settings, winding: { ...s.optimise.settings.winding, ...patch } },
+      },
+    })),
   setHoldStep: (step_m) => set((s) => ({ hold: { ...s.hold, step_m } })),
   applyHold: (hold) => set((s) => (s.hold.active ? edit(s, (scene) => withHoldCurrents(scene, hold)) : {})),
 

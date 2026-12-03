@@ -111,6 +111,9 @@ function scorecard(patch: Partial<Scorecard> = {}): Scorecard {
     n_jump_positions: 2,
     n_jump_pairs: 1,
     n_pairs: 3,
+    temperature_rise_K: statistic(48.3, 12, 3),
+    max_rise_K: 40,
+    n_over_temperature: 1,
     objective_W: null,
     flags: ["no_balance", "touches_winding", "over_current"],
     ...patch,
@@ -133,6 +136,7 @@ function sliceMap(lattice: MapLattice = { kind: "slice", normal: "y", offset_m: 
     shape: [2, 1, 3],
     spacing_m: [0.01, 0, 0.01],
     limits: LIMITS,
+    heat: { film_coefficient_W_per_m2_K: 12, ambient_C: 25, max_rise_K: 40 },
     orientation: "free",
     target: { moment_A_m2: 1.1095, mass_kg: 0.008044, weight_N: [0, 0, -WEIGHT], weight_mag_N: WEIGHT },
     active_coil_ids: ["top", "bottom"],
@@ -154,6 +158,7 @@ function sliceMap(lattice: MapLattice = { kind: "slice", normal: "y", offset_m: 
     field: new Float32Array([5e-4, 1e-3, nan, 2e-3, 3e-3, nan]),
     reserve: new Float32Array([1.5 * WEIGHT, WEIGHT, nan, 0.5 * WEIGHT, nan, nan]),
     frozenReserve: new Float32Array([0.5 * WEIGHT, 0, nan, 0.4 * WEIGHT, nan, nan]),
+    temperatureRise: new Float32Array([6, 12, nan, 48.3, Infinity, nan]),
   };
 }
 
@@ -335,7 +340,7 @@ describe("maps: what a request is and what it depends on", () => {
 describe("scorecard: rows and words", () => {
   it("lists worst and median in display units", () => {
     const rows = scoreRows(scorecard(), WEIGHT, "mT");
-    expect(rows.map((r) => r.key)).toEqual(["power", "peak_current", "time_constant", "reserve", "frozen_reserve", "field"]);
+    expect(rows.map((r) => r.key)).toEqual(["power", "peak_current", "temperature", "time_constant", "reserve", "frozen_reserve", "field"]);
     const by = Object.fromEntries(rows.map((r) => [r.key, r]));
     expect([by.power!.worst, by.power!.median, by.power!.unit]).toEqual([40, 10, "W"]);
     expect(by.reserve!.worst).toBeCloseTo(0.5, 12);
@@ -349,7 +354,7 @@ describe("scorecard: rows and words", () => {
 
   it("shows a missing figure as a dash and solver residue as zero", () => {
     const rows = scoreRows(scorecard({ reserve_N: statistic(null, null) }), WEIGHT, "mT");
-    expect(rows[3]!.worst).toBeNull();
+    expect(rows[4]!.worst).toBeNull();
     expect(formatScore(null)).toBe("—");
     expect(formatScore(3.2e-13)).toBe("0");
     expect(formatScore(127.84)).toBe("127.8");

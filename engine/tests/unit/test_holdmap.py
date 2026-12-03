@@ -6,6 +6,7 @@ import pytest
 from fluxlab_engine import (
     STATUS_NAMES,
     BasisCache,
+    HeatModel,
     HoldLimits,
     HoldMap,
     MagneticSphere,
@@ -15,6 +16,9 @@ from fluxlab_engine import (
     hold_solve,
     presets,
     region_slice,
+    steady_rise,
+    surface_area,
+    winding_resistance,
 )
 from fluxlab_engine.analysis.holdmap import FEASIBLE, NO_BALANCE, OVER_CURRENT, TOUCHES_WINDING
 
@@ -156,7 +160,8 @@ def test_cancelling_and_bad_input():
         hold_map(CUBE, BALL, grid, gravity=(0, 0, 0))
 
 
-def _map(status, power, peak, tau, field, reserve, jump=None, limit_active=None, n_jump_pairs=0, n_pairs=0):
+def _map(status, power, peak, tau, field, reserve, jump=None, limit_active=None, n_jump_pairs=0, n_pairs=0,
+         rise=None):
     status = np.asarray(status, dtype=np.uint8).reshape(1, 1, -1)
     n = status.size
     grid = NodeGrid((0, 0, 0), (0.01 * (n - 1), 0, 0), (n, 1, 1))
@@ -174,7 +179,8 @@ def _map(status, power, peak, tau, field, reserve, jump=None, limit_active=None,
         jump=np.zeros((1, 1, n), bool) if jump is None else np.asarray(jump).reshape(1, 1, n),
         currents=np.zeros((1, 1, n, 1)), peak_current=arr(peak), max_current=arr(peak), power=arr(power),
         time_constant=arr(tau), B=b, reserve=arr(reserve), frozen_reserve=arr(reserve) / 2,
-        reserve_count=6, n_jump_pairs=n_jump_pairs, n_pairs=n_pairs)
+        reserve_count=6, n_jump_pairs=n_jump_pairs, n_pairs=n_pairs, heat=HeatModel(),
+        temperature_rise=arr(np.zeros(n) if rise is None else rise), hottest=np.zeros((1, 1, n), np.int16))
 
 
 def test_scorecard_figures():
@@ -202,6 +208,54 @@ def test_scorecard_figures():
     assert card.objective == 30.0 and card.flags == ("over_current", "reserve_short")
     assert m.scorecard(reserve_requirement=0.4).flags == ("over_current",)
     assert m.scorecard(reserve_requirement=0.4).reserve_met is True
+    assert card.n_over_temperature == 0 and card.temperature_rise.worst == 0.0 and card.temperature_rise.count == 4
+
+
+def test_scorecard_temperature_is_over_the_held_positions():
+    nan, inf = np.nan, np.inf
+    m = _map(status=[FEASIBLE, FEASIBLE, OVER_CURRENT, FEASIBLE, NO_BALANCE],
+             power=[4.0, 9.0, 30.0, 1.0, nan], peak=[2.0, 5.0, 7.5, 1.0, nan], tau=[0.05, 0.02, 0.01, 0.06, nan],
+             field=[5e-4, 8e-4, 6e-4, 2e-3, nan], reserve=[nan] * 5, rise=[12.0, 40.0, 300.0, 55.0, nan])
+    card = m.scorecard()
+    # The position over the current limit is not a hold the layout makes: its temperature does not count.
+    rise = card.temperature_rise
+    assert (rise.worst, rise.median, rise.best, rise.count) == (55.0, 40.0, 12.0, 3)
+    np.testing.assert_allclose(rise.position, [0.03, 0, 0])
+    # A rise at the limit meets it; above it the hold cannot be kept up.
+    assert card.n_over_temperature == 1 and card.heat == HeatModel()
+    assert card.flags == ("no_balance", "over_current", "over_temperature")
+    # A coil without a steady temperature is the worst there is.
+    runaway = _map([FEASIBLE] * 2, [1.0, 2.0], [1, 2], [0.02] * 2, [1e-3] * 2, [nan] * 2, rise=[inf, 20.0]).scorecard()
+    assert runaway.temperature_rise.worst == inf and runaway.temperature_rise.median == inf
+    assert runaway.n_over_temperature == 1 and runaway.flags == ("over_temperature",)
+    none = _map([NO_BALANCE], [nan], [nan], [nan], [nan], [nan], rise=[nan]).scorecard()
+    assert none.temperature_rise.count == 0 and np.isnan(none.temperature_rise.worst)
+
+
+def test_map_temperature_is_that_of_the_hottest_coil(slice_map):
+    surface = np.array([surface_area(coil) for coil in CUBE])
+    resistance = np.array([winding_resistance(coil) for coil in CUBE])
+    for node in np.ndindex(slice_map.status.shape):
+        if not slice_map.solved[node]:
+            assert np.isnan(slice_map.temperature_rise[node]) and slice_map.hottest[node] == -1
+            continue
+        each = steady_rise(slice_map.currents[node] ** 2 * resistance, surface)
+        assert slice_map.temperature_rise[node] == each.max()
+        assert slice_map.hottest[node] == each.argmax()
+    assert slice_map.heat == HeatModel()
+    # Another heat model changes the temperatures and nothing else.
+    grid = region_slice(SCENE.workspace, BALL.radius, "y", 0.0, (3, 3))
+    cooled = hold_map(CUBE, BALL, grid, heat=HeatModel(film_coefficient=24.0), detect_jumps=False)
+    np.testing.assert_array_equal(cooled.currents, slice_map.currents)
+    solved = slice_map.solved
+    assert (cooled.temperature_rise[solved] < 0.5 * slice_map.temperature_rise[solved]).all()
+    card = slice_map.scorecard()
+    assert card.n_over_temperature == int((slice_map.feasible & (slice_map.temperature_rise > 40.0)).sum())
+    assert card.temperature_rise.worst == slice_map.temperature_rise[slice_map.feasible].max()
+    # A heat limit below the warmest hold flags the layout.
+    strict = hold_map(CUBE, BALL, grid, heat=HeatModel(max_rise=0.9 * card.temperature_rise.worst),
+                      detect_jumps=False).scorecard()
+    assert strict.n_over_temperature >= 1 and "over_temperature" in strict.flags
 
 
 def test_ranking_keeps_flagged_layouts_and_can_prefer_coverage():

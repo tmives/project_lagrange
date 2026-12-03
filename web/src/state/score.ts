@@ -3,7 +3,14 @@
 import type { HoldLimits, Scorecard, ScoreFlag, ScoreStatistic } from "../api/types";
 import { type FieldUnit, fieldFromSI, formatSignificant, trimNumber } from "../units/units";
 
-export type ScoreRowKey = "power" | "peak_current" | "time_constant" | "field" | "reserve" | "frozen_reserve";
+export type ScoreRowKey =
+  | "power"
+  | "peak_current"
+  | "temperature"
+  | "time_constant"
+  | "field"
+  | "reserve"
+  | "frozen_reserve";
 
 export interface ScoreRow {
   key: ScoreRowKey;
@@ -51,6 +58,7 @@ export function scoreRows(card: Scorecard, weight_N: number, fieldUnit: FieldUni
   return [
     row("power", "Total power", "W", "largest", balanced, card.power_W),
     row("peak_current", "Peak current", "A", "largest", balanced, card.peak_current_A),
+    row("temperature", "Hottest coil, rise", "K", "largest", "held positions", card.temperature_rise_K),
     row("time_constant", "Fall-away time", "ms", "smallest", balanced, card.time_constant_ms),
     row("reserve", "Force reserve", "× weight", "smallest", held, card.reserve_N, weights),
     row("frozen_reserve", "Reserve, moment frozen", "× weight", "smallest", held, card.frozen_reserve_N, weights),
@@ -109,6 +117,14 @@ export function flagText(flag: ScoreFlag, card: Scorecard, limits: HoldLimits, w
         `Force reserve below ${formatSignificant(card.reserve_requirement_N / weight_N, 2)} × weight at ` +
         `${card.n_reserve_short} of ${positions(card.reserve_N.count)} checked.`
       );
+    case "over_temperature": {
+      const worst = card.temperature_rise_K.worst;
+      return (
+        `Held, but not for long, at ${card.n_over_temperature} of ${positions(card.n_feasible)} held: kept up, the ` +
+        `hold takes a coil above the heat limit of +${trimNumber(card.max_rise_K, 1)} K` +
+        (worst === null ? ", with no steady temperature at the worst." : `, to +${formatSignificant(worst, 3)} K at the worst.`)
+      );
+    }
     case "inside_keepout":
       return "A winding is inside the coil keep-out.";
   }
@@ -137,7 +153,11 @@ export function comparisonCaveat(
   reference: { limits: HoldLimits; nodes: number },
 ): string | null {
   const differs: string[] = [];
-  if (limits.max_current_A !== reference.limits.max_current_A || limits.min_field_T !== reference.limits.min_field_T) {
+  if (
+    limits.max_current_A !== reference.limits.max_current_A ||
+    limits.min_field_T !== reference.limits.min_field_T ||
+    (limits.peak_current_A ?? null) !== (reference.limits.peak_current_A ?? null)
+  ) {
     differs.push("other limits");
   }
   if (nodes !== reference.nodes) differs.push("another lattice");

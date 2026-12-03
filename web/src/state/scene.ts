@@ -5,6 +5,7 @@ import type {
   Coil,
   CoilDrive,
   CoilGeometry,
+  HeatModel,
   HoldLimits,
   HoldResponse,
   MapLattice,
@@ -243,7 +244,7 @@ export function unitVector(direction: readonly number[]): Vec3 | null {
  * currents are written back to the scene, so applying a result does not ask
  * for another solve.
  */
-export function holdKey(scene: Scene, limits: HoldLimits): string | null {
+export function holdKey(scene: Scene, limits: HoldLimits, heat?: HeatModel): string | null {
   if (!scene.target) return null;
   const coils = scene.coils.map((c) => ({
     id: c.id,
@@ -251,7 +252,7 @@ export function holdKey(scene: Scene, limits: HoldLimits): string | null {
     polarity: c.drive.polarity,
     enabled: c.drive.enabled,
   }));
-  return JSON.stringify({ coils, target: scene.target, limits });
+  return JSON.stringify({ coils, target: scene.target, limits, heat });
 }
 
 /**
@@ -260,7 +261,7 @@ export function holdKey(scene: Scene, limits: HoldLimits): string | null {
  * stable string, so moving the ball over a map or applying a hold does not
  * ask for the map again.
  */
-export function layoutKey(scene: Scene, limits: HoldLimits): string | null {
+export function layoutKey(scene: Scene, limits: HoldLimits, heat?: HeatModel): string | null {
   if (!scene.target) return null;
   const coils = scene.coils.map((c) => ({
     id: c.id,
@@ -274,7 +275,17 @@ export function layoutKey(scene: Scene, limits: HoldLimits): string | null {
     target: targetForceKey(scene.target),
     workspace: { bounds_m, ball_clearance_m, coil_keepout_m },
     limits,
+    heat,
   });
+}
+
+/**
+ * What a winding spec depends on: the windings, not their currents and not
+ * the ball. A stable string, so a hold being applied does not ask again.
+ */
+export function windingKey(scene: Scene): string | null {
+  if (scene.coils.length === 0) return null;
+  return JSON.stringify(scene.coils.map((c) => [c.id, c.name, c.geometry]));
 }
 
 /** What the workspace regions and the coils' clearance to the keep-out depend on. */

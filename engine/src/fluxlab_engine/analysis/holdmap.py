@@ -49,6 +49,12 @@ counts as not held: no hold was found within the limit. It still has a
 power (the least found, ignoring the limit) and a peak current (the least
 peak found that balances), so a layout that misses the limit somewhere can
 still be compared with others, flagged as such.
+
+Heat (ADR 0006). A hold is a steady state, so each coil settles at the
+temperature its copper power gives it (`analysis.thermal`). A map carries
+the rise of the hottest coil at every node, and the scorecard counts the
+held positions where that rise is above the heat limit: the ball is held
+there, but not for long.
 """
 
 from __future__ import annotations
@@ -69,6 +75,7 @@ from fluxlab_engine.analysis.hold import (
     follow_hold,
     hold_solve_from_basis,
 )
+from fluxlab_engine.analysis.thermal import HeatModel, steady_rise, surface_area
 from fluxlab_engine.fields.backend import FieldBackend
 from fluxlab_engine.fields.biot_savart import DEFAULT_DISCRETIZATION, winding_clearance
 from fluxlab_engine.fields.hessian import field_hessian_per_coil
@@ -140,7 +147,8 @@ class Scorecard:
     (the limit ignored) and with the least peak current found that
     balances there, so `peak_current.worst` is the current limit the layout
     would need to hold everywhere sampled. `reserve` and `frozen_reserve`
-    are over the held positions where the reserve was evaluated.
+    are over the held positions where the reserve was evaluated, and
+    `temperature_rise` is over the held positions: the holds the layout makes.
     """
 
     limits: HoldLimits
@@ -165,6 +173,9 @@ class Scorecard:
     n_jump_positions: int
     n_jump_pairs: int
     n_pairs: int  # pairs of neighbouring positions that both have a balance
+    heat: HeatModel
+    temperature_rise: Statistic  # [K] steady rise of the hottest coil above ambient, worst = largest; may be inf
+    n_over_temperature: int  # held positions where a coil settles above the heat limit, or nowhere
 
     @property
     def n_solved(self) -> int:
@@ -195,7 +206,9 @@ class Scorecard:
     @property
     def flags(self) -> tuple[str, ...]:
         """What keeps the layout from meeting T6 on the positions sampled:
-        "no_balance", "touches_winding", "over_current", "reserve_short"."""
+        "no_balance", "touches_winding", "over_current", "reserve_short";
+        and "over_temperature" where a hold within the current limit would
+        overheat a coil if it were kept up."""
         out = []
         if self.n_no_balance:
             out.append("no_balance")
@@ -205,6 +218,8 @@ class Scorecard:
             out.append("over_current")
         if self.n_reserve_short:
             out.append("reserve_short")
+        if self.n_over_temperature:
+            out.append("over_temperature")
         return tuple(out)
 
     def rank_key(self, prefer_coverage: bool = False) -> tuple[float, float]:
@@ -241,6 +256,10 @@ class HoldMap:
     reserve_count: int  # directions per reserve; 0 if none was evaluated
     n_jump_pairs: int
     n_pairs: int
+    heat: HeatModel
+    # [K] steady rise above ambient of the hottest coil at `currents`; inf where a coil has no steady temperature
+    temperature_rise: np.ndarray
+    hottest: np.ndarray  # index of that coil; -1 without a balance
 
     @property
     def field(self) -> np.ndarray:
@@ -285,7 +304,22 @@ class HoldMap:
             n_jump_positions=int(self.jump.sum()),
             n_jump_pairs=self.n_jump_pairs,
             n_pairs=self.n_pairs,
+            heat=self.heat,
+            temperature_rise=_hottest(self.temperature_rise, self.points, feasible),
+            # A rise within rounding of the limit meets it.
+            n_over_temperature=int((feasible & (self.temperature_rise > self.heat.max_rise * (1 + 1e-9))).sum()),
         )
+
+
+def _hottest(rise: np.ndarray, points: np.ndarray, mask: np.ndarray) -> Statistic:
+    """The statistic of a temperature rise, in which a coil without a steady temperature (inf) is the worst."""
+    index = np.flatnonzero(mask.ravel() & ~np.isnan(rise.ravel()))
+    if len(index) == 0:
+        return Statistic(math.nan, math.nan, math.nan, np.full(3, np.nan), 0)
+    v = rise.ravel()[index]
+    k = int(np.argmax(v))
+    return Statistic(float(v[k]), float(np.median(v)), float(v.min()), points.reshape(-1, 3)[index[k]].copy(),
+                     len(index))
 
 
 def _solve_order(shape: Node) -> list[tuple[Node, Node | None]]:
@@ -324,7 +358,7 @@ def hold_map(coils: Sequence[CircularCoil], target: MagneticSphere, grid: NodeGr
              detect_jumps: bool = True, gravity=DEFAULT_GRAVITY,
              resistivity: float = COPPER_RESISTIVITY_20C, cache: BasisCache | None = None,
              disc: AdaptiveDiscretization = DEFAULT_DISCRETIZATION, backend: FieldBackend = DEFAULT_BACKEND,
-             should_stop: Callable[[], bool] | None = None) -> HoldMap:
+             should_stop: Callable[[], bool] | None = None, heat: HeatModel | None = None) -> HoldMap:
     """The hold of `target` with its centre at every node of `grid`.
 
     The ball's own position is not used. Each node is the best hold found
@@ -343,8 +377,12 @@ def hold_map(coils: Sequence[CircularCoil], target: MagneticSphere, grid: NodeGr
 
     `should_stop` is called before every node; if it returns True the map
     is abandoned with `MapCancelled`.
+
+    `heat` is the model the steady temperature of the coils is taken from
+    (default: `HeatModel()`); it does not change the hold.
     """
     limits = limits or HoldLimits()
+    heat = heat or HeatModel()
     if reserve_stride < 1:
         raise ValueError("reserve stride must be >= 1")
     weight = target.weight(gravity)
@@ -510,6 +548,16 @@ def hold_map(coils: Sequence[CircularCoil], target: MagneticSphere, grid: NodeGr
                 n_jump_pairs += 1
                 jump[p] = jump[q] = True
 
+    # The steady temperature of each coil at the currents of each node, and the hottest of them.
+    rise = np.full(n, np.nan)
+    hottest = np.full(n, -1, dtype=np.int16)
+    balanced = np.flatnonzero((status == FEASIBLE) | (status == OVER_CURRENT))
+    if len(balanced) and used:
+        surface = np.array([surface_area(coils[k]) for k in used])
+        each = steady_rise(currents[balanced][:, list(used)] ** 2 * resistance, surface, heat)
+        rise[balanced] = each.max(axis=1)
+        hottest[balanced] = np.array(used)[each.argmax(axis=1)]
+
     return HoldMap(
         grid=grid,
         points=points,
@@ -532,4 +580,7 @@ def hold_map(coils: Sequence[CircularCoil], target: MagneticSphere, grid: NodeGr
         reserve_count=reserve_count if reserve else 0,
         n_jump_pairs=n_jump_pairs,
         n_pairs=n_pairs,
+        heat=heat,
+        temperature_rise=rise.reshape(shape),
+        hottest=hottest.reshape(shape),
     )

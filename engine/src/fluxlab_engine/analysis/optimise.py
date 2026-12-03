@@ -57,6 +57,7 @@ from scipy.optimize import differential_evolution, linear_sum_assignment, minimi
 
 from fluxlab_engine.analysis.basis import compute_basis
 from fluxlab_engine.analysis.copper import winding_copper
+from fluxlab_engine.analysis.design import DesignSpace
 from fluxlab_engine.analysis.hold import HoldLimits, reserve_directions
 from fluxlab_engine.analysis.holdmap import (
     DEFAULT_MAP_RESERVE_COUNT,
@@ -67,6 +68,7 @@ from fluxlab_engine.analysis.holdmap import (
 from fluxlab_engine.analysis.layout import LayoutCheck, LayoutSpace
 from fluxlab_engine.analysis.quickhold import FEASIBLE, NO_BALANCE, quick_hold_from_basis
 from fluxlab_engine.analysis.region import region_grid
+from fluxlab_engine.analysis.thermal import HeatModel
 from fluxlab_engine.model.coil import CircularCoil
 from fluxlab_engine.model.scene import Workspace
 from fluxlab_engine.model.target import MagneticSphere
@@ -119,6 +121,7 @@ class SearchSettings:
     results: int = 3
     seed: int = 0
     workers: int = 0  # processes that evaluate layouts; 0: in this process
+    heat: HeatModel = HeatModel()  # for the coil temperatures of the scorecards; it does not steer the search
 
     def __post_init__(self) -> None:
         if len(self.counts) != 3 or min(self.counts) < 1:
@@ -168,7 +171,7 @@ class LayoutEstimate:
 class Objective:
     """The search's score of a layout of `space` for `target`."""
 
-    def __init__(self, space: LayoutSpace, target: MagneticSphere, settings: SearchSettings) -> None:
+    def __init__(self, space: LayoutSpace | DesignSpace, target: MagneticSphere, settings: SearchSettings) -> None:
         self.space, self.target, self.settings = space, target, settings
         grid = region_grid(space.workspace, target.radius, settings.counts)
         points = grid.points().reshape(-1, 3)
@@ -247,15 +250,18 @@ class Objective:
         # A net force of the required size along a direction is the hold of
         # a ball whose weight is shifted against that direction.
         w = float(np.linalg.norm(self.weight))
+        brief = limits.for_reserve()  # the reserve is taken within the peak current
         short = np.zeros(len(self.reserve_weight), dtype=bool)
         missing = 0.0
         for along in self.directions:
             shifted = self.weight - self.settings.reserve_requirement * w * along
             pushed = quick_hold_from_basis(b[:, self.n_hold:], g[:, self.n_hold:], resistance, moment, shifted,
-                                           limits, direction)
+                                           brief, direction)
             lacking = pushed.status != FEASIBLE
             short |= lacking
-            missing += float((excess(pushed.peak_current) * self.reserve_weight * lacking).sum())
+            over = np.clip(np.nan_to_num(pushed.peak_current / brief.max_current - 1.0, nan=_EXCESS_CAP),
+                           0.0, _EXCESS_CAP)
+            missing += float((over * self.reserve_weight * lacking).sum())
         checked = int(self.reserve_weight.sum())
         n_short = int(self.reserve_weight[short].sum())
         if n_short:
@@ -370,12 +376,12 @@ def score_layout(coils: Sequence[CircularCoil], target: MagneticSphere, workspac
     if fine:
         assert settings.fine_counts is not None
         grid = region_grid(workspace, target.radius, settings.fine_counts)
-        found = hold_map(coils, target, grid, settings.limits, detect_jumps=False)
+        found = hold_map(coils, target, grid, settings.limits, detect_jumps=False, heat=settings.heat)
     else:
         grid = region_grid(workspace, target.radius, settings.counts)
         found = hold_map(coils, target, grid, settings.limits, reserve=settings.reserve_requirement > 0,
                          reserve_count=DEFAULT_MAP_RESERVE_COUNT, reserve_stride=settings.reserve_stride,
-                         detect_jumps=settings.detect_jumps)
+                         detect_jumps=settings.detect_jumps, heat=settings.heat)
     return found.scorecard(settings.reserve_requirement)
 
 
@@ -383,7 +389,7 @@ def score_layout(coils: Sequence[CircularCoil], target: MagneticSphere, workspac
 _objective: Objective | None = None
 
 
-def _start_worker(space: LayoutSpace, target: MagneticSphere, settings: SearchSettings) -> None:
+def _start_worker(space: LayoutSpace | DesignSpace, target: MagneticSphere, settings: SearchSettings) -> None:
     global _objective
     _objective = Objective(space, target, settings)
 
@@ -417,12 +423,17 @@ def _card_task(args: tuple[tuple[CircularCoil, ...], bool]) -> Scorecard:
     return score_layout(coils, _objective.target, _objective.space.workspace, _objective.settings, fine)
 
 
-def optimise_layout(space: LayoutSpace, target: MagneticSphere, settings: SearchSettings | None = None, *,
+def optimise_layout(space: LayoutSpace | DesignSpace, target: MagneticSphere, settings: SearchSettings | None = None, *,
                     seeds: Sequence[Sequence[CircularCoil]] = (), reference: Sequence[CircularCoil] | None = None,
                     progress: Callable[[SearchProgress], None] | None = None,
                     should_stop: Callable[[], bool] | None = None) -> OptimiseResult:
     """Search `space` for layouts that hold `target` over the ball-centre
     region, as the module docstring describes.
+
+    With a `DesignSpace` the shapes of the windings are searched together
+    with the places of the coils, each candidate wound by the space's rule
+    (`analysis.design`); the limits of `settings` are then those the coils
+    are wound for.
 
     `seeds` are layouts the first island starts with among its random ones,
     where they are layouts of the space (`LayoutSpace.encode`); the others
@@ -437,6 +448,10 @@ def optimise_layout(space: LayoutSpace, target: MagneticSphere, settings: Search
     whatever the number of workers.
     """
     settings = settings or SearchSettings()
+    if isinstance(space, DesignSpace) and (
+            settings.limits.max_current != space.rule.continuous_current
+            or settings.limits.reserve_current != space.rule.peak):
+        raise ValueError("the current limits of the search are not those the coils are wound for")
     started = time.perf_counter()
     objective = Objective(space, target, settings)
     lower, upper = space.bounds

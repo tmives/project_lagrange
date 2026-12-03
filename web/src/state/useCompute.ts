@@ -17,6 +17,7 @@ import {
   targetForceKey,
   traceBounds,
   volumeLattice,
+  windingKey,
   workspaceLattice,
 } from "./scene";
 import { type Results, useApp } from "./store";
@@ -61,6 +62,7 @@ export function useCompute(): void {
   const arrowView = useApp((s) => s.view.arrows);
   const lineView = useApp((s) => s.view.lines);
   const probePosition = useApp((s) => s.probePosition_m);
+  const heat = useApp((s) => s.heat);
   const selection = useApp((s) => s.selection);
   const setResult = useApp((s) => s.setResult);
 
@@ -171,8 +173,8 @@ export function useCompute(): void {
       setResult("copper", { data: null, status: "idle", error: null });
       return;
     }
-    return run("copper", (signal) => api.copper(current, signal));
-  }, [coils, setResult]);
+    return run("copper", (signal) => api.copper(current, useApp.getState().heat, signal));
+  }, [coils, heat, setResult]);
 
   // Hold mode: solve for the currents and write them into the scene, which
   // redraws every other view. The key leaves the currents out, so writing
@@ -180,8 +182,8 @@ export function useCompute(): void {
   const holdActive = useApp((s) => s.hold.active);
   const holdLimits = useApp((s) => s.hold.limits);
   const holdRequest = useMemo(
-    () => (scene && holdActive ? holdKey(scene, holdLimits) : null),
-    [scene, holdActive, holdLimits],
+    () => (scene && holdActive ? holdKey(scene, holdLimits, heat) : null),
+    [scene, holdActive, holdLimits, heat],
   );
 
   useEffect(() => {
@@ -192,7 +194,7 @@ export function useCompute(): void {
     }
     const { limits } = useApp.getState().hold;
     return run("hold", async (signal) => {
-      const hold = await api.hold(current, limits, signal);
+      const hold = await api.hold(current, limits, useApp.getState().heat, signal);
       if (!signal.aborted) useApp.getState().applyHold(hold);
       return hold;
     });
@@ -201,7 +203,7 @@ export function useCompute(): void {
   // Maps of the hold and the scorecard depend on the layout, not on the
   // currents or on where the ball is: neither a hold being applied nor the
   // ball being moved over a map asks for them again.
-  const layout = useMemo(() => (scene ? layoutKey(scene, holdLimits) : null), [scene, holdLimits]);
+  const layout = useMemo(() => (scene ? layoutKey(scene, holdLimits, heat) : null), [scene, holdLimits, heat]);
   const mapNodes = sliceView.mapNodes;
   // The reserve is the costly part of a map: it is asked for only when it is shown.
   const mapReserve = sliceView.quantity === "reserve";
@@ -215,7 +217,7 @@ export function useCompute(): void {
     const { limits } = useApp.getState().hold;
     const lattice = sliceLattice(planeName, offset_m, mapNodes);
     return run("holdMap", (signal) =>
-      api.holdMap(current, limits, lattice, { reserve: mapReserve, reserveStride: 1 }, signal),
+      api.holdMap(current, limits, useApp.getState().heat, lattice, { reserve: mapReserve, reserveStride: 1 }, signal),
     );
   }, [layout, visible, showsField, mapReserve, planeName, offset_m, mapNodes, setResult]);
 
@@ -230,9 +232,32 @@ export function useCompute(): void {
     }
     const { limits } = useApp.getState().hold;
     return run("score", (signal) =>
-      api.holdMap(current, limits, volumeLattice(scoreNodes), { reserve: true, reserveStride: SCORE_RESERVE_STRIDE }, signal),
+      api.holdMap(
+        current,
+        limits,
+        useApp.getState().heat,
+        volumeLattice(scoreNodes),
+        { reserve: true, reserveStride: SCORE_RESERVE_STRIDE },
+        signal,
+      ),
     );
   }, [layout, scoreActive, scoreNodes, setResult]);
+
+  // The winding spec is of the windings, not of their currents: a hold being
+  // applied does not ask for it again.
+  const windingOpen = useApp((s) => s.winding.open);
+  const supply = useApp((s) => s.winding.supply_V);
+  const windings = useMemo(() => (scene ? windingKey(scene) : null), [scene]);
+
+  useEffect(() => {
+    const current = useApp.getState().scene;
+    if (!current || windings === null || !windingOpen) {
+      setResult("winding", { data: null, status: "idle", error: null });
+      return;
+    }
+    const state = useApp.getState();
+    return run("winding", (signal) => api.windingSpec(current, state.hold.limits, state.heat, supply, null, signal));
+  }, [windings, windingOpen, holdLimits, heat, supply, setResult]);
 
   const regions = useMemo(() => (scene ? regionsKey(scene) : null), [scene]);
 

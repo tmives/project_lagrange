@@ -16,11 +16,16 @@ directions at every second node (27 nodes).
     reserve, worst         0.70 x weight    0.02 x weight
     reserve, median        1.25 x weight    0.70 x weight
     jump pairs, about      136 of 300       86 of 300
+    held above +40 K       12               48
+    hottest coil, worst    +48.3 K          +48.3 K
 
 Neither holds everywhere within 5 A, so both are flagged; they are ranked all
-the same. The corner coils need less at their worst position and would cover
-the region at 6 A, where the cube needs 11.4 A; the cube needs a third of
-the power at the median position and has the reserve the corner coils lack.
+the same. Both are also flagged for heat: the placeholder winding carries
+4.61 A without end, so a hold with a coil near the limit of 5 A is held but
+not for long (section 10 of the model document; gate G26). The corner coils
+need less at their worst position and would cover the region at 6 A, where
+the cube needs 11.4 A; the cube needs a third of the power at the median
+position and has the reserve the corner coils lack.
 
 Nearly half of the neighbouring pairs of the cube are jumps: 20.7 mm apart,
 the least-power holds are often on different solution branches. The jump
@@ -75,7 +80,9 @@ def test_cube_scorecard(cube):
     assert s.frozen_reserve.worst == pytest.approx(0.0, abs=1e-6 * s.weight)
     assert s.n_reserve_short == 0 and s.reserve_met is True
     assert s.n_pairs == 300 and 128 <= s.n_jump_pairs <= 144 and 95 <= s.n_jump_positions <= 107
-    assert s.flags == ("over_current",) and not s.full_coverage
+    assert s.flags == ("over_current", "over_temperature") and not s.full_coverage
+    assert s.n_over_temperature == 12
+    assert (s.temperature_rise.worst, s.temperature_rise.count) == (pytest.approx(48.26, abs=0.01), 108)
     assert s.objective == s.power.worst
 
 
@@ -92,7 +99,9 @@ def test_corner_coils_scorecard(corners):
     assert s.reserve.median / s.weight == pytest.approx(0.701, abs=0.03)
     assert s.n_reserve_short == 8 and s.reserve_met is False
     assert s.n_pairs == 300 and 78 <= s.n_jump_pairs <= 94 and 70 <= s.n_jump_positions <= 83
-    assert s.flags == ("over_current", "reserve_short")
+    assert s.flags == ("over_current", "reserve_short", "over_temperature")
+    assert s.n_over_temperature == 48
+    assert s.temperature_rise.worst == pytest.approx(48.26, abs=0.01)
 
 
 def test_both_are_ranked_though_flagged(cube, corners):

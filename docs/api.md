@@ -8,7 +8,8 @@ from it with `tools/gen-types.sh`, and an API test fails if the copy is stale).
 
 - **SI on the wire.** Every dimensional key carries its unit as a suffix: `position_m`, `current_A`, `B_T`,
   `force_N`, `torque_N_m`, `grad_B_T_per_m`, `mass_kg`, `resistance_ohm`, `power_W`, `voltage_V`,
-  `current_density_A_per_m2`, `eigenvalues_N_per_m`, `direct_N_per_A`, `elapsed_ms`. Display units (mm, in, mT, G) exist only in the UI.
+  `current_density_A_per_m2`, `eigenvalues_N_per_m`, `direct_N_per_A`, `elapsed_ms`, `temperature_rise_K`, `ambient_C`,
+  `inductance_H`, `film_coefficient_W_per_m2_K`, `ampere_turn_rate_A_per_s`. Ampere-turns are `_A`. Display units (mm, in, mT, G) exist only in the UI.
 - **Stateless, except for jobs.** Every compute request carries the whole scene. The server keeps no scene
   between requests; its caches (per-coil basis arrays, and field tables for field lines) are keyed by
   content and safe to lose. The one exception is a job (below): a layout search runs on the server for
@@ -83,7 +84,7 @@ it is 9.80665 m/s² along −Z, reported by `GET /api/model`.
 | Method and path | Purpose |
 |---|---|
 | `GET /api/health` | Versions, kernel name, schema version. |
-| `GET /api/model` | Assumptions A1–A5, the result statement, accuracy target, reduced-accuracy fraction and the accuracy target of the field table behind field lines; the target assumptions F1–F5, the force statement, gravity and the default ball; the hold assumptions H1–H5, the hold statement, the default hold limits and the copper resistivity; the map assumptions M1–M5, the map statement and the default reserve requirement. As shown in the UI's assumptions dialog. |
+| `GET /api/model` | Assumptions A1–A5, the result statement, accuracy target, reduced-accuracy fraction and the accuracy target of the field table behind field lines; the target assumptions F1–F5, the force statement, gravity and the default ball; the hold assumptions H1–H5, the hold statement, the default hold limits and the copper resistivity; the map assumptions M1–M5, the map statement and the default reserve requirement; the winding assumptions W1–W5, the winding statement, the default heat model, the temperature coefficient and density of copper and the gauges of the wire table. As shown in the UI's assumptions dialog. |
 | `GET /api/presets` | The available presets and their drive modes. |
 | `GET /api/presets/{id}?drive_mode=` | A preset as a scene document. |
 | `POST /api/scene/validate` | Check a scene; returns it normalised or 422 with the reason. |
@@ -94,7 +95,8 @@ it is 9.80665 m/s² along −Z, reported by `GET /api/model`.
 | `POST /api/compute/arrows` | B vectors on a lattice of points, as a binary frame (below): a `plane` as for a slice, or a `box`. At most 32768 samples. |
 | `POST /api/compute/force-arrows` | The force on the ball with its centre at each point of such a lattice, as a binary frame (below). 422 if the scene has no ball. |
 | `POST /api/compute/fieldlines` | Field lines through a set of start points, as a binary frame of polylines (below). At most 512 lines. |
-| `POST /api/copper` | Resistance, voltage, power and current density of every coil at its present current, and the total power. |
+| `POST /api/copper` | Resistance, voltage, power and current density of every coil at its present current, the temperature it settles at (`temperature_rise_K`, `over_temperature`), the largest current it carries within the heat limit (`continuous_current_A`), and the total power. Takes an optional `heat` model (below). |
+| `POST /api/winding/spec` | The winding spec of the scene's coils and what they ask of the drivers; optionally with turns and wire chosen for the drivers first (below). 422 if a coil has no winding section. |
 | `POST /api/solve/hold` | The coil currents that hold the scene's ball where it is, with power, stiffness, authority and force reserve (below). 422 if the scene has no ball or an enabled coil has no winding section. |
 | `POST /api/workspace/regions` | The ball-centre region and the coil keep-out of the scene's workspace, and each coil's clearance to the keep-out (below). |
 | `POST /api/compute/hold-map` | The hold solve with the ball's centre at every node of a lattice in the ball-centre region, as a binary frame whose header carries the layout's scorecard (below). 422 as for the hold solve, or if the workspace leaves the ball no room. |
@@ -134,8 +136,11 @@ missing one.
 
 ### Hold solve
 
-`POST /api/solve/hold` takes `{ "scene": …, "limits": { "max_current_A": 5.0, "min_field_T": 0.0005 },
-"reserve": true, "near_scene_currents": false }`. The scene's enabled coils are used with their polarity; the
+`POST /api/solve/hold` takes `{ "scene": …, "limits": { "max_current_A": 5.0, "min_field_T": 0.0005,
+"peak_current_A": null }, "heat": { "film_coefficient_W_per_m2_K": 12.0, "ambient_C": 25.0, "max_rise_K": 40.0 },
+"reserve": true, "near_scene_currents": false }`. `peak_current_A` is what a driver gives for a short time
+(`null`: the current limit); the hold must be within `max_current_A`, the force reserve is taken within the
+peak. `heat` is the heat model the coil temperatures are worked out with, and can be left out. The scene's enabled coils are used with their polarity; the
 ball's position and `moment_direction` (`null`: free to turn; a vector: B at the ball commanded along it) come
 from the scene's `target`. The scene's currents do not affect the result, except that with
 `near_scene_currents` the solution closer to them is returned where a free ball has two mirror solutions.
@@ -145,7 +150,8 @@ from the scene's `target`. The scene's currents do not affect the result, except
 |---|---|
 | `status` | `feasible`, `over_current` (balanced, but not within the current limit), `no_balance` or `touches_winding` |
 | `solved` | True for `feasible` and `over_current`: the currents given balance the ball |
-| `coils` | Per coil: `current_A`, `resistance_ohm`, `voltage_V`, `power_W`, `current_density_A_per_m2`, `over_limit`; `used` is false for a disabled coil, whose figures are `null` |
+| `coils` | Per coil: `current_A`, `resistance_ohm`, `voltage_V`, `power_W`, `current_density_A_per_m2`, `over_limit`, `temperature_rise_K` (the steady rise above ambient if the hold is kept up; `null` with `over_temperature` true: no steady temperature) and `over_temperature`; `used` is false for a disabled coil, whose figures are `null` |
+| `max_temperature_rise_K`, `over_temperature`, `heat` | The rise of the hottest coil, whether a coil is above the heat limit, and the heat model used. A hold above the heat limit is still `feasible`: it is held, but not for long |
 | `limit_active` | Feasible only with at least one coil at the limit |
 | `max_current_A`, `least_peak_current_A` | Largest \|current\| of the solution; for `over_current`, the smallest peak current found that still balances the ball |
 | `total_power_W`, `B_T`, `B_mag_T`, `moment_A_m2` | Copper power, and the field and the ball's moment at the hold |
@@ -319,9 +325,10 @@ fastest; 1 along the normal of a slice):
 | `time_constant_ms` | float32 | (n,) | Fall-away time constant; infinite where no direction is unstable |
 | `B_mag_T` | float32 | (n,) | \|B\| at the ball |
 | `reserve_N`, `frozen_reserve_N` | float32 | (n,) | Force reserve, and with the ball's direction frozen; NaN where not evaluated or not held |
+| `temperature_rise_K` | float32 | (n,) | Steady rise above ambient of the hottest coil if the hold is kept up; infinite where a coil has no steady temperature |
 
 Values are NaN where a node has no balance. The header has `kind: "hold_map"`, the `lattice` asked for,
-`region_m` (the ball-centre region), `bounds_m` (the box the nodes span), `shape`, `spacing_m`, the `limits`,
+`region_m` (the ball-centre region), `bounds_m` (the box the nodes span), `shape`, `spacing_m`, the `limits`, the `heat` model,
 `orientation` (`free` or `commanded`), the ball's `target` properties, `active_coil_ids`, `status_names`,
 `reserve_stride`, `keepout` (per-coil clearance as in the regions endpoint), `compute` and the `scorecard`:
 
@@ -333,8 +340,9 @@ Values are NaN where a node has no balance. The header has `kind: "hold_map"`, t
 | `reserve_N`, `frozen_reserve_N` | The same over the held nodes where the reserve was evaluated; worst is the smallest. `count` is 0 and the figures `null` if it was not evaluated |
 | `reserve_count`, `reserve_requirement_N`, `n_reserve_short`, `reserve_met` | Directions used, the requirement in newtons, the held nodes below it, and whether none is (`null` if not evaluated) |
 | `n_jump_positions`, `n_jump_pairs`, `n_pairs` | Nodes next to a jump, pairs of neighbours that are a jump, and pairs of neighbours that both have a balance |
+| `temperature_rise_K`, `max_rise_K`, `n_over_temperature` | The rise of the hottest coil as `{worst, median, …}` over the held nodes (worst is the largest; `null` where a coil has no steady temperature), the heat limit, and the held nodes above it |
 | `objective_W` | What a layout is ranked on, smaller is better: the worst-case power. `null` if some node has no balance |
-| `flags` | Why the layout does not hold everywhere within the limits: `no_balance`, `touches_winding`, `over_current`, `reserve_short`, `inside_keepout`. A flagged layout is still ranked |
+| `flags` | Why the layout does not hold everywhere within the limits: `no_balance`, `touches_winding`, `over_current`, `reserve_short`, `over_temperature` (held within the current limit at every such node, but at some only for a while), `inside_keepout`. A flagged layout is still ranked |
 
 A node that balances only above the current limit is not held. It enters `power_W` with the least power
 found ignoring the limit and `peak_current_A` with the least peak current found, so `peak_current_A.worst`
@@ -343,7 +351,45 @@ layout; a slice lattice gives a map to draw, and its scorecard is about that cut
 
 A map takes seconds: about 0.05 s to 0.1 s per node, between half and twice that again for the jump check,
 and about 0.03 s more per node for the reserve on 6 directions. If the client closes the connection, the computation stops (the response
-nobody reads has status 499). The model is in [em-model.md](em-model.md) §8.
+nobody reads has status 499). The model is in [em-model.md](em-model.md) §8. The request takes `heat` as the
+hold solve does.
+
+### Winding spec
+
+`POST /api/winding/spec` takes
+
+```json
+{
+  "scene": { },
+  "limits": { "max_current_A": 5.0, "min_field_T": 0.0005, "peak_current_A": 7.5 },
+  "heat": { "film_coefficient_W_per_m2_K": 12.0, "ambient_C": 25.0, "max_rise_K": 40.0 },
+  "supply_voltage_V": null,
+  "rewind": { "max_fill": 0.6, "wire": "awg", "max_ampere_turns_A": null }
+}
+```
+
+Only `scene` is required. Without `rewind` the coils are reported as they are. With it (`{}` for the
+defaults) the turns and the fill factor of every coil are first chosen by the winding rule: the most turns of
+one gauge of the wire table (`wire: "ideal"`: of any diameter) that fit the section at no more than
+`max_fill`, keep the coil within the heat limit at `limits.max_current_A` and, if set, stay within
+`max_ampere_turns_A` at the peak current. Each coil keeps its place, its section and its ampere-turns. The
+response has the `scene` (rewound if asked, with the same coil ids), `rewound`, the `limits` and `heat` used,
+`copper_mass_kg` of all coils, and:
+
+| Key | Meaning |
+|---|---|
+| `coils[].inner_diameter_m`, `outer_diameter_m`, `length_m`, `turns` | The winding section and the turns |
+| `coils[].awg`, `awg_exact`, `wire_diameter_m`, `wire_area_m2`, `fill_factor` | The nearest gauge and whether the wire is that gauge (false for a coil whose turns and fill factor were not chosen from the table), the bare diameter and copper area of one turn, and the share of the section that is copper |
+| `coils[].layers`, `turns_per_layer` | About how many layers of how many turns (square packing) |
+| `coils[].wire_length_m`, `copper_mass_kg` | Of all turns |
+| `coils[].resistance_ohm`, `resistance_hot_ohm`, `inductance_H`, `time_constant_ms` | At 20 °C and at the heat limit; of the coil alone in air; inductance over the 20 °C resistance |
+| `coils[].continuous_current_A`, `continuous_ampere_turns_A`, `continuous_power_W` | The heat limit: the current the coil carries without end, with its ampere-turns and the power of the warm coil |
+| `coils[].hold_rise_K`, `within_heat_limit` | The steady rise at `limits.max_current_A` (`null`: none), and whether that is within the heat limit |
+| `coils[].peak_ampere_turns_A`, `peak_voltage_V`, `peak_power_W`, `ampere_turn_rate_A_per_s` | At the peak current, in the warm coil; the rate is what the supply leaves after the resistive voltage, over the inductance per turn |
+| `driver` | `channels`, `bipolar`, `continuous_current_A`, `peak_current_A`, `resistive_voltage_V` (largest over the coils), `supply_voltage_V` and `supply_suggested` (true: the smallest of 12, 24, 36 and 48 V with twice the resistive voltage), `peak_power_W` (every coil at the peak), `ampere_turn_rate_A_per_s` (of the slowest coil) |
+
+A rule that leaves a coil no turn (a section too small for the thickest wire at this current) is refused
+with 422. The model is in [em-model.md](em-model.md) §10.
 
 ### Jobs and the layout search
 
@@ -361,7 +407,9 @@ POST /api/jobs/optimise
   "identical_coils": true,
   "openings": [{"face": "+z", "width_m": 0.04}],
   "min_gap_m": 0.002, "max_standoff_m": 0.06, "max_tilt_rad": 1.0472,
-  "limits": {"max_current_A": 5.0, "min_field_T": 0.0005},
+  "limits": {"max_current_A": 5.0, "min_field_T": 0.0005, "peak_current_A": null},
+  "heat": {"film_coefficient_W_per_m2_K": 12.0, "ambient_C": 25.0, "max_rise_K": 40.0},
+  "winding": null,
   "reserve_requirement": 0.5,
   "counts": [5, 5, 5],
   "fine_counts": [7, 7, 7],
@@ -381,6 +429,14 @@ defaults to `none` and `openings` to none.
   that of the scene's coil k. A scene without coils gives the placeholder winding. Where the scene's coils
   stand matters only in that they are one of the layouts the search starts from, if their number and
   arrangement fit.
+- `winding` adds the windings to the search ([em-model.md](em-model.md) §10,
+  [ADR 0006](decisions/0006-windings-and-heat.md)). `null`: the windings are given, as above. Otherwise
+  `{"shapes": "identical" | "per_set", "inner_radius_m": [low, high] | null, "build_m": [low, high] | null,
+  "length_m": [low, high] | null, "max_fill": 0.6, "wire": "awg" | "ideal", "max_ampere_turns_A": null}`:
+  every coil of a layout tried is wound for the drivers by the rule of the winding spec, and each dimension
+  given as a range is searched with the layout, for all coils alike or one shape per set of coils the
+  symmetry maps onto each other. A dimension left `null` is that of the scene's first coil. `{}` searches no
+  shape and only winds the coils. The reference is wound by the same rule.
 - `symmetry` is `none`, `mirror` (the plane x = centre), `mirror2` (the planes x = centre and y = centre) or
   `rot2`, `rot3`, `rot4` (turns about the vertical through the centre). `on_axis` coils, 0 to 2, sit on that
   vertical, above the workspace and then below; the rest must divide into the symmetry's sets.
@@ -395,7 +451,7 @@ defaults to `none` and `openings` to none.
 - The same request with the same `seed` gives the same result.
 
 A request is refused with 422 if the coil count does not divide into the symmetry's sets, a winding has no
-cross-section, the workspace leaves the ball no room, or the reference asked for does not exist (the cube
+cross-section, a range of a winding dimension is the wrong way round or leaves no coil that can be wound, the workspace leaves the ball no room, or the reference asked for does not exist (the cube
 does not fit around the workspace with this winding, or the scene has no coils). For a ball held in a fixed
 direction every position is solved, since such a ball does not turn with the layout's symmetry.
 
@@ -417,7 +473,7 @@ held, and the true worst-case power is no higher where the layout holds everywhe
 held positions.
 
 The result has `layouts`, best first, and the `reference`, with the settings they were scored with
-(`limits`, `reserve_requirement`, `counts`, `fine_counts`, `reserve_stride`, `reserve_count`,
+(`limits`, `heat`, `winding`, `reserve_requirement`, `counts`, `fine_counts`, `reserve_stride`, `reserve_count`,
 `detect_jumps`), the number of `evaluations` and `elapsed_ms`. Each layout has:
 
 | Key | Meaning |
@@ -425,6 +481,7 @@ The result has `layouts`, best first, and the `reference`, with the settings the
 | `scene` | The layout as a scene document: the request's workspace and ball, and the coils found, named "Coil 1" onward |
 | `scorecard` | The scorecard of that scene on `counts`, as `POST /api/compute/hold-map` returns it for the same lattice, limits, `reserve: true`, `reserve_count`, `reserve_stride` and `reserve_requirement` |
 | `fine` | Its scorecard on `fine_counts`, without reserve and jumps; `null` if not asked for |
+| `winding` | The winding spec of its coils and the driver requirements, as `POST /api/winding/spec` returns them (`coils`, `driver`, `limits`, `heat`, `copper_mass_kg`), with a suggested supply. The reference has one too |
 | `estimate` | What the search knew of it, as `best` above |
 | `clearance` | `keepout_m`, `openings_m`, `gap_m`: the least clearance of a winding to the keep-out, to an opening and to another winding, by the measures of the regions endpoint; `ok` if none is violated |
 | `meets` | `all`: held at every node with the reserve; `reserve_short`: held at every node; `not_covered`: not |

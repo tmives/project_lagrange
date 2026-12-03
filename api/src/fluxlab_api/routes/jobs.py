@@ -11,14 +11,23 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
 from fluxlab_api import schema as S
-from fluxlab_api.convert import SceneError, scene_from_engine, scene_to_engine
+from fluxlab_api.convert import (
+    SceneError,
+    heat_from_engine,
+    heat_to_engine,
+    limits_from_engine,
+    limits_to_engine,
+    scene_from_engine,
+    scene_to_engine,
+    winding_report_from_engine,
+)
 from fluxlab_api.jobs import FINISHED, Job, JobCancelled, JobRegistry
 from fluxlab_api.routes.maps import scorecard_to_wire
 from fluxlab_engine import (
     DEFAULT_MAP_RESERVE_COUNT,
     KEEPOUT_TOLERANCE,
     CircularCoil,
-    HoldLimits,
+    DesignSpace,
     LayoutEstimate,
     LayoutSpace,
     MagneticSphere,
@@ -26,11 +35,15 @@ from fluxlab_engine import (
     OptimiseCancelled,
     SearchProgress,
     SearchSettings,
+    ShapeRange,
     Winding,
+    WindingRule,
     design_key,
     has_winding_section,
     optimise_layout,
     region_grid,
+    rewind,
+    winding_report,
 )
 from fluxlab_engine import OptimisedLayout as EngineLayout
 from fluxlab_engine import OptimiseResult as EngineResult
@@ -100,16 +113,35 @@ class _Search:
                     "a winding has no cross-section area, so it has no resistance and the search cannot weigh "
                     "its power; give the scene's coils an inner and outer diameter and a length")
         count = request.coil_count
-        windings = [given[0] if request.identical_coils else given[k % len(given)] for k in range(count)]
+        first = given[0]
+        wound = request.winding
+        windings = [first if request.identical_coils or wound is not None else given[k % len(given)]
+                    for k in range(count)]
         islands, population, generations, polish = EFFORT[request.effort]
+        limits, self.heat = limits_to_engine(request.limits), heat_to_engine(request.heat)
+        self.winding = wound
+        rule: WindingRule | None = None
         try:
-            self.space = LayoutSpace(
+            layout = LayoutSpace(
                 self.workspace, tuple(windings), request.symmetry, request.on_axis,
                 tuple(Opening(o.face, o.width_m) for o in request.openings), request.min_gap_m,
                 request.max_standoff_m, request.max_tilt_rad)
+            self.space: LayoutSpace | DesignSpace = layout
+            if wound is not None:
+                rule = WindingRule.for_limits(limits, max_fill=wound.max_fill, heat=self.heat, wire=wound.wire,
+                                              max_ampere_turns=wound.max_ampere_turns_A)
+                kept = ShapeRange.fixed(first)
+                shapes = ShapeRange(wound.inner_radius_m or kept.inner_radius, wound.build_m or kept.build,
+                                    wound.length_m or kept.length)
+                self.space = DesignSpace(layout, rule, shapes, wound.shapes == "per_set")
+                # The winding the search starts from and the reference is built with: the scene's, in the ranges.
+                inner, build, length = shapes.clip(first.inner_radius, first.outer_radius - first.inner_radius,
+                                                   first.length)
+                first = Winding(inner, inner + build, length, first.turns, first.fill_factor, first.current)
             self.settings = SearchSettings(
                 counts=request.counts,
-                limits=HoldLimits(request.limits.max_current_A, request.limits.min_field_T),
+                limits=limits,
+                heat=self.heat,
                 reserve_requirement=request.reserve_requirement,
                 detect_jumps=request.detect_jumps,
                 fine_counts=request.fine_counts,
@@ -129,13 +161,14 @@ class _Search:
         if self.space.size == 0:
             raise SceneError("this symmetry and coil count leave nothing to vary")
 
-        first = given[0]
         template = CoilTemplate(first.inner_radius, first.outer_radius, first.length, first.turns, first.current,
                                 first.fill_factor)
         presets: dict[str, tuple[CircularCoil, ...]] = {}
         for name, build in (("Six-coil cube", six_coil_cube), ("Eight corner coils", eight_coil_corners)):
             try:
-                presets[name] = build(template, self.workspace).coils
+                coils = build(template, self.workspace).coils
+                # With a winding rule the presets are wound for the same drivers as the layouts searched.
+                presets[name] = coils if rule is None else tuple(rewind(coil, rule) for coil in coils)
             except ValueError:
                 pass  # the winding does not fit around this workspace as that preset
         self.seeds = [coils for coils in (scene.coils, *presets.values()) if len(coils) == count]
@@ -174,7 +207,12 @@ class _Search:
                                         gap_m=_finite(check.gap), ok=check.ok),
             meets=_meets(layout.scorecard),
             beats_reference=result.beats_reference(layout),
+            winding=self.windings(layout.coils),
         )
+
+    def windings(self, coils: tuple[CircularCoil, ...]) -> S.WindingReport:
+        return winding_report_from_engine(winding_report(coils, self.settings.limits, self.heat),
+                                          [f"c{k + 1}" for k in range(len(coils))])
 
     def result(self, result: EngineResult) -> S.OptimiseResult:
         reference = None
@@ -183,12 +221,14 @@ class _Search:
             reference = S.OptimiseReference(
                 name=name, scene=self.scene(coils), scorecard=scorecard_to_wire(result.reference, False),
                 fine=None if result.reference_fine is None else scorecard_to_wire(result.reference_fine, False),
-                meets=_meets(result.reference))
+                meets=_meets(result.reference), winding=self.windings(coils))
         settings = self.settings
         return S.OptimiseResult(
             layouts=[self.layout(layout, result) for layout in result.layouts],
             reference=reference,
-            limits=S.HoldLimits(max_current_A=settings.limits.max_current, min_field_T=settings.limits.min_field),
+            limits=limits_from_engine(settings.limits),
+            heat=heat_from_engine(self.heat),
+            winding=self.winding,
             reserve_requirement=settings.reserve_requirement,
             counts=settings.counts,
             fine_counts=settings.fine_counts,
@@ -233,7 +273,11 @@ def _job(registry: JobRegistry, job_id: str) -> Job:
 def start_optimise(request: S.OptimiseRequest, http: Request) -> S.JobStatus:
     """Start a search for coil layouts; returns at once with the job to follow.
 
-    Design variables are the position and the axis of every coil. A layout
+    Design variables are the position and the axis of every coil and, with
+    `winding`, the inner radius, the radial build and the length of the
+    winding section, each candidate wound for the drivers: with the most
+    turns of one wire gauge that fit the section and keep the coil within
+    the heat limit at the current limit of the hold. A layout
     keeps every winding outside the coil keep-out and the access openings,
     with at least `min_gap_m` between windings. Layouts are ranked first on
     what they meet (a hold at every position of the lattice within the

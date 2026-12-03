@@ -530,6 +530,18 @@
             "title": "Coil Id",
             "type": "string"
           },
+          "continuous_current_A": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Largest current the winding carries without end within the heat limit",
+            "title": "Continuous Current A"
+          },
           "copper_area_m2": {
             "anyOf": [
               {
@@ -558,6 +570,11 @@
             "title": "Enabled",
             "type": "boolean"
           },
+          "over_temperature": {
+            "description": "True: at its command current the winding settles above the heat limit, or nowhere",
+            "title": "Over Temperature",
+            "type": "boolean"
+          },
           "power_W": {
             "anyOf": [
               {
@@ -579,6 +596,18 @@
               }
             ],
             "title": "Resistance Ohm"
+          },
+          "temperature_rise_K": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Steady rise of the winding above ambient at its command current; null also where the coil has no steady temperature (see `over_temperature`)",
+            "title": "Temperature Rise K"
           },
           "voltage_V": {
             "anyOf": [
@@ -613,7 +642,10 @@
           "power_W",
           "current_density_A_per_m2",
           "copper_area_m2",
-          "wire_length_m"
+          "wire_length_m",
+          "temperature_rise_K",
+          "continuous_current_A",
+          "over_temperature"
         ],
         "title": "CoilCopper",
         "type": "object"
@@ -731,9 +763,196 @@
         "title": "CoilGeometry",
         "type": "object"
       },
+      "CoilWinding": {
+        "additionalProperties": false,
+        "description": "One coil as it is wound and driven: what to wind, and what it then is.",
+        "properties": {
+          "ampere_turn_rate_A_per_s": {
+            "description": "How fast the ampere-turns change at the peak current, from the supply voltage: what the supply leaves after the resistive voltage, over the inductance per turn. Negative: the supply does not reach the peak current",
+            "title": "Ampere Turn Rate A Per S",
+            "type": "number"
+          },
+          "awg": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The nearest gauge of the wire table; null for wire outside it",
+            "title": "Awg"
+          },
+          "awg_exact": {
+            "description": "True: the wire is that gauge. False: the turns and the fill factor were not chosen from the wire table",
+            "title": "Awg Exact",
+            "type": "boolean"
+          },
+          "coil_id": {
+            "title": "Coil Id",
+            "type": "string"
+          },
+          "continuous_ampere_turns_A": {
+            "description": "That current times the turns",
+            "title": "Continuous Ampere Turns A",
+            "type": "number"
+          },
+          "continuous_current_A": {
+            "description": "The heat limit as a current: kept up, it takes the winding to the largest rise allowed",
+            "title": "Continuous Current A",
+            "type": "number"
+          },
+          "continuous_power_W": {
+            "description": "Copper power at that current, in the warm coil",
+            "title": "Continuous Power W",
+            "type": "number"
+          },
+          "copper_mass_kg": {
+            "title": "Copper Mass Kg",
+            "type": "number"
+          },
+          "fill_factor": {
+            "description": "Share of the section that is copper, with this wire",
+            "title": "Fill Factor",
+            "type": "number"
+          },
+          "hold_rise_K": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Steady rise at the current limit of the hold; null: the coil has no steady temperature there",
+            "title": "Hold Rise K"
+          },
+          "inductance_H": {
+            "description": "Of the winding alone, in air",
+            "title": "Inductance H",
+            "type": "number"
+          },
+          "inner_diameter_m": {
+            "title": "Inner Diameter M",
+            "type": "number"
+          },
+          "layers": {
+            "description": "About how many layers: the radial build over the pitch of a turn",
+            "title": "Layers",
+            "type": "number"
+          },
+          "length_m": {
+            "title": "Length M",
+            "type": "number"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "outer_diameter_m": {
+            "title": "Outer Diameter M",
+            "type": "number"
+          },
+          "peak_ampere_turns_A": {
+            "description": "The peak current times the turns",
+            "title": "Peak Ampere Turns A",
+            "type": "number"
+          },
+          "peak_power_W": {
+            "description": "In the warm coil at the peak current",
+            "title": "Peak Power W",
+            "type": "number"
+          },
+          "peak_voltage_V": {
+            "description": "Across the warm coil at the peak current, steady",
+            "title": "Peak Voltage V",
+            "type": "number"
+          },
+          "resistance_hot_ohm": {
+            "description": "At the heat limit",
+            "title": "Resistance Hot Ohm",
+            "type": "number"
+          },
+          "resistance_ohm": {
+            "description": "At 20 \u00b0C",
+            "title": "Resistance Ohm",
+            "type": "number"
+          },
+          "time_constant_ms": {
+            "description": "Inductance over resistance at 20 \u00b0C",
+            "title": "Time Constant Ms",
+            "type": "number"
+          },
+          "turns": {
+            "title": "Turns",
+            "type": "integer"
+          },
+          "turns_per_layer": {
+            "description": "About how many turns side by side along the length",
+            "title": "Turns Per Layer",
+            "type": "number"
+          },
+          "wire_area_m2": {
+            "description": "Copper cross-section of one turn",
+            "title": "Wire Area M2",
+            "type": "number"
+          },
+          "wire_diameter_m": {
+            "description": "Bare diameter of a round wire with the copper area of one turn",
+            "title": "Wire Diameter M",
+            "type": "number"
+          },
+          "wire_length_m": {
+            "title": "Wire Length M",
+            "type": "number"
+          },
+          "within_heat_limit": {
+            "description": "True: the coil carries the current limit of the hold without end. False: a hold within the current limit can overheat it",
+            "title": "Within Heat Limit",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "coil_id",
+          "name",
+          "inner_diameter_m",
+          "outer_diameter_m",
+          "length_m",
+          "turns",
+          "fill_factor",
+          "wire_diameter_m",
+          "wire_area_m2",
+          "awg",
+          "awg_exact",
+          "layers",
+          "turns_per_layer",
+          "wire_length_m",
+          "copper_mass_kg",
+          "resistance_ohm",
+          "resistance_hot_ohm",
+          "inductance_H",
+          "time_constant_ms",
+          "continuous_current_A",
+          "continuous_ampere_turns_A",
+          "continuous_power_W",
+          "hold_rise_K",
+          "within_heat_limit",
+          "peak_ampere_turns_A",
+          "peak_voltage_V",
+          "peak_power_W",
+          "ampere_turn_rate_A_per_s"
+        ],
+        "title": "CoilWinding",
+        "type": "object"
+      },
       "CopperRequest": {
         "additionalProperties": false,
         "properties": {
+          "heat": {
+            "$ref": "#/components/schemas/HeatModel"
+          },
           "scene": {
             "$ref": "#/components/schemas/Scene"
           }
@@ -754,6 +973,9 @@
             "title": "Coils",
             "type": "array"
           },
+          "heat": {
+            "$ref": "#/components/schemas/HeatModel"
+          },
           "resistivity_ohm_m": {
             "title": "Resistivity Ohm M",
             "type": "number"
@@ -767,7 +989,8 @@
         "required": [
           "coils",
           "total_power_W",
-          "resistivity_ohm_m"
+          "resistivity_ohm_m",
+          "heat"
         ],
         "title": "CopperResponse",
         "type": "object"
@@ -794,6 +1017,68 @@
           "mode"
         ],
         "title": "DriveModeRequest",
+        "type": "object"
+      },
+      "DriverRequirements": {
+        "additionalProperties": false,
+        "description": "What the coils ask of their drivers: one bipolar channel per coil.",
+        "properties": {
+          "ampere_turn_rate_A_per_s": {
+            "description": "Of the slowest coil, at the peak current",
+            "title": "Ampere Turn Rate A Per S",
+            "type": "number"
+          },
+          "bipolar": {
+            "description": "True: every channel drives its coil with either sign of current",
+            "title": "Bipolar",
+            "type": "boolean"
+          },
+          "channels": {
+            "title": "Channels",
+            "type": "integer"
+          },
+          "continuous_current_A": {
+            "description": "Per channel, either sign, without end",
+            "title": "Continuous Current A",
+            "type": "number"
+          },
+          "peak_current_A": {
+            "description": "Per channel, for a short time",
+            "title": "Peak Current A",
+            "type": "number"
+          },
+          "peak_power_W": {
+            "description": "With every coil at the peak current at once: an upper bound",
+            "title": "Peak Power W",
+            "type": "number"
+          },
+          "resistive_voltage_V": {
+            "description": "Largest steady voltage of a coil: at the peak current, in the warm coil",
+            "title": "Resistive Voltage V",
+            "type": "number"
+          },
+          "supply_suggested": {
+            "description": "True: the supply was chosen here, the smallest of 12, 24, 36 and 48 V with twice the resistive voltage. False: it was given",
+            "title": "Supply Suggested",
+            "type": "boolean"
+          },
+          "supply_voltage_V": {
+            "title": "Supply Voltage V",
+            "type": "number"
+          }
+        },
+        "required": [
+          "channels",
+          "bipolar",
+          "continuous_current_A",
+          "peak_current_A",
+          "resistive_voltage_V",
+          "supply_voltage_V",
+          "supply_suggested",
+          "peak_power_W",
+          "ampere_turn_rate_A_per_s"
+        ],
+        "title": "DriverRequirements",
         "type": "object"
       },
       "FieldCompute": {
@@ -1450,6 +1735,36 @@
         "title": "Health",
         "type": "object"
       },
+      "HeatModel": {
+        "additionalProperties": false,
+        "description": "How a winding loses heat, and how warm it may get.\n\nA coil settles at the temperature where its copper power leaves through\nits surface (outer cylinder, bore and both end faces) to still air:\npower = film coefficient x surface x rise, the copper's resistance\nrising 0.393 % per kelvin. The film coefficient is an estimate until a\nwound coil has been measured.",
+        "properties": {
+          "ambient_C": {
+            "default": 25.0,
+            "description": "Air temperature",
+            "maximum": 150.0,
+            "minimum": -50.0,
+            "title": "Ambient C",
+            "type": "number"
+          },
+          "film_coefficient_W_per_m2_K": {
+            "default": 12.0,
+            "description": "Heat a square metre of the winding's surface loses per kelvin above ambient",
+            "exclusiveMinimum": 0.0,
+            "title": "Film Coefficient W Per M2 K",
+            "type": "number"
+          },
+          "max_rise_K": {
+            "default": 40.0,
+            "description": "The heat limit: largest steady rise of a winding above ambient",
+            "exclusiveMinimum": 0.0,
+            "title": "Max Rise K",
+            "type": "number"
+          }
+        },
+        "title": "HeatModel",
+        "type": "object"
+      },
       "HoldAuthority": {
         "additionalProperties": false,
         "description": "Net force per ampere of command current, at the solved currents.\n\n`direct`: with the ball's direction held where it is, which is what the\ncoils do faster than the ball can turn. `turning`: with the ball\nfollowing the field as the current changes.",
@@ -1691,6 +2006,11 @@
             "title": "Over Limit",
             "type": "boolean"
           },
+          "over_temperature": {
+            "description": "True: kept up, the hold takes this winding above the heat limit",
+            "title": "Over Temperature",
+            "type": "boolean"
+          },
           "power_W": {
             "anyOf": [
               {
@@ -1700,6 +2020,7 @@
                 "type": "null"
               }
             ],
+            "description": "At the resistance of 20 \u00b0C",
             "title": "Power W"
           },
           "resistance_ohm": {
@@ -1712,6 +2033,18 @@
               }
             ],
             "title": "Resistance Ohm"
+          },
+          "temperature_rise_K": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Steady rise of the winding above ambient if the hold is kept up; null also where the coil has no steady temperature (see `over_temperature`)",
+            "title": "Temperature Rise K"
           },
           "used": {
             "description": "False: the coil is disabled and was left out",
@@ -1738,7 +2071,9 @@
           "voltage_V",
           "power_W",
           "current_density_A_per_m2",
-          "over_limit"
+          "over_limit",
+          "temperature_rise_K",
+          "over_temperature"
         ],
         "title": "HoldCoil",
         "type": "object"
@@ -1769,7 +2104,7 @@
         "properties": {
           "max_current_A": {
             "default": 5.0,
-            "description": "Largest command current per coil, either sign",
+            "description": "Largest command current per coil, either sign: what a hold may take without end",
             "exclusiveMinimum": 0.0,
             "title": "Max Current A",
             "type": "number"
@@ -1780,6 +2115,19 @@
             "exclusiveMinimum": 0.0,
             "title": "Min Field T",
             "type": "number"
+          },
+          "peak_current_A": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Largest current per coil for a short time, at least `max_current_A`: the force reserve is taken within it. Null: the same as `max_current_A`",
+            "title": "Peak Current A"
           }
         },
         "title": "HoldLimits",
@@ -1787,7 +2135,7 @@
       },
       "HoldMapHeader": {
         "additionalProperties": false,
-        "description": "JSON header of a binary hold-map frame (see `fluxlab_api.encoding`).\n\nArrays, one entry per node in C order of `shape`: `points_m` float32\n[n, 3], the ball's centre; `status` uint8 [n], an index into\n`status_names`; `flags` uint8 [n] with bit 0 = held only with a coil at\nthe current limit, bit 1 = reduced accuracy and bit 2 = the best hold\nchanges solution branch between this node and a neighbour; and float32\n[n] each, NaN where there is no value: `peak_current_A` (over the limit:\nthe least peak current found that balances), `total_power_W`,\n`time_constant_ms`, `B_mag_T`, `reserve_N` and `frozen_reserve_N` (held\nnodes where the reserve was evaluated).",
+        "description": "JSON header of a binary hold-map frame (see `fluxlab_api.encoding`).\n\nArrays, one entry per node in C order of `shape`: `points_m` float32\n[n, 3], the ball's centre; `status` uint8 [n], an index into\n`status_names`; `flags` uint8 [n] with bit 0 = held only with a coil at\nthe current limit, bit 1 = reduced accuracy and bit 2 = the best hold\nchanges solution branch between this node and a neighbour; and float32\n[n] each, NaN where there is no value: `peak_current_A` (over the limit:\nthe least peak current found that balances), `total_power_W`,\n`time_constant_ms`, `B_mag_T`, `reserve_N` and `frozen_reserve_N` (held\nnodes where the reserve was evaluated), and `temperature_rise_K`, the\nsteady rise of the hottest coil at the node's currents (infinite where a\ncoil has no steady temperature).",
         "properties": {
           "active_coil_ids": {
             "description": "Coils the solve used",
@@ -1810,6 +2158,9 @@
           },
           "compute": {
             "$ref": "#/components/schemas/FieldCompute"
+          },
+          "heat": {
+            "$ref": "#/components/schemas/HeatModel"
           },
           "keepout": {
             "items": {
@@ -1914,6 +2265,7 @@
           "shape",
           "spacing_m",
           "limits",
+          "heat",
           "orientation",
           "target",
           "active_coil_ids",
@@ -1936,6 +2288,10 @@
             "description": "Flag neighbouring nodes between which the best hold changes solution branch",
             "title": "Detect Jumps",
             "type": "boolean"
+          },
+          "heat": {
+            "$ref": "#/components/schemas/HeatModel",
+            "description": "For the temperature of the coils at each hold; it does not change the holds"
           },
           "lattice": {
             "discriminator": {
@@ -2005,6 +2361,10 @@
         "additionalProperties": false,
         "description": "Solve for the currents that hold the scene's ball where it is.\n\nThe scene's enabled coils are used, with their polarity; their present\ncurrents do not affect the result except through `near_scene_currents`.",
         "properties": {
+          "heat": {
+            "$ref": "#/components/schemas/HeatModel",
+            "description": "For the temperature of each coil at the hold; it does not change the currents"
+          },
           "limits": {
             "$ref": "#/components/schemas/HoldLimits"
           },
@@ -2186,6 +2546,9 @@
           "compute": {
             "$ref": "#/components/schemas/HoldCompute"
           },
+          "heat": {
+            "$ref": "#/components/schemas/HeatModel"
+          },
           "least_peak_current_A": {
             "anyOf": [
               {
@@ -2217,6 +2580,18 @@
             ],
             "description": "Largest |current| of the solved currents",
             "title": "Max Current A"
+          },
+          "max_temperature_rise_K": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Steady rise of the hottest coil if the hold is kept up; null without a solution or where a coil has no steady temperature",
+            "title": "Max Temperature Rise K"
           },
           "moment_A_m2": {
             "anyOf": [
@@ -2285,6 +2660,11 @@
             ],
             "title": "Orientation",
             "type": "string"
+          },
+          "over_temperature": {
+            "description": "True: kept up, the hold takes a winding above the heat limit",
+            "title": "Over Temperature",
+            "type": "boolean"
           },
           "position_m": {
             "maxItems": 3,
@@ -2356,6 +2736,7 @@
                 "type": "null"
               }
             ],
+            "description": "At the resistance of 20 \u00b0C",
             "title": "Total Power W"
           }
         },
@@ -2371,6 +2752,9 @@
           "max_current_A",
           "least_peak_current_A",
           "total_power_W",
+          "heat",
+          "max_temperature_rise_K",
+          "over_temperature",
           "B_T",
           "B_mag_T",
           "moment_A_m2",
@@ -2714,10 +3098,30 @@
             "title": "Assumptions",
             "type": "array"
           },
+          "awg_gauges": {
+            "description": "The wire gauges a winding is chosen from",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Awg Gauges",
+            "type": "array"
+          },
+          "copper_density_kg_m3": {
+            "title": "Copper Density Kg M3",
+            "type": "number"
+          },
           "copper_resistivity_ohm_m": {
             "description": "Resistivity of the winding copper, at 20 \u00b0C",
             "title": "Copper Resistivity Ohm M",
             "type": "number"
+          },
+          "copper_temperature_coefficient_per_K": {
+            "description": "Relative rise of the copper's resistance per kelvin, at 20 \u00b0C",
+            "title": "Copper Temperature Coefficient Per K",
+            "type": "number"
+          },
+          "default_heat": {
+            "$ref": "#/components/schemas/HeatModel"
           },
           "default_hold_limits": {
             "$ref": "#/components/schemas/HoldLimits"
@@ -2813,6 +3217,18 @@
             },
             "title": "Target Assumptions",
             "type": "array"
+          },
+          "winding_assumptions": {
+            "description": "What is assumed when a coil temperature, a winding spec or a search over winding shapes is shown",
+            "items": {
+              "$ref": "#/components/schemas/AssumptionInfo"
+            },
+            "title": "Winding Assumptions",
+            "type": "array"
+          },
+          "winding_statement": {
+            "title": "Winding Statement",
+            "type": "string"
           }
         },
         "required": [
@@ -2834,7 +3250,13 @@
           "map_statement",
           "default_reserve_requirement",
           "search_assumptions",
-          "search_statement"
+          "search_statement",
+          "winding_assumptions",
+          "winding_statement",
+          "default_heat",
+          "copper_temperature_coefficient_per_K",
+          "copper_density_kg_m3",
+          "awg_gauges"
         ],
         "title": "ModelInfo",
         "type": "object"
@@ -3070,6 +3492,10 @@
           },
           "scorecard": {
             "$ref": "#/components/schemas/Scorecard"
+          },
+          "winding": {
+            "$ref": "#/components/schemas/WindingReport",
+            "description": "The winding spec of its coils and what they ask of the drivers"
           }
         },
         "required": [
@@ -3077,14 +3503,15 @@
           "scene",
           "scorecard",
           "fine",
-          "meets"
+          "meets",
+          "winding"
         ],
         "title": "OptimiseReference",
         "type": "object"
       },
       "OptimiseRequest": {
         "additionalProperties": false,
-        "description": "Search for layouts of `coil_count` coils that hold the scene's ball\nover the whole ball-centre region at the least worst-case power.\n\nThe scene gives the workspace, the ball (the default ball at the centre\nof the workspace if it has none) and the windings: every coil of a\nlayout has the winding of the scene's first coil, or with\n`identical_coils` false coil k that of the scene's coil k (repeating if\nthe scene has fewer). A scene without coils gives the placeholder\nwinding. Where the scene's coils stand does not matter, except that they\nare one of the layouts the search starts from if they fit the symmetry.",
+        "description": "Search for layouts of `coil_count` coils that hold the scene's ball\nover the whole ball-centre region at the least worst-case power.\n\nThe scene gives the workspace, the ball (the default ball at the centre\nof the workspace if it has none) and the windings: every coil of a\nlayout has the winding of the scene's first coil, or with\n`identical_coils` false coil k that of the scene's coil k (repeating if\nthe scene has fewer). A scene without coils gives the placeholder\nwinding. Where the scene's coils stand does not matter, except that they\nare one of the layouts the search starts from if they fit the symmetry.\n\nWith `winding` the coils are not taken as wound: every candidate is\nwound by the winding rule for the current limits of `limits`, and the\nshape of its section can be searched too. `identical_coils` is then\nnot used.",
         "properties": {
           "coil_count": {
             "maximum": 16.0,
@@ -3186,6 +3613,9 @@
               }
             ],
             "title": "Generations"
+          },
+          "heat": {
+            "$ref": "#/components/schemas/HeatModel"
           },
           "identical_coils": {
             "default": true,
@@ -3322,6 +3752,17 @@
             ],
             "title": "Symmetry",
             "type": "string"
+          },
+          "winding": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OptimiseWinding"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Wind the coils for the drivers and search their shape; null: the windings are those of the scene"
           }
         },
         "required": [
@@ -3388,6 +3829,9 @@
             ],
             "title": "Fine Counts"
           },
+          "heat": {
+            "$ref": "#/components/schemas/HeatModel"
+          },
           "layouts": {
             "items": {
               "$ref": "#/components/schemas/OptimisedLayout"
@@ -3419,12 +3863,25 @@
           "reserve_stride": {
             "title": "Reserve Stride",
             "type": "integer"
+          },
+          "winding": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OptimiseWinding"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How the coils were wound, as in the request"
           }
         },
         "required": [
           "layouts",
           "reference",
           "limits",
+          "heat",
+          "winding",
           "reserve_requirement",
           "counts",
           "fine_counts",
@@ -3435,6 +3892,131 @@
           "elapsed_ms"
         ],
         "title": "OptimiseResult",
+        "type": "object"
+      },
+      "OptimiseWinding": {
+        "additionalProperties": false,
+        "description": "Wind every coil of a candidate for the drivers, and search the shape of the section with the layout.\n\nEach dimension is a range from its smallest to its largest value; null\nkeeps the dimension of the scene's first coil (the placeholder winding\nwithout one), and a range of one value fixes it. With no range at all\nthe shape is kept and only the turns and the wire are chosen.",
+        "properties": {
+          "build_m": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "maximum": 1.0,
+                    "minimum": 0.0,
+                    "type": "number"
+                  },
+                  {
+                    "maximum": 1.0,
+                    "minimum": 0.0,
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Outer radius minus inner radius",
+            "title": "Build M"
+          },
+          "inner_radius_m": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "maximum": 1.0,
+                    "minimum": 0.0,
+                    "type": "number"
+                  },
+                  {
+                    "maximum": 1.0,
+                    "minimum": 0.0,
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inner Radius M"
+          },
+          "length_m": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "maximum": 1.0,
+                    "minimum": 0.0,
+                    "type": "number"
+                  },
+                  {
+                    "maximum": 1.0,
+                    "minimum": 0.0,
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Length M"
+          },
+          "max_ampere_turns_A": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ampere-turn budget per coil at the peak current; null: what the heat allows",
+            "title": "Max Ampere Turns A"
+          },
+          "max_fill": {
+            "default": 0.6,
+            "description": "Largest share of the section that is copper",
+            "exclusiveMinimum": 0.0,
+            "maximum": 1.0,
+            "title": "Max Fill",
+            "type": "number"
+          },
+          "shapes": {
+            "default": "identical",
+            "description": "identical: one shape for all coils; per_set: one for each set of coils the symmetry maps onto each other, and each coil on the axis",
+            "enum": [
+              "identical",
+              "per_set"
+            ],
+            "title": "Shapes",
+            "type": "string"
+          },
+          "wire": {
+            "default": "awg",
+            "description": "awg: a gauge of the American wire table, AWG 10 to 40; ideal: wire of any diameter, which fills the section with exactly the turns the heat allows",
+            "enum": [
+              "awg",
+              "ideal"
+            ],
+            "title": "Wire",
+            "type": "string"
+          }
+        },
+        "title": "OptimiseWinding",
         "type": "object"
       },
       "OptimisedLayout": {
@@ -3487,6 +4069,10 @@
           "scorecard": {
             "$ref": "#/components/schemas/Scorecard",
             "description": "Of the hold map of `scene` on the request's lattice, with the reserve on every second node and six directions: what `/api/compute/hold-map` returns for it with the same settings"
+          },
+          "winding": {
+            "$ref": "#/components/schemas/WindingReport",
+            "description": "The winding spec of its coils and what they ask of the drivers"
           }
         },
         "required": [
@@ -3496,7 +4082,8 @@
           "estimate",
           "clearance",
           "meets",
-          "beats_reference"
+          "beats_reference",
+          "winding"
         ],
         "title": "OptimisedLayout",
         "type": "object"
@@ -4228,7 +4815,7 @@
       },
       "Scorecard": {
         "additionalProperties": false,
-        "description": "A layout's hold over a lattice of ball-centre positions, reduced to a few figures.\n\nA position where the ball balances only above the current limit is not\nheld. It still enters `power_W`, with the least power found ignoring the\nlimit, and `peak_current_A`, with the least peak current found that\nbalances there: `peak_current_A.worst` is the limit the layout would need\nto hold everywhere sampled. `time_constant_ms` and `B_mag_T` are over the\nsame positions; `reserve_N` and `frozen_reserve_N` over the held\npositions where the reserve was evaluated.",
+        "description": "A layout's hold over a lattice of ball-centre positions, reduced to a few figures.\n\nA position where the ball balances only above the current limit is not\nheld. It still enters `power_W`, with the least power found ignoring the\nlimit, and `peak_current_A`, with the least peak current found that\nbalances there: `peak_current_A.worst` is the limit the layout would need\nto hold everywhere sampled. `time_constant_ms` and `B_mag_T` are over the\nsame positions; `reserve_N` and `frozen_reserve_N` over the held\npositions where the reserve was evaluated, and `temperature_rise_K`\nover the held positions.",
         "properties": {
           "B_mag_T": {
             "$ref": "#/components/schemas/ScoreStatistic",
@@ -4247,6 +4834,7 @@
                 "touches_winding",
                 "over_current",
                 "reserve_short",
+                "over_temperature",
                 "inside_keepout"
               ],
               "type": "string"
@@ -4261,6 +4849,11 @@
           "full_coverage": {
             "title": "Full Coverage",
             "type": "boolean"
+          },
+          "max_rise_K": {
+            "description": "The heat limit the temperatures are held against",
+            "title": "Max Rise K",
+            "type": "number"
           },
           "n_feasible": {
             "description": "Held within the limits",
@@ -4288,6 +4881,11 @@
           "n_over_current": {
             "description": "A balance exists; none was found within the current limit",
             "title": "N Over Current",
+            "type": "integer"
+          },
+          "n_over_temperature": {
+            "description": "Held positions where a coil would settle above the heat limit: held, but not for long",
+            "title": "N Over Temperature",
             "type": "integer"
           },
           "n_pairs": {
@@ -4357,6 +4955,10 @@
             "title": "Reserve Requirement N",
             "type": "number"
           },
+          "temperature_rise_K": {
+            "$ref": "#/components/schemas/ScoreStatistic",
+            "description": "Steady rise above ambient of the hottest coil if a hold is kept up; worst = largest. A figure is null where a coil has no steady temperature"
+          },
           "time_constant_ms": {
             "$ref": "#/components/schemas/ScoreStatistic",
             "description": "Fall-away time constant; worst = shortest"
@@ -4385,6 +4987,9 @@
           "n_jump_positions",
           "n_jump_pairs",
           "n_pairs",
+          "temperature_rise_K",
+          "max_rise_K",
+          "n_over_temperature",
           "objective_W",
           "flags"
         ],
@@ -4882,6 +5487,170 @@
         "title": "ValidationError",
         "type": "object"
       },
+      "WindingReport": {
+        "additionalProperties": false,
+        "description": "The winding spec of every coil of a layout, and what they ask of the drivers.",
+        "properties": {
+          "coils": {
+            "items": {
+              "$ref": "#/components/schemas/CoilWinding"
+            },
+            "title": "Coils",
+            "type": "array"
+          },
+          "copper_mass_kg": {
+            "description": "Of all coils",
+            "title": "Copper Mass Kg",
+            "type": "number"
+          },
+          "driver": {
+            "$ref": "#/components/schemas/DriverRequirements"
+          },
+          "heat": {
+            "$ref": "#/components/schemas/HeatModel"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/HoldLimits"
+          }
+        },
+        "required": [
+          "coils",
+          "driver",
+          "limits",
+          "heat",
+          "copper_mass_kg"
+        ],
+        "title": "WindingReport",
+        "type": "object"
+      },
+      "WindingRule": {
+        "additionalProperties": false,
+        "description": "How a coil's section is wound for the drivers.\n\nA coil gets the most turns of one wire that fit its section at no more\nthan `max_fill` and keep it within the heat limit at the current limit\nof the hold (`limits.max_current_A`). Every coil is wound for that same\ncurrent, so any hold within the limit can be kept up without end.",
+        "properties": {
+          "max_ampere_turns_A": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ampere-turn budget per coil at the peak current; null: what the heat allows",
+            "title": "Max Ampere Turns A"
+          },
+          "max_fill": {
+            "default": 0.6,
+            "description": "Largest share of the section that is copper",
+            "exclusiveMinimum": 0.0,
+            "maximum": 1.0,
+            "title": "Max Fill",
+            "type": "number"
+          },
+          "wire": {
+            "default": "awg",
+            "description": "awg: a gauge of the American wire table, AWG 10 to 40; ideal: wire of any diameter, which fills the section with exactly the turns the heat allows",
+            "enum": [
+              "awg",
+              "ideal"
+            ],
+            "title": "Wire",
+            "type": "string"
+          }
+        },
+        "title": "WindingRule",
+        "type": "object"
+      },
+      "WindingSpecRequest": {
+        "additionalProperties": false,
+        "description": "The winding spec of the scene's coils, driven within `limits`.\n\nWith `rewind` the turns and the fill factor of every coil are first\nchosen by the winding rule, each coil keeping its place, its section\nand its ampere-turns; the response carries the scene so changed.",
+        "properties": {
+          "heat": {
+            "$ref": "#/components/schemas/HeatModel"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/HoldLimits"
+          },
+          "rewind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WindingRule"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Choose turns and wire by this rule before the spec is taken; null: the coils as they are"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/Scene"
+          },
+          "supply_voltage_V": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Supply of the drivers; null: one is suggested",
+            "title": "Supply Voltage V"
+          }
+        },
+        "required": [
+          "scene"
+        ],
+        "title": "WindingSpecRequest",
+        "type": "object"
+      },
+      "WindingSpecResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "coils": {
+            "items": {
+              "$ref": "#/components/schemas/CoilWinding"
+            },
+            "title": "Coils",
+            "type": "array"
+          },
+          "copper_mass_kg": {
+            "description": "Of all coils",
+            "title": "Copper Mass Kg",
+            "type": "number"
+          },
+          "driver": {
+            "$ref": "#/components/schemas/DriverRequirements"
+          },
+          "heat": {
+            "$ref": "#/components/schemas/HeatModel"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/HoldLimits"
+          },
+          "rewound": {
+            "title": "Rewound",
+            "type": "boolean"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/Scene",
+            "description": "The scene the spec is of: the request's, with its coils rewound if asked"
+          }
+        },
+        "required": [
+          "coils",
+          "driver",
+          "limits",
+          "heat",
+          "copper_mass_kg",
+          "scene",
+          "rewound"
+        ],
+        "title": "WindingSpecResponse",
+        "type": "object"
+      },
       "Workspace": {
         "additionalProperties": false,
         "description": "Axis-aligned control volume in the world frame (Z up).",
@@ -5150,7 +5919,7 @@
     },
     "/api/compute/hold-map": {
       "post": {
-        "description": "The hold solve with the ball's centre at every node of a lattice in the ball-centre region, as a binary frame.\n\nPer node: whether the ball is held within the limits, the peak current,\nthe total copper power, the fall-away time constant, |B| at the ball and,\nif asked for, the force reserve. The header carries the scorecard: the\nworst and the median of each over the nodes, the counts, and the flags of\na layout that does not hold everywhere. A slice lattice gives a map to\ndraw; a volume lattice gives the scorecard of the layout.\n\nEach node is the best hold found there, continued from a neighbouring\nnode so that the sign of the currents does not flicker, and neighbouring\nnodes between which the best hold changes solution branch are flagged.\nThe scene's coil currents and the ball's position do not affect the\nresult. If the client closes the connection, the computation stops.",
+        "description": "The hold solve with the ball's centre at every node of a lattice in the ball-centre region, as a binary frame.\n\nPer node: whether the ball is held within the limits, the peak current,\nthe total copper power, the fall-away time constant, |B| at the ball, the\nsteady temperature rise of the hottest coil and, if asked for, the force\nreserve. The header carries the scorecard: the\nworst and the median of each over the nodes, the counts, and the flags of\na layout that does not hold everywhere. A slice lattice gives a map to\ndraw; a volume lattice gives the scorecard of the layout.\n\nEach node is the best hold found there, continued from a neighbouring\nnode so that the sign of the currents does not flicker, and neighbouring\nnodes between which the best hold changes solution branch are flagged.\nThe scene's coil currents and the ball's position do not affect the\nresult. If the client closes the connection, the computation stops.",
         "operationId": "compute_hold_map_api_compute_hold_map_post",
         "requestBody": {
           "content": {
@@ -5236,7 +6005,7 @@
     },
     "/api/copper": {
       "post": {
-        "description": "Resistance, voltage, power and current density of every coil at its command current.\n\nFrom the winding section, the turn count and the fill factor, for copper\nat 20 \u00b0C. A winding without a cross-section area has no figures.",
+        "description": "Resistance, voltage, power, current density and steady temperature of every coil at its command current.\n\nFrom the winding section, the turn count and the fill factor, for copper\nat 20 \u00b0C; the temperature is where that power, in the warm coil, leaves\nthrough the winding's surface (the heat model of the request). A winding\nwithout a cross-section area has no figures.",
         "operationId": "copper_api_copper_post",
         "requestBody": {
           "content": {
@@ -5325,7 +6094,7 @@
     },
     "/api/jobs/optimise": {
       "post": {
-        "description": "Start a search for coil layouts; returns at once with the job to follow.\n\nDesign variables are the position and the axis of every coil. A layout\nkeeps every winding outside the coil keep-out and the access openings,\nwith at least `min_gap_m` between windings. Layouts are ranked first on\nwhat they meet (a hold at every position of the lattice within the\nlimits, then the force reserve), then on worst-case power. The search\nscores a layout with a bound on its hold; the layouts it returns are\nscored like a scene, by the hold map.\n\nThe request is checked before the job starts: a scene or a combination\nof coil count and symmetry that cannot be searched is a 422, not a\nfailed job. One search runs at a time; another waits as \"queued\".",
+        "description": "Start a search for coil layouts; returns at once with the job to follow.\n\nDesign variables are the position and the axis of every coil and, with\n`winding`, the inner radius, the radial build and the length of the\nwinding section, each candidate wound for the drivers: with the most\nturns of one wire gauge that fit the section and keep the coil within\nthe heat limit at the current limit of the hold. A layout\nkeeps every winding outside the coil keep-out and the access openings,\nwith at least `min_gap_m` between windings. Layouts are ranked first on\nwhat they meet (a hold at every position of the lattice within the\nlimits, then the force reserve), then on worst-case power. The search\nscores a layout with a bound on its hold; the layouts it returns are\nscored like a scene, by the hold map.\n\nThe request is checked before the job starts: a scene or a combination\nof coil count and symmetry that cannot be searched is a 422, not a\nfailed job. One search runs at a time; another waits as \"queued\".",
         "operationId": "start_optimise_api_jobs_optimise_post",
         "requestBody": {
           "content": {
@@ -5494,7 +6263,7 @@
     },
     "/api/model": {
       "get": {
-        "description": "Assumptions and statements behind field values, forces on the ball, holds, maps and layout searches.",
+        "description": "Assumptions and statements behind field values, forces on the ball, holds, maps, layout searches and windings.",
         "operationId": "model_api_model_get",
         "responses": {
           "200": {
@@ -5774,7 +6543,7 @@
     },
     "/api/solve/hold": {
       "post": {
-        "description": "The coil currents that hold the scene's ball where it is.\n\nZero net force (magnetic plus weight), |B| at the ball at or above the\nfloor, every current within the limit, and the least total copper power\nfound among such currents. A ball without a moment direction is free to\nturn and follows the field; with a direction, B at the ball is required\nto lie along it.\n\nWith the currents come the stiffness of the hold (it is a balance point,\nnot a stable one), the force each ampere buys, and the force the limits\nleave in reserve. The scene is not changed: apply `coils[].current_A` to\nit to see the field of the hold.",
+        "description": "The coil currents that hold the scene's ball where it is.\n\nZero net force (magnetic plus weight), |B| at the ball at or above the\nfloor, every current within the limit, and the least total copper power\nfound among such currents. A ball without a moment direction is free to\nturn and follows the field; with a direction, B at the ball is required\nto lie along it.\n\nWith the currents come the stiffness of the hold (it is a balance point,\nnot a stable one), the force each ampere buys, and the force the limits\nleave in reserve, which is taken within the peak current if one is\ngiven. Each coil also has the temperature it settles at if the hold is\nkept up. The scene is not changed: apply `coils[].current_A` to it to\nsee the field of the hold.",
         "operationId": "solve_hold_api_solve_hold_post",
         "requestBody": {
           "content": {
@@ -5811,6 +6580,48 @@
         "summary": "Solve Hold",
         "tags": [
           "hold"
+        ]
+      }
+    },
+    "/api/winding/spec": {
+      "post": {
+        "description": "Turns, wire, resistance, mass, inductance, heat limit and driver requirements of every coil.\n\nThe spec is of the coils as they are in the scene: from the section, the\nturn count and the fill factor of each, the copper model (20 \u00b0C), the\nheat model of the request and the current limits. A coil whose copper\narea per turn is not that of a wire gauge is given the nearest gauge and\nmarked as not exact.\n\nWith `rewind` the turns and the fill factor are chosen first: the most\nturns of one gauge that fit the section and keep the coil within the\nheat limit at the current limit of the hold. Each coil keeps its place,\nits section and its ampere-turns, so the field of the scene does not\nchange; the scene so rewound comes back with the spec.\n\nThe winding spec covers every coil, enabled or not.",
+        "operationId": "winding_spec_api_winding_spec_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WindingSpecRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WindingSpecResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Winding Spec",
+        "tags": [
+          "winding"
         ]
       }
     },

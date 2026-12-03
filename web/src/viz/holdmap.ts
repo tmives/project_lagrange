@@ -15,12 +15,13 @@ import {
 } from "./colormaps";
 
 /** A quantity of the hold that a map can show. */
-export type MapQuantity = "held" | "peak_current" | "power" | "time_constant" | "reserve" | "field";
+export type MapQuantity = "held" | "peak_current" | "power" | "temperature" | "time_constant" | "reserve" | "field";
 
 export const MAP_QUANTITIES: readonly MapQuantity[] = [
   "held",
   "peak_current",
   "power",
+  "temperature",
   "time_constant",
   "reserve",
   "field",
@@ -30,6 +31,7 @@ export const MAP_QUANTITY_LABELS: Record<MapQuantity, string> = {
   held: "Held or not",
   peak_current: "Peak current",
   power: "Total power",
+  temperature: "Coil temperature rise",
   time_constant: "Fall-away time",
   reserve: "Force reserve",
   field: "|B| at the ball",
@@ -82,8 +84,9 @@ export function classCounts(result: HoldMapResult): Record<MapClass, number> {
 
 /**
  * The value of a quantity at every node, in the unit the map is read in:
- * A, W, ms, multiples of the ball's weight, T. Null for "held", which is
- * not a number. NaN where there is no value.
+ * A, W, K above ambient (the hottest coil, if the hold is kept up), ms,
+ * multiples of the ball's weight, T. Null for "held", which is not a
+ * number. NaN where there is no value.
  */
 export function mapValues(result: HoldMapResult, quantity: MapQuantity): Float32Array | null {
   switch (quantity) {
@@ -93,6 +96,8 @@ export function mapValues(result: HoldMapResult, quantity: MapQuantity): Float32
       return result.peakCurrent;
     case "power":
       return result.power;
+    case "temperature":
+      return result.temperatureRise;
     case "time_constant":
       return result.timeConstant;
     case "field":
@@ -169,7 +174,7 @@ export function holdMapImage(result: HoldMapResult, { quantity, range, showFlags
       else if (values === null) base = MAP_CLASS_COLORS[kind];
       else if (kind === "no_balance") base = MAP_CLASS_COLORS.no_balance;
       else if (Number.isNaN(value) || range === null) base = NOT_EVALUATED_COLOR;
-      // A stable hold has no fall-away time: it takes the top colour.
+      // A stable hold has no fall-away time, a coil that runs away no steady temperature: the top colour.
       else base = viridis(value === Infinity ? 1 : normalizeValue(value, range));
       const hatched = values !== null && kind === "over_current";
 

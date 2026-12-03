@@ -15,6 +15,7 @@ from fluxlab_engine.analysis.copper import (
     winding_copper,
     winding_resistance,
 )
+from fluxlab_engine.analysis.design import DesignSpace, ShapeRange
 from fluxlab_engine.analysis.fieldlines import (
     FieldLines,
     LineEnd,
@@ -84,6 +85,38 @@ from fluxlab_engine.analysis.region import (
     winding_gap,
 )
 from fluxlab_engine.analysis.sampling import Validity, validity
+from fluxlab_engine.analysis.thermal import (
+    COPPER_TEMPERATURE_COEFFICIENT,
+    HeatModel,
+    WindingHeat,
+    continuous_ampere_turns,
+    continuous_current,
+    continuous_power,
+    steady_rise,
+    surface_area,
+    winding_heat,
+    winding_surface,
+)
+from fluxlab_engine.analysis.wire import (
+    AWG_GAUGES,
+    COPPER_DENSITY,
+    STANDARD_SUPPLIES,
+    DriverRequirements,
+    WindingReport,
+    WindingRule,
+    WindingSpec,
+    Wound,
+    awg_area,
+    awg_diameter,
+    coil_inductance,
+    nearest_awg,
+    rewind,
+    section_inductance,
+    suggested_supply,
+    wind,
+    winding_report,
+    wound_winding,
+)
 from fluxlab_engine.fields.backend import FieldBackend
 from fluxlab_engine.fields.biot_savart import (
     field_B,
@@ -104,6 +137,36 @@ from fluxlab_engine.model.target import DEFAULT_GRAVITY, STANDARD_GRAVITY, Magne
 __version__ = "0.1.0.dev0"
 
 __all__ = [
+    "DesignSpace",
+    "ShapeRange",
+    "COPPER_TEMPERATURE_COEFFICIENT",
+    "HeatModel",
+    "WindingHeat",
+    "continuous_ampere_turns",
+    "continuous_current",
+    "continuous_power",
+    "steady_rise",
+    "surface_area",
+    "winding_heat",
+    "winding_surface",
+    "AWG_GAUGES",
+    "COPPER_DENSITY",
+    "STANDARD_SUPPLIES",
+    "DriverRequirements",
+    "WindingReport",
+    "WindingRule",
+    "WindingSpec",
+    "Wound",
+    "awg_area",
+    "awg_diameter",
+    "coil_inductance",
+    "nearest_awg",
+    "rewind",
+    "section_inductance",
+    "suggested_supply",
+    "wind",
+    "winding_report",
+    "wound_winding",
     "COPPER_RESISTIVITY_20C",
     "DEFAULT_BALL_CLEARANCE",
     "DEFAULT_COIL_KEEPOUT",

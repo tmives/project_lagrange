@@ -115,9 +115,15 @@ function HoldMapLegend({ quantity }: { quantity: MapQuantity }) {
   const range = useMemo(() => (values ? mapRange(values, view.scale) : null), [values, view.scale]);
   const counts = useMemo(() => (data ? classCounts(data) : null), [data]);
 
-  const unit = { held: "", peak_current: "A", power: "W", time_constant: "ms", reserve: "× weight", field: fieldUnit }[
-    quantity
-  ];
+  const unit = {
+    held: "",
+    peak_current: "A",
+    power: "W",
+    temperature: "K",
+    time_constant: "ms",
+    reserve: "× weight",
+    field: fieldUnit,
+  }[quantity];
   const title = `${MAP_QUANTITY_LABELS[quantity]}${unit ? ` [${unit}]` : ""}`;
 
   if (!data || !counts) {
@@ -202,6 +208,13 @@ function HoldMapLegend({ quantity }: { quantity: MapQuantity }) {
           </div>
         )}
       </div>
+      {quantity === "temperature" && (
+        <p className="hint" data-testid="legend-map-temperature">
+          Above ambient, of the hottest coil if the hold is kept up. The heat limit is +
+          {trimNumber(data.header.heat.max_rise_K, 1)} K: {card.n_over_temperature} of {card.n_feasible} held positions
+          are above it.
+        </p>
+      )}
       {quantity === "reserve" && (
         <p className="hint">On {card.reserve_count} directions, the ball free to turn: the best found, held positions only.</p>
       )}

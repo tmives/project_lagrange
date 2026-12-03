@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import dataclasses
 import importlib.util
+import json
 import math
 import os
 import platform
@@ -38,6 +39,7 @@ from fluxlab_engine import (
     TabulatedField,
     TraceSettings,
     Winding,
+    WindingRule,
     Workspace,
     bore_seeds,
     default_trace_bounds,
@@ -55,12 +57,17 @@ from fluxlab_engine import (
     reduced_accuracy,
     region_grid,
     region_slice,
+    rewind,
+    section_inductance,
     target_force,
     trace_field_lines,
     validity,
     winding_clearance,
     winding_copper,
     winding_gap,
+    winding_heat,
+    winding_report,
+    winding_resistance,
 )
 from fluxlab_engine import presets as P
 from fluxlab_engine.analysis.optimise import Objective
@@ -687,6 +694,81 @@ def search_check(maps):
     return {"planted": planted, "bound": bound, "cost": cost}
 
 
+# Sections wound for 5 A in the table of the winding rule: label, inner radius, outer radius, length [m].
+WOUND_SECTIONS = [
+    ("Placeholder: ID 60, OD 100, 30 mm long", 0.030, 0.050, 0.030),
+    ("Half its size: ID 30, OD 50, 15 mm long", 0.015, 0.025, 0.015),
+    ("Thin and wide: ID 60, OD 160, 12 mm long", 0.030, 0.080, 0.012),
+    ("Long: ID 40, OD 70, 80 mm long", 0.020, 0.035, 0.080),
+    ("Large: ID 80, OD 180, 60 mm long", 0.040, 0.090, 0.060),
+]
+DESIGN = Path(__file__).resolve().parents[2] / "examples" / "layouts" / "eight-coils-wound.json"
+
+
+def winding_check(maps):
+    """G25-G27: a wound coil and the heat model against hand calculations, the winding rule on a few sections,
+    and the design of examples/layouts scored as its documents say."""
+    placeholder = P.six_coil_cube().coils[0]
+    limits = HoldLimits(5.0, peak_current=7.5)
+    rule = WindingRule.for_limits(limits)
+
+    # G25. 173 turns of AWG 14 in the placeholder section, from the wire table (ASTM B258): 1.628 mm, 8.286 ohm/km.
+    wound = rewind(placeholder, rule)
+    spec = winding_report([wound], limits).coils[0]
+    wire = 173 * math.pi * 0.080
+    area = math.pi / 4 * 1.628e-3**2
+    by_hand = [
+        ("Turns, gauge", f"{spec.turns} of AWG {spec.awg}", "173 of AWG 14", None),
+        ("Wire length [m]", spec.wire_length, wire, 4),
+        ("Resistance at 20 °C [Ω]", spec.resistance, wire * 8.286e-3, 4),
+        ("Copper mass [kg]", spec.copper_mass, wire * area * 8960.0, 4),
+        ("Fill factor", spec.fill_factor, 173 * area / (0.020 * 0.030), 4),
+        ("Voltage at 5 A [V]", winding_copper(wound, 5.0).voltage, 5.0 * wire * 8.286e-3, 4),
+        ("Power at 5 A [W]", winding_copper(wound, 5.0).power, 25.0 * wire * 8.286e-3, 4),
+    ]
+
+    # G26. The placeholder coil (200 turns) at 5 A in still air at 25 degrees C, by the balance of the model.
+    surface = 2 * math.pi * ((0.050 + 0.030) * 0.030 + 0.050**2 - 0.030**2)
+    resistance = 1.7241e-8 * 200**2 * 2 * math.pi * 0.040 / (0.6 * 0.020 * 0.030)
+    power = 25.0 * resistance
+    rise = power * (1 + 0.00393 * 5.0) / (12.0 * surface - 0.00393 * power)
+    allowed = 12.0 * surface * 40.0 / (1 + 0.00393 * 5.0 + 0.00393 * 40.0)
+    found = winding_heat(placeholder, 5.0)
+    heat = [
+        ("Surface [cm²]", found.surface_area * 1e4, surface * 1e4, 5),
+        ("Resistance at 20 °C [Ω]", winding_resistance(placeholder), resistance, 5),
+        ("Rise at 5 A [K]", found.rise, rise, 4),
+        ("Power of the warm coil at 5 A [W]", found.power, 12.0 * surface * rise, 5),
+        ("Continuous power, 20 °C figure [W]", found.continuous_power, allowed, 4),
+        ("Continuous current [A]", found.continuous_current, math.sqrt(allowed / resistance), 4),
+    ]
+
+    # The rule on a few sections: what it winds for 5 A, and whether the room or the heat decided.
+    sections = []
+    for label, inner, outer, length in WOUND_SECTIONS:
+        coil = rewind(dataclasses.replace(placeholder, inner_radius=inner, outer_radius=outer, length=length), rule)
+        row = winding_report([coil], limits).coils[0]
+        room = (row.turns + 1) * row.wire_area > rule.max_fill * (outer - inner) * length
+        sections.append((label, row, "room" if room else "heat"))
+
+    cells = [(n, section_inductance(0.030, 0.050, 0.030, n)) for n in (6, 12, 24, 48)]
+
+    # The design: its spec, and its scorecard on the lattice of the reference layouts.
+    scene = json.loads(DESIGN.read_text())
+    coils = tuple(
+        CircularCoil(c["name"], Pose.from_quat(g["position_m"], g["orientation_quat_xyzw"]), g["inner_radius_m"],
+                     g["outer_radius_m"], g["length_m"], g["turns"], c["drive"]["current_A"], 1, True,
+                     g["fill_factor"])
+        for c in scene["coils"] for g in [c["geometry"]])
+    report = winding_report(coils, limits)
+    grid = maps["layouts"][0]["grid"]
+    start = time.perf_counter()
+    card = hold_map(coils, maps["ball"], grid, limits, reserve=True, reserve_stride=2, detect_jumps=False).scorecard()
+    elapsed = time.perf_counter() - start
+    return {"by_hand": by_hand, "heat": heat, "sections": sections, "cells": cells, "report": report,
+            "card": card, "elapsed": elapsed, "limits": limits}
+
+
 def map_plot(maps):
     """Hold power on the five horizontal layers of the scorecard lattice, for both layouts."""
     import matplotlib
@@ -811,6 +893,9 @@ def main() -> None:
     maps = map_check()
     search = search_check(maps)
     planted = search["planted"]
+    wound = winding_check(maps)
+    design, design_card = wound["report"], wound["card"]
+    design_coil = design.coils[0]
     region_lower, region_upper = maps["layouts"][0]["grid"].lower, maps["layouts"][0]["grid"].upper
     plots(z, b, exact, bt, thick)
     hold_plot(hold)
@@ -824,6 +909,15 @@ def main() -> None:
 
     def millimetres(position):
         return "(" + ", ".join(f"{v * 1e3:+.2f}" for v in position) + ") mm"
+
+    def against(rows):
+        out = []
+        for label, value, hand, digits in rows:
+            if digits is None:
+                out.append(f"| {label} | {value} | {hand} | {'same' if value == hand else 'differs'} |")
+            else:
+                out.append(f"| {label} | {value:.{digits}g} | {hand:.{digits}g} | {value / hand - 1:+.1e} |")
+        return out
 
     def currents(result):
         return ", ".join(f"{name} {value:+.4f}" for name, value in zip(cube_names, result.currents, strict=True))
@@ -1272,6 +1366,109 @@ def main() -> None:
         "The searches for six and eight coils themselves are not rerun for this report. Their results, and what",
         "they were run with, are in [status.md](../status.md); `engine/scripts/layout_study.py` reruns them.",
         "",
+        "## Windings and heat (G25–G27)",
+        "",
+        "Stage 5 turns a layout into coils that can be wound: a heat limit, a rule that chooses turns and wire for",
+        "a driver, and the winding shape as a variable of the search (em-model.md §10). What can be checked without",
+        "a wound coil is checked: the resistance and the power of a wound coil against a hand calculation (G25),",
+        "that the heat model computes what its document says (G26), and that the search over shapes finds answers",
+        "that are known (G27).",
+        "",
+        "### A wound coil by hand (G25)",
+        "",
+        "The placeholder section (ID 60 mm, OD 100 mm, 30 mm long) wound by the rule for 5 A. By hand, from the",
+        "wire table (ASTM B258: AWG 14 is 1.628 mm bare, 8.286 Ω/km) and the mean turn of π × 80 mm, with none of",
+        "the engine's copper model:",
+        "",
+        "| | Engine | By hand | Difference |",
+        "|---|---|---|---|",
+        *against(wound["by_hand"]),
+        "",
+        "The differences are the digits of the wire table: the engine takes the diameter of a gauge from the",
+        "formula of the AWG and the resistivity of annealed copper (1.7241 × 10⁻⁸ Ω m).",
+        "",
+        "### The heat model by hand (G26)",
+        "",
+        "The placeholder coil as drawn (200 turns, fill 0.6) in still air at 25 °C: copper power of the warm coil",
+        "= 12 W/(m² K) × surface × rise, with the resistance of copper rising 0.393 % per kelvin.",
+        "",
+        "| | Engine | By hand | Difference |",
+        "|---|---|---|---|",
+        *against(wound["heat"]),
+        "",
+        "The continuous power is the \"about 10 W\" that ADR 0003 gave for this size. **The film coefficient is an",
+        "estimate. No coil has been wound, and no temperature here has been measured**: the gate shows that the",
+        "engine computes the documented model, not that the model is right for a coil on a bench. With the",
+        "placeholder winding the two reference layouts above are held above the heat limit at "
+        f"{maps['layouts'][0]['card'].n_over_temperature} and {maps['layouts'][1]['card'].n_over_temperature} of the "
+        "positions they hold within 5 A.",
+        "",
+        "### What the rule winds (G25, G26)",
+        "",
+        "For drivers of 5 A continuous, a heat limit of +40 K and a fill of at most 0.6: the most turns of one",
+        "gauge that fit the section and keep the coil within the heat limit at 5 A. \"Decided by\" says which of",
+        "the two stopped the turn count.",
+        "",
+        "| Section | Turns | Wire | Fill | Resistance, 20 °C | Heat limit | Rise at 5 A | Copper | Inductance "
+        "| Decided by |",
+        "|---|---|---|---|---|---|---|---|---|---|",
+        *[f"| {label} | {row.turns} | AWG {row.awg} | {row.fill_factor:.3f} | {row.resistance:.3f} Ω | "
+          f"{row.continuous_current:.2f} A = {row.continuous_ampere_turns:.0f} A·t | +{row.hold_rise:.1f} K | "
+          f"{row.copper_mass:.2f} kg | {row.inductance * 1e3:.2f} mH | {decided} |"
+          for label, row, decided in wound["sections"]],
+        "",
+        "Every row is within the heat limit at 5 A, which is what makes a hold within the current limit one that",
+        "can be kept up. Where the room decides, the rise is below the limit; where the heat decides, the fill is",
+        "below 0.6. The turn count moves in steps of a gauge, so neither is met exactly.",
+        "",
+        "The inductance is that of the section as a lattice of filaments. For the placeholder section, per turn",
+        "squared, against the number of cells per side:",
+        "",
+        "| Cells per side | " + " | ".join(str(n) for n, _ in wound["cells"]) + " |",
+        "|---|" + "---|" * len(wound["cells"]),
+        "| L / N² [nH] | " + " | ".join(f"{value * 1e9:.3f}" for _, value in wound["cells"]) + " |",
+        "",
+        "The engine uses 12.",
+        "",
+        "### The design this stage ends on",
+        "",
+        "`examples/layouts/eight-coils-wound.json`, found by `engine/scripts/winding_study.py` (not rerun here):",
+        "eight identical coils, 5 A continuous and 7.5 A peak. Its winding spec, recomputed:",
+        "",
+        "| | |",
+        "|---|---|",
+        f"| Section | Bore {design_coil.inner_radius * 2e3:.1f} mm, outer diameter "
+        f"{design_coil.outer_radius * 2e3:.1f} mm, length {design_coil.length * 1e3:.1f} mm |",
+        f"| Winding | {design_coil.turns} turns of AWG {design_coil.awg}"
+        f"{'' if design_coil.awg_exact else ' (nearest)'}, fill {design_coil.fill_factor:.3f} |",
+        f"| Per coil | {design_coil.wire_length:.0f} m of wire, {design_coil.copper_mass:.2f} kg; "
+        f"{design_coil.resistance:.3f} Ω at 20 °C, {design_coil.resistance_hot:.3f} Ω at the heat limit; "
+        f"{design_coil.inductance * 1e3:.1f} mH |",
+        f"| Heat limit | {design_coil.continuous_current:.2f} A = {design_coil.continuous_ampere_turns:.0f} A·t; "
+        f"+{design_coil.hold_rise:.1f} K at 5 A |",
+        f"| Drivers | {design.driver.channels} bipolar channels, {design.driver.continuous_current:g} A continuous, "
+        f"{design.driver.peak_current:g} A peak; {design.driver.resistive_voltage:.2f} V across a warm coil at the "
+        f"peak; {design.driver.supply_voltage:g} V supply{' (suggested)' if design.driver.supply_suggested else ''}, "
+        f"{design.driver.ampere_turn_rate / 1e3:.0f} kA·t/s; at most {design.driver.peak_power:.0f} W |",
+        f"| Copper, all coils | {design.copper_mass:.1f} kg |",
+        "",
+        "Its scorecard on the 5 × 5 × 5 positions of the reference layouts above, with the reserve at every second",
+        f"position taken within 7.5 A ({wound['elapsed']:.0f} s):",
+        "",
+        "| | |",
+        "|---|---|",
+        f"| Held within 5 A | {design_card.n_feasible} of {design_card.n_positions} |",
+        f"| Power, worst and median [W] | {design_card.power.worst:.2f} and {design_card.power.median:.2f} |",
+        f"| Peak current, worst [A] | {design_card.peak_current.worst:.3f} |",
+        f"| Force reserve, worst [× weight] | {design_card.reserve.worst / weight:.3f} "
+        f"(short of 0.5 at {design_card.n_reserve_short} of {design_card.reserve.count}) |",
+        f"| Hottest coil, worst [K] | +{design_card.temperature_rise.worst:.1f} |",
+        f"| Held above the heat limit | {design_card.n_over_temperature} |",
+        f"| Flags | {', '.join(design_card.flags) or 'none'} |",
+        "",
+        "The same scene on 7 × 7 × 7 and 9 × 9 × 9 positions, and the other designs of the study, are in",
+        "[status.md](../status.md) and em-model.md §10.",
+        "",
         "## Not yet validated",
         "",
         "- G9, cross-check against an axisymmetric FEM solve (FEMM), has not been run.",
@@ -1280,7 +1477,10 @@ def main() -> None:
         "- No force has been measured. The moment of a real ball differs from Br·V/μ0 by a few percent, and the",
         "  force with it; a measured moment can be entered in its place.",
         "- Copper figures are for a homogenised winding at 20 °C with an assumed fill factor. No coil has been",
-        "  wound or measured, and heating is not modelled.",
+        "  wound or measured.",
+        "- **The heat model has not been measured.** Its film coefficient, 12 W/(m² K), is an estimate for a small",
+        "  body in still air; every temperature, every heat limit and every turn count the rule chooses follow",
+        "  it. The rise of one wound coil at a known current would settle it.",
         "- Hold results are balance points of the model. No hold has been tried on hardware, and nothing here",
         "  closes a control loop.",
         "- A scorecard is over the nodes of its lattice. Positions between nodes are not checked, and the worst case",

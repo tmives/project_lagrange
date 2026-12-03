@@ -4,6 +4,7 @@
 import type {
   Effort,
   Face,
+  HeatModel,
   HoldLimits,
   JobStatus,
   LayoutMeets,
@@ -18,6 +19,7 @@ import type {
   Symmetry,
 } from "../api/types";
 import { formatSignificant, trimNumber } from "../units/units";
+import { DEFAULT_HEAT, windingGroups, windingShort } from "./winding";
 
 export const MAX_OPTIMISE_COILS = 16;
 export const OPTIMISE_NODES = [3, 5, 7] as const;
@@ -39,6 +41,45 @@ export const EFFORT_LABELS: Record<Effort, string> = {
   quick: "Quick: one start, a first look",
   standard: "Standard: three starts",
   thorough: "Thorough: six starts, longer",
+};
+
+/** A range of a winding dimension [m], smallest first. */
+export type Range = [number, number];
+
+/**
+ * How the search winds the coils. "scene": as they are wound in the scene.
+ * Otherwise every candidate is wound for the drivers, and the ticked
+ * dimensions of the winding section are searched with the layout: one shape
+ * for all coils, or one for each set of coils the symmetry maps onto each
+ * other.
+ */
+export interface WindingSettings {
+  mode: "scene" | "identical" | "per_set";
+  varyInner: boolean;
+  innerRadius_m: Range;
+  varyBuild: boolean;
+  /** Outer radius minus inner radius. */
+  build_m: Range;
+  varyLength: boolean;
+  length_m: Range;
+  /** Largest share of the section that is copper. */
+  maxFill: number;
+  wire: "awg" | "ideal";
+  /** Ampere-turn budget per coil at the peak current; 0: what the heat allows. */
+  ampereTurnBudget_A: number;
+}
+
+export const DEFAULT_WINDING: WindingSettings = {
+  mode: "scene",
+  varyInner: true,
+  innerRadius_m: [0.01, 0.05],
+  varyBuild: true,
+  build_m: [0.008, 0.05],
+  varyLength: true,
+  length_m: [0.01, 0.07],
+  maxFill: 0.6,
+  wire: "awg",
+  ampereTurnBudget_A: 0,
 };
 
 export interface OptimiseSettings {
@@ -63,6 +104,7 @@ export interface OptimiseSettings {
   maxStandoff_m: number;
   minGap_m: number;
   maxTilt_deg: number;
+  winding: WindingSettings;
 }
 
 export const DEFAULT_OPTIMISE: OptimiseSettings = {
@@ -82,7 +124,40 @@ export const DEFAULT_OPTIMISE: OptimiseSettings = {
   maxStandoff_m: 0.06,
   minGap_m: 0.002,
   maxTilt_deg: 60,
+  winding: DEFAULT_WINDING,
 };
+
+/** Why the winding settings cannot be searched, or null if they can. */
+export function windingError(winding: WindingSettings): string | null {
+  if (winding.mode === "scene") return null;
+  const ranges: [boolean, Range, string, boolean][] = [
+    [winding.varyInner, winding.innerRadius_m, "bore diameter", false],
+    [winding.varyBuild, winding.build_m, "radial build", true],
+    [winding.varyLength, winding.length_m, "length", true],
+  ];
+  for (const [varied, [low, high], name, positive] of ranges) {
+    if (!varied) continue;
+    if (!(low <= high)) return `The smallest ${name} is above the largest.`;
+    if (positive ? !(low > 0) : !(low >= 0)) return `The ${name} must be greater than zero.`;
+    if (high > 1) return `The ${name} is limited to 1 m.`;
+  }
+  if (!(winding.maxFill > 0 && winding.maxFill <= 1)) return "The fill factor is between 0 and 1.";
+  return null;
+}
+
+/** The winding part of a search request: null keeps the windings of the scene. */
+export function windingRequest(winding: WindingSettings): OptimiseRequest["winding"] {
+  if (winding.mode === "scene") return null;
+  return {
+    shapes: winding.mode,
+    inner_radius_m: winding.varyInner ? winding.innerRadius_m : null,
+    build_m: winding.varyBuild ? winding.build_m : null,
+    length_m: winding.varyLength ? winding.length_m : null,
+    max_fill: winding.maxFill,
+    wire: winding.wire,
+    max_ampere_turns_A: winding.ampereTurnBudget_A > 0 ? winding.ampereTurnBudget_A : null,
+  };
+}
 
 /** Whether the symmetry has a vertical axis that a coil can sit on. */
 export function hasAxis(symmetry: Symmetry): boolean {
@@ -123,7 +198,12 @@ export function fitShape(
 }
 
 /** The request that starts a search with these settings on this scene. */
-export function optimiseRequest(scene: Scene, settings: OptimiseSettings, limits: HoldLimits): OptimiseRequest {
+export function optimiseRequest(
+  scene: Scene,
+  settings: OptimiseSettings,
+  limits: HoldLimits,
+  heat: HeatModel = DEFAULT_HEAT,
+): OptimiseRequest {
   const fine = settings.nodes + 2;
   return {
     scene,
@@ -136,6 +216,8 @@ export function optimiseRequest(scene: Scene, settings: OptimiseSettings, limits
     max_standoff_m: settings.maxStandoff_m,
     max_tilt_rad: (settings.maxTilt_deg * Math.PI) / 180,
     limits,
+    heat,
+    winding: windingRequest(settings.winding),
     reserve_requirement: settings.reserve,
     counts: [settings.nodes, settings.nodes, settings.nodes],
     fine_counts: settings.fineCheck ? [fine, fine, fine] : null,
@@ -221,6 +303,18 @@ export interface ComparisonRow {
   fineFullCoverage: boolean;
   finePower: string | null;
   beatsReference: boolean | null;
+  /** Steady rise of the hottest coil over the held positions [K]; "—" if nothing is held. */
+  temperature: string;
+  /** Held positions where a coil would settle above the heat limit. */
+  overTemperature: boolean;
+  /** Turns and wire of the coils, those wound alike once: "429 × AWG 13". */
+  winding: string;
+  /** Bore diameter, outer diameter and length of the windings [mm]: "70 / 141 / 52". */
+  size: string;
+  /** Copper of all coils [kg]. */
+  copper: string;
+  /** Largest steady voltage of a coil at the peak current, and the supply that goes with it [V]. */
+  voltage: string;
 }
 
 function comparisonRow(
@@ -234,7 +328,19 @@ function comparisonRow(
   const worstReserve = card.reserve_N.worst;
   // The scorecard states what was asked for in newtons: that gives the ball's weight.
   const weight_N = reserveRequirement > 0 ? card.reserve_requirement_N / reserveRequirement : 0;
+  const hottest = card.temperature_rise_K;
+  const groups = windingGroups(entry.winding.coils);
+  const mm = (metres: number) => trimNumber(metres * 1000, 0);
+  const driver = entry.winding.driver;
   return {
+    temperature: hottest.count === 0 ? "—" : hottest.worst === null ? "∞" : `+${hottest.worst.toFixed(1)}`,
+    overTemperature: card.n_over_temperature > 0,
+    winding: groups.map((group) => windingShort(group.spec)).join("; "),
+    size: groups
+      .map(({ spec }) => `${mm(spec.inner_diameter_m)} / ${mm(spec.outer_diameter_m)} / ${mm(spec.length_m)}`)
+      .join("; "),
+    copper: formatSignificant(entry.winding.copper_mass_kg, 3),
+    voltage: `${formatSignificant(driver.resistive_voltage_V, 3)} (${trimNumber(driver.supply_voltage_V, 3)})`,
     key,
     label,
     meets: entry.meets,
@@ -288,10 +394,16 @@ export function conditionsText(result: OptimiseResult, ballClearance_m: number):
       ? `force reserve of ${trimNumber(result.reserve_requirement, 2)} × weight asked for on ${result.reserve_count} directions at every second position`
       : "no force reserve asked for";
   const fine = result.fine_counts ? `; checked on ${result.fine_counts[0]} × ${result.fine_counts[1]} × ${result.fine_counts[2]}` : "";
+  const peak = result.limits.peak_current_A ?? null;
+  const within = peak === null ? "" : ` within ${trimNumber(peak, 3)} A`;
+  const wound = result.winding
+    ? ` Every coil was wound for the drivers: the most turns of one wire${result.winding.wire === "awg" ? " gauge" : ""} ` +
+      `that keep it within +${trimNumber(result.heat.max_rise_K, 1)} K at ${trimNumber(result.limits.max_current_A, 3)} A.`
+    : "";
   return (
     `Scored on ${n} × ${result.counts[1]} × ${result.counts[2]} positions of the ball-centre region ` +
     `(ball clearance ${trimNumber(ballClearance_m * 1000, 2)} mm) at ${trimNumber(result.limits.max_current_A, 3)} A and ` +
-    `${trimNumber(result.limits.min_field_T * 1000, 3)} mT, ${reserve}${fine}.`
+    `${trimNumber(result.limits.min_field_T * 1000, 3)} mT, ${reserve}${within}${fine}.${wound}`
   );
 }
 

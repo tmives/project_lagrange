@@ -11,6 +11,7 @@ import type {
   ForceArrowsHeader,
   ForceQuantity,
   Health,
+  HeatModel,
   HoldLimits,
   HoldMapHeader,
   HoldResponse,
@@ -25,6 +26,8 @@ import type {
   Seeds,
   SliceHeader,
   Vec3,
+  WindingRule,
+  WindingSpecResponse,
   WorkspaceRegions,
 } from "./types";
 
@@ -166,6 +169,11 @@ export interface HoldMapResult {
   reserve: Float32Array;
   /** Force reserve [N] with the moment frozen; NaN where it was not evaluated. */
   frozenReserve: Float32Array;
+  /**
+   * Steady rise [K] above ambient of the hottest coil if the hold is kept up;
+   * NaN without a balance, Infinity where a coil has no steady temperature.
+   */
+  temperatureRise: Float32Array;
 }
 
 export interface HoldMapOptions {
@@ -223,8 +231,8 @@ export const api = {
    * mirror solutions the one closer to the scene's present currents is
    * returned, so a hold that follows a moving ball does not flip.
    */
-  async hold(scene: Scene, limits: HoldLimits, signal?: AbortSignal): Promise<HoldResponse> {
-    const body = { scene, limits, reserve: true, near_scene_currents: true };
+  async hold(scene: Scene, limits: HoldLimits, heat: HeatModel, signal?: AbortSignal): Promise<HoldResponse> {
+    const body = { scene, limits, heat, reserve: true, near_scene_currents: true };
     return (await post("/api/solve/hold", body, signal)).json() as Promise<HoldResponse>;
   },
 
@@ -240,11 +248,12 @@ export const api = {
   async holdMap(
     scene: Scene,
     limits: HoldLimits,
+    heat: HeatModel,
     lattice: MapLattice,
     options: HoldMapOptions,
     signal?: AbortSignal,
   ): Promise<HoldMapResult> {
-    const body = { scene, limits, lattice, reserve: options.reserve, reserve_stride: options.reserveStride };
+    const body = { scene, limits, heat, lattice, reserve: options.reserve, reserve_stride: options.reserveStride };
     const response = await post("/api/compute/hold-map", body, signal);
     const { header, arrays } = decodeFrame<HoldMapHeader>(await response.arrayBuffer());
     const float = (name: string): Float32Array => {
@@ -268,11 +277,29 @@ export const api = {
       field: float("B_mag_T"),
       reserve: float("reserve_N"),
       frozenReserve: float("frozen_reserve_N"),
+      temperatureRise: float("temperature_rise_K"),
     };
   },
 
-  async copper(scene: Scene, signal?: AbortSignal): Promise<CopperResponse> {
-    return (await post("/api/copper", { scene }, signal)).json() as Promise<CopperResponse>;
+  async copper(scene: Scene, heat: HeatModel, signal?: AbortSignal): Promise<CopperResponse> {
+    return (await post("/api/copper", { scene, heat }, signal)).json() as Promise<CopperResponse>;
+  },
+
+  /**
+   * The winding spec of the scene's coils and what they ask of the drivers.
+   * With `rewind`, the turns and the wire of every coil are chosen first by
+   * that rule, and the scene so rewound comes back with the spec.
+   */
+  async windingSpec(
+    scene: Scene,
+    limits: HoldLimits,
+    heat: HeatModel,
+    supplyVoltage_V: number | null,
+    rewind: WindingRule | null,
+    signal?: AbortSignal,
+  ): Promise<WindingSpecResponse> {
+    const body = { scene, limits, heat, supply_voltage_V: supplyVoltage_V, rewind };
+    return (await post("/api/winding/spec", body, signal)).json() as Promise<WindingSpecResponse>;
   },
 
   async probe(scene: Scene, points_m: Vec3[], signal?: AbortSignal): Promise<ProbeResponse> {

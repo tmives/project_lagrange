@@ -4,7 +4,7 @@
 import { api, ApiError } from "../api/client";
 import { followJob, isFinished } from "../api/jobs";
 import type { JobStatus, OptimiseResult } from "../api/types";
-import { jobToResume, layoutLabel, layoutShapeError, optimiseRequest } from "./optimise";
+import { jobToResume, layoutLabel, layoutShapeError, optimiseRequest, windingError } from "./optimise";
 import { SCORE_NODES, useApp } from "./store";
 
 let stopFollowing: (() => void) | null = null;
@@ -37,11 +37,12 @@ function follow(job: JobStatus): void {
 
 /** Start a search on the present scene with the panel's settings. */
 export async function startOptimise(): Promise<void> {
-  const { scene, optimise, hold, setOptimise } = useApp.getState();
+  const { scene, optimise, hold, heat, setOptimise } = useApp.getState();
   if (!scene || optimise.starting) return;
   if (optimise.job && !isFinished(optimise.job.state)) return;
   const { settings } = optimise;
-  const problem = layoutShapeError(settings.coilCount, settings.symmetry, settings.onAxis);
+  const problem =
+    layoutShapeError(settings.coilCount, settings.symmetry, settings.onAxis) ?? windingError(settings.winding);
   if (problem) {
     setOptimise({ error: problem });
     return;
@@ -49,7 +50,7 @@ export async function startOptimise(): Promise<void> {
   const previous = optimise.job;
   setOptimise({ starting: true, error: null });
   try {
-    const job = await api.startOptimise(optimiseRequest(scene, settings, hold.limits));
+    const job = await api.startOptimise(optimiseRequest(scene, settings, hold.limits, heat));
     setOptimise({ starting: false });
     follow(job);
     // The server keeps a finished job until it is fetched and dropped; the one this replaces is done with.
@@ -98,9 +99,11 @@ export async function resumeOptimise(signal?: AbortSignal): Promise<void> {
  * search's limits and lattice, with the search's reference kept beside it.
  */
 function compareWithReference(result: OptimiseResult): void {
-  const { setHoldLimits, setScore, setScoreReference, clearScoreReference, setScoreActive } = useApp.getState();
+  const { setHoldLimits, setHeat, setScore, setScoreReference, clearScoreReference, setScoreActive } =
+    useApp.getState();
   const nodes = result.counts[0];
   setHoldLimits(result.limits);
+  setHeat(result.heat);
   if ((SCORE_NODES as readonly number[]).includes(nodes)) setScore({ nodes });
   if (result.reference) {
     setScoreReference({

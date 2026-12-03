@@ -68,15 +68,15 @@ Measured by this run (x86_64, Linux, 4 CPUs), single process, best of several ru
 
 | Workload | Time |
 |---|---|
-| Single coil, 128 × 128 slice ±80 mm: geometry changed (basis computed) | 380.83 ms |
+| Single coil, 128 × 128 slice ±80 mm: geometry changed (basis computed) | 341.14 ms |
 | Single coil, 128 × 128 slice ±80 mm: current, polarity or enable changed (cached basis) | 0.05 ms |
-| Single coil, 128 × 128 slice ±80 mm: validity masks | 0.98 ms |
-| Single coil: probe, one point with per-coil breakdown | 0.56 ms |
-| Six-coil cube, 128 × 128 slice ±190 mm: geometry changed (basis computed) | 374.07 ms |
-| Six-coil cube, 128 × 128 slice ±190 mm: current, polarity or enable changed (cached basis) | 0.28 ms |
-| Six-coil cube, 128 × 128 slice ±190 mm: validity masks | 5.88 ms |
-| Six-coil cube: probe, one point with per-coil breakdown | 2.93 ms |
-| Six-coil cube, 128 × 128 slice ±100 mm (a larger share of samples near copper): geometry changed | 1131.79 ms |
+| Single coil, 128 × 128 slice ±80 mm: validity masks | 0.79 ms |
+| Single coil: probe, one point with per-coil breakdown | 0.50 ms |
+| Six-coil cube, 128 × 128 slice ±190 mm: geometry changed (basis computed) | 334.96 ms |
+| Six-coil cube, 128 × 128 slice ±190 mm: current, polarity or enable changed (cached basis) | 0.24 ms |
+| Six-coil cube, 128 × 128 slice ±190 mm: validity masks | 4.86 ms |
+| Six-coil cube: probe, one point with per-coil breakdown | 2.73 ms |
+| Six-coil cube, 128 × 128 slice ±100 mm (a larger share of samples near copper): geometry changed | 912.23 ms |
 
 Six-coil slice from the cached basis versus direct summation: maximum difference 2.4e-15 of the peak field.
 
@@ -111,12 +111,12 @@ coils, currents, polarity, other start points).
 
 | Preset | Cube side | Lines | Vertices | Closed loops | Ends: bounds / winding / length limit / null | Tables | Table | Trace |
 |---|---|---|---|---|---|---|---|---|
-| Single coil | 160 mm | 48 | 3456 | 0 | 94 / 2 / 0 / 0 | 1 | 403 ms | 33 ms |
-| Opposing pair | 380 mm | 48 | 5434 | 36 | 20 / 4 / 0 / 0 | 1 | 403 ms | 61 ms |
-| Helmholtz pair | 220 mm | 48 | 3556 | 0 | 88 / 8 / 0 / 0 | 1 | 399 ms | 38 ms |
-| Anti-Helmholtz pair | 220 mm | 48 | 5550 | 8 | 36 / 44 / 0 / 0 | 1 | 394 ms | 71 ms |
-| Six-coil cube, gradient | 380 mm | 48 | 6894 | 36 | 6 / 12 / 6 / 0 | 1 | 405 ms | 168 ms |
-| Six-coil cube, uniform_x | 380 mm | 48 | 5942 | 14 | 64 / 4 / 0 / 0 | 1 | 296 ms | 67 ms |
+| Single coil | 160 mm | 48 | 3456 | 0 | 94 / 2 / 0 / 0 | 1 | 320 ms | 33 ms |
+| Opposing pair | 380 mm | 48 | 5434 | 36 | 20 / 4 / 0 / 0 | 1 | 329 ms | 55 ms |
+| Helmholtz pair | 220 mm | 48 | 3556 | 0 | 88 / 8 / 0 / 0 | 1 | 323 ms | 33 ms |
+| Anti-Helmholtz pair | 220 mm | 48 | 5550 | 8 | 36 / 44 / 0 / 0 | 1 | 326 ms | 61 ms |
+| Six-coil cube, gradient | 380 mm | 48 | 6894 | 36 | 6 / 12 / 6 / 0 | 1 | 331 ms | 119 ms |
+| Six-coil cube, uniform_x | 380 mm | 48 | 5942 | 14 | 64 / 4 / 0 / 0 | 1 | 243 ms | 57 ms |
 
 The plan's budget for field lines is 1 s; the prototype tracer took about 5 s for the six-coil cube.
 
@@ -202,12 +202,12 @@ levitation.
 
 | Workload | Time |
 |---|---|
-| Single coil above the ball, force map on a 15 × 15 slice ±160 mm: geometry changed (field and gradient basis computed) | 5.00 ms |
-| Single coil above the ball, force map on a 15 × 15 slice ±160 mm: current or ball changed (cached basis) | 0.22 ms |
-| Single coil above the ball: force on the ball where it is, with per-coil shares | 0.77 ms |
-| Six-coil cube, force map on a 15 × 15 slice ±160 mm: geometry changed (field and gradient basis computed) | 22.87 ms |
-| Six-coil cube, force map on a 15 × 15 slice ±160 mm: current or ball changed (cached basis) | 0.63 ms |
-| Six-coil cube: force on the ball where it is, with per-coil shares | 3.88 ms |
+| Single coil above the ball, force map on a 15 × 15 slice ±160 mm: geometry changed (field and gradient basis computed) | 4.04 ms |
+| Single coil above the ball, force map on a 15 × 15 slice ±160 mm: current or ball changed (cached basis) | 0.20 ms |
+| Single coil above the ball: force on the ball where it is, with per-coil shares | 0.64 ms |
+| Six-coil cube, force map on a 15 × 15 slice ±160 mm: geometry changed (field and gradient basis computed) | 19.54 ms |
+| Six-coil cube, force map on a 15 × 15 slice ±160 mm: current or ball changed (cached basis) | 0.55 ms |
+| Six-coil cube: force on the ball where it is, with per-coil shares | 3.27 ms |
 
 ## Holding the ball (G16–G19)
 
@@ -295,10 +295,10 @@ The hold at (20, 10, −10) mm with the cube wound with other turn counts, limit
 
 | Workload | Time |
 |---|---|
-| Six-coil cube, hold at the centre, free ball, with the 26-direction force reserve | 142.0 ms |
-| Six-coil cube, hold at the centre, free ball, without the reserve | 18.7 ms |
-| Six-coil cube, hold at the centre, commanded along Z, with the reserve | 58.3 ms |
-| Six-coil cube, hold at a new position (field, gradient and second-derivative basis computed), without the reserve | 19.2 ms |
+| Six-coil cube, hold at the centre, free ball, with the 26-direction force reserve | 128.6 ms |
+| Six-coil cube, hold at the centre, free ball, without the reserve | 17.3 ms |
+| Six-coil cube, hold at the centre, commanded along Z, with the reserve | 53.7 ms |
+| Six-coil cube, hold at a new position (field, gradient and second-derivative basis computed), without the reserve | 18.0 ms |
 
 ## Maps and the layout scorecard (G20, G21)
 
@@ -323,7 +323,7 @@ over the nodes. Below: 5 × 5 × 5 nodes, faces included, the default ball free 
 | Force reserve [× weight] | 0.696 | 1.25 | 0.0185 | 0.701 |
 | Reserve below 0.5 × weight | 0 of 23 | | 8 of 23 | |
 | Jumps of the hold between neighbouring nodes | 136 of 300 pairs | | 87 of 300 pairs | |
-| Flags | over_current | | over_current, reserve_short | |
+| Flags | over_current, over_temperature | | over_current, reserve_short, over_temperature | |
 
 The worst is the largest power and peak current, the shortest time constant and the smallest field and
 reserve. Power, peak current, time constant and field are over every node with a balance. A node that
@@ -371,11 +371,11 @@ the 136 flagged at the time were all among them.
 
 | Workload | Time |
 |---|---|
-| Six-coil cube, map on a 9 × 9 cut of the region, without the reserve (cached basis) | 8.8 s |
-| Six-coil cube, the same without the jump check | 5.1 s |
-| Six-coil cube, the same with the reserve on 6 directions at every node | 12.9 s |
-| Six-coil cube, scorecard on 5 × 5 × 5 positions with the reserve at 27 of them | 32.6 s |
-| Eight coils on the corners, scorecard on 5 × 5 × 5 positions with the reserve at 27 of them | 23.0 s |
+| Six-coil cube, map on a 9 × 9 cut of the region, without the reserve (cached basis) | 6.6 s |
+| Six-coil cube, the same without the jump check | 4.2 s |
+| Six-coil cube, the same with the reserve on 6 directions at every node | 10.6 s |
+| Six-coil cube, scorecard on 5 × 5 × 5 positions with the reserve at 27 of them | 29.5 s |
+| Eight coils on the corners, scorecard on 5 × 5 × 5 positions with the reserve at 27 of them | 18.9 s |
 
 ## Layout search (G22–G24)
 
@@ -397,7 +397,7 @@ may put the loop anywhere from 16.0 mm to 76.0 mm above the ball and starts from
 | Current [A] | 2.37228 | 2.37206 | +9.3e-05 |
 | Copper power [W] | 609.639 | 609.526 | +1.9e-04 |
 
-The search scored 140 layouts in 1.6 s. The winding is 2 mm by 2 mm, not a line, which accounts for a difference of about (1 mm / 60 mm)². The gate repeats this from
+The search scored 140 layouts in 1.1 s. The winding is 2 mm by 2 mm, not a line, which accounts for a difference of about (1 mm / 60 mm)². The gate repeats this from
 three seeds, and a second problem with a thick coil and three ball positions, whose answer is at a kink
 of the worst-case power and is found by scanning the height with the hold map.
 
@@ -417,8 +417,8 @@ the two reference layouts above, at the same 125 nodes:
 | The same, smallest | -3.3e-09 | -2.8e-09 |
 | Worst-case power, by the map [W] | 127.84 | 84.60 |
 | Worst-case power, by the bound [W] | 127.84 | 84.60 |
-| Time, map with reserve and jumps [s] | 32.6 | 23.0 |
-| Time, bound [s] | 0.30 | 0.43 |
+| Time, map with reserve and jumps [s] | 29.5 | 18.9 |
+| Time, bound [s] | 0.23 | 0.26 |
 
 A negative smallest difference is the bound finding a hold of slightly lower power than the map did: both
 are local searches, and the hold solve's result is the least power *found*.
@@ -426,11 +426,114 @@ are local searches, and the hold solve's result is the least power *found*.
 ### What a layout costs to judge
 
 Eight placeholder coils placed with a fourfold symmetry have 10 variables, and of the 125 positions of the scorecard's lattice 35 need solving, the others being their images. Judging one such layout (placing the coils, the gaps
-between windings, the bound at those positions and the reserve) took 81 ms on average over the eight corner coils and 11 layouts of random variables, 7 of which had windings through each other and were not solved. A search of 10 000 layouts is then a matter of minutes on a few processor cores, where 10 000 scorecards at some
+between windings, the bound at those positions and the reserve) took 55 ms on average over the eight corner coils and 11 layouts of random variables, 7 of which had windings through each other and were not solved. A search of 10 000 layouts is then a matter of minutes on a few processor cores, where 10 000 scorecards at some
 20 s each would take more than two days.
 
 The searches for six and eight coils themselves are not rerun for this report. Their results, and what
 they were run with, are in [status.md](../status.md); `engine/scripts/layout_study.py` reruns them.
+
+## Windings and heat (G25–G27)
+
+Stage 5 turns a layout into coils that can be wound: a heat limit, a rule that chooses turns and wire for
+a driver, and the winding shape as a variable of the search (em-model.md §10). What can be checked without
+a wound coil is checked: the resistance and the power of a wound coil against a hand calculation (G25),
+that the heat model computes what its document says (G26), and that the search over shapes finds answers
+that are known (G27).
+
+### A wound coil by hand (G25)
+
+The placeholder section (ID 60 mm, OD 100 mm, 30 mm long) wound by the rule for 5 A. By hand, from the
+wire table (ASTM B258: AWG 14 is 1.628 mm bare, 8.286 Ω/km) and the mean turn of π × 80 mm, with none of
+the engine's copper model:
+
+| | Engine | By hand | Difference |
+|---|---|---|---|
+| Turns, gauge | 173 of AWG 14 | 173 of AWG 14 | same |
+| Wire length [m] | 43.48 | 43.48 | +2.2e-16 |
+| Resistance at 20 °C [Ω] | 0.3602 | 0.3603 | -8.1e-05 |
+| Copper mass [kg] | 0.8107 | 0.8109 | -3.4e-04 |
+| Fill factor | 0.6 | 0.6002 | -3.4e-04 |
+| Voltage at 5 A [V] | 1.801 | 1.801 | -8.1e-05 |
+| Power at 5 A [W] | 9.006 | 9.007 | -8.1e-05 |
+
+The differences are the digits of the wire table: the engine takes the diameter of a gauge from the
+formula of the AWG and the resistivity of annealed copper (1.7241 × 10⁻⁸ Ω m).
+
+### The heat model by hand (G26)
+
+The placeholder coil as drawn (200 turns, fill 0.6) in still air at 25 °C: copper power of the warm coil
+= 12 W/(m² K) × surface × rise, with the resistance of copper rising 0.393 % per kelvin.
+
+| | Engine | By hand | Difference |
+|---|---|---|---|
+| Surface [cm²] | 251.33 | 251.33 | +0.0e+00 |
+| Resistance at 20 °C [Ω] | 0.48146 | 0.48146 | -1.1e-16 |
+| Rise at 5 A [K] | 48.26 | 48.26 | -3.3e-16 |
+| Power of the warm coil at 5 A [W] | 14.556 | 14.556 | -2.2e-16 |
+| Continuous power, 20 °C figure [W] | 10.25 | 10.25 | +0.0e+00 |
+| Continuous current [A] | 4.614 | 4.614 | +0.0e+00 |
+
+The continuous power is the "about 10 W" that ADR 0003 gave for this size. **The film coefficient is an
+estimate. No coil has been wound, and no temperature here has been measured**: the gate shows that the
+engine computes the documented model, not that the model is right for a coil on a bench. With the
+placeholder winding the two reference layouts above are held above the heat limit at 12 and 48 of the positions they hold within 5 A.
+
+### What the rule winds (G25, G26)
+
+For drivers of 5 A continuous, a heat limit of +40 K and a fill of at most 0.6: the most turns of one
+gauge that fit the section and keep the coil within the heat limit at 5 A. "Decided by" says which of
+the two stopped the turn count.
+
+| Section | Turns | Wire | Fill | Resistance, 20 °C | Heat limit | Rise at 5 A | Copper | Inductance | Decided by |
+|---|---|---|---|---|---|---|---|---|---|
+| Placeholder: ID 60, OD 100, 30 mm long | 173 | AWG 14 | 0.600 | 0.360 Ω | 5.33 A = 923 A·t | +34.5 K | 0.81 kg | 2.13 mH | room |
+| Half its size: ID 30, OD 50, 15 mm long | 61 | AWG 16 | 0.532 | 0.101 Ω | 5.04 A = 307 A·t | +39.3 K | 0.09 kg | 0.13 mH | heat |
+| Thin and wide: ID 60, OD 160, 12 mm long | 193 | AWG 15 | 0.531 | 0.697 Ω | 5.01 A = 967 A·t | +39.8 K | 0.99 kg | 3.89 mH | heat |
+| Long: ID 40, OD 70, 80 mm long | 346 | AWG 14 | 0.600 | 0.495 Ω | 5.20 A = 1799 A·t | +36.6 K | 1.11 kg | 2.74 mH | room |
+| Large: ID 80, OD 180, 60 mm long | 546 | AWG 13 | 0.478 | 1.465 Ω | 5.00 A = 2731 A·t | +40.0 K | 5.24 kg | 27.89 mH | heat |
+
+Every row is within the heat limit at 5 A, which is what makes a hold within the current limit one that
+can be kept up. Where the room decides, the rise is below the limit; where the heat decides, the fill is
+below 0.6. The turn count moves in steps of a gauge, so neither is met exactly.
+
+The inductance is that of the section as a lattice of filaments. For the placeholder section, per turn
+squared, against the number of cells per side:
+
+| Cells per side | 6 | 12 | 24 | 48 |
+|---|---|---|---|---|
+| L / N² [nH] | 71.003 | 71.047 | 71.057 | 71.060 |
+
+The engine uses 12.
+
+### The design this stage ends on
+
+`examples/layouts/eight-coils-wound.json`, found by `engine/scripts/winding_study.py` (not rerun here):
+eight identical coils, 5 A continuous and 7.5 A peak. Its winding spec, recomputed:
+
+| | |
+|---|---|
+| Section | Bore 76.4 mm, outer diameter 140.0 mm, length 52.1 mm |
+| Winding | 379 turns of AWG 13, fill 0.600 |
+| Per coil | 129 m of wire, 3.03 kg; 0.847 Ω at 20 °C, 0.996 Ω at the heat limit; 12.0 mH |
+| Heat limit | 5.24 A = 1987 A·t; +35.9 K at 5 A |
+| Drivers | 8 bipolar channels, 5 A continuous, 7.5 A peak; 7.47 V across a warm coil at the peak; 24 V supply (suggested), 524 kA·t/s; at most 448 W |
+| Copper, all coils | 24.2 kg |
+
+Its scorecard on the 5 × 5 × 5 positions of the reference layouts above, with the reserve at every second
+position taken within 7.5 A (5 s):
+
+| | |
+|---|---|
+| Held within 5 A | 125 of 125 |
+| Power, worst and median [W] | 38.92 and 18.05 |
+| Peak current, worst [A] | 4.857 |
+| Force reserve, worst [× weight] | 0.966 (short of 0.5 at 0 of 27) |
+| Hottest coil, worst [K] | +33.6 |
+| Held above the heat limit | 0 |
+| Flags | none |
+
+The same scene on 7 × 7 × 7 and 9 × 9 × 9 positions, and the other designs of the study, are in
+[status.md](../status.md) and em-model.md §10.
 
 ## Not yet validated
 
@@ -440,7 +543,10 @@ they were run with, are in [status.md](../status.md); `engine/scripts/layout_stu
 - No force has been measured. The moment of a real ball differs from Br·V/μ0 by a few percent, and the
   force with it; a measured moment can be entered in its place.
 - Copper figures are for a homogenised winding at 20 °C with an assumed fill factor. No coil has been
-  wound or measured, and heating is not modelled.
+  wound or measured.
+- **The heat model has not been measured.** Its film coefficient, 12 W/(m² K), is an estimate for a small
+  body in still air; every temperature, every heat limit and every turn count the rule chooses follow
+  it. The rise of one wound coil at a known current would settle it.
 - Hold results are balance points of the model. No hold has been tried on hardware, and nothing here
   closes a control loop.
 - A scorecard is over the nodes of its lattice. Positions between nodes are not checked, and the worst case

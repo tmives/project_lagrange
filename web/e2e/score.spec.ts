@@ -80,7 +80,7 @@ test("exit check: scorecards of the six-coil cube and of eight coils, side by si
   expect(await number(page, "score-ref-power-worst")).toBeCloseTo(127.8, 0);
   expect(await number(page, "score-ref-peak_current-worst")).toBeCloseTo(11.43, 1);
   await expect(id(page, "score-reference-held")).toHaveText("108 of 125 positions");
-  await expect(id(page, "score-reference-flags")).toHaveText("over current");
+  await expect(id(page, "score-reference-flags")).toHaveText("over current, over temperature");
   await expect(id(page, "score-verdict")).toContainText("Ahead of the reference on worst-case power: 84.6 W against 128 W.");
   await expect(id(page, "score-verdict")).toContainText("It holds 100 of 125 positions within the limit, the reference 108 of 125.");
   await expect(id(page, "score-caveat")).toHaveCount(0);
