@@ -497,6 +497,102 @@
         "title": "Coil",
         "type": "object"
       },
+      "CoilCopper": {
+        "additionalProperties": false,
+        "description": "Copper figures of one winding at its command current. All null for a\nwinding without a cross-section area (a filament, a single layer, a flat\nspiral), which has no copper model.",
+        "properties": {
+          "coil_id": {
+            "title": "Coil Id",
+            "type": "string"
+          },
+          "copper_area_m2": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Conductor cross-section of one turn",
+            "title": "Copper Area M2"
+          },
+          "current_density_A_per_m2": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "In the copper, signed like the current",
+            "title": "Current Density A Per M2"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "power_W": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Power W"
+          },
+          "resistance_ohm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resistance Ohm"
+          },
+          "voltage_V": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Current times resistance, signed like the current",
+            "title": "Voltage V"
+          },
+          "wire_length_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "All turns",
+            "title": "Wire Length M"
+          }
+        },
+        "required": [
+          "coil_id",
+          "enabled",
+          "resistance_ohm",
+          "voltage_V",
+          "power_W",
+          "current_density_A_per_m2",
+          "copper_area_m2",
+          "wire_length_m"
+        ],
+        "title": "CoilCopper",
+        "type": "object"
+      },
       "CoilDrive": {
         "additionalProperties": false,
         "properties": {
@@ -530,6 +626,14 @@
       "CoilGeometry": {
         "additionalProperties": false,
         "properties": {
+          "fill_factor": {
+            "default": 0.6,
+            "description": "Share of the winding cross-section that is copper; sets resistance, power and current density, not the field",
+            "exclusiveMinimum": 0.0,
+            "maximum": 1.0,
+            "title": "Fill Factor",
+            "type": "number"
+          },
           "inner_radius_m": {
             "exclusiveMinimum": 0.0,
             "title": "Inner Radius M",
@@ -600,6 +704,47 @@
           "turns"
         ],
         "title": "CoilGeometry",
+        "type": "object"
+      },
+      "CopperRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "scene": {
+            "$ref": "#/components/schemas/Scene"
+          }
+        },
+        "required": [
+          "scene"
+        ],
+        "title": "CopperRequest",
+        "type": "object"
+      },
+      "CopperResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "coils": {
+            "items": {
+              "$ref": "#/components/schemas/CoilCopper"
+            },
+            "title": "Coils",
+            "type": "array"
+          },
+          "resistivity_ohm_m": {
+            "title": "Resistivity Ohm M",
+            "type": "number"
+          },
+          "total_power_W": {
+            "description": "Sum over the enabled coils that have a copper model",
+            "title": "Total Power W",
+            "type": "number"
+          }
+        },
+        "required": [
+          "coils",
+          "total_power_W",
+          "resistivity_ohm_m"
+        ],
+        "title": "CopperResponse",
         "type": "object"
       },
       "DriveModeRequest": {
@@ -1280,6 +1425,919 @@
         "title": "Health",
         "type": "object"
       },
+      "HoldAuthority": {
+        "additionalProperties": false,
+        "description": "Net force per ampere of command current, at the solved currents.\n\n`direct`: with the ball's direction held where it is, which is what the\ncoils do faster than the ball can turn. `turning`: with the ball\nfollowing the field as the current changes.",
+        "properties": {
+          "direct_N_per_A": {
+            "additionalProperties": {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            "description": "Keyed by coil id; zero for a coil that was not used",
+            "title": "Direct N Per A",
+            "type": "object"
+          },
+          "direct_principal_N_per_A": {
+            "description": "Singular values of the direct matrix, largest first: force per ampere of the best, second and worst current patterns",
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Direct Principal N Per A",
+            "type": "array"
+          },
+          "direct_principal_directions": {
+            "description": "Row k is the force direction of singular value k",
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              }
+            ],
+            "title": "Direct Principal Directions",
+            "type": "array"
+          },
+          "turning_N_per_A": {
+            "additionalProperties": {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Turning N Per A",
+            "type": "object"
+          },
+          "turning_principal_N_per_A": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Turning Principal N Per A",
+            "type": "array"
+          },
+          "turning_principal_directions": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              }
+            ],
+            "title": "Turning Principal Directions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "direct_N_per_A",
+          "turning_N_per_A",
+          "direct_principal_N_per_A",
+          "direct_principal_directions",
+          "turning_principal_N_per_A",
+          "turning_principal_directions"
+        ],
+        "title": "HoldAuthority",
+        "type": "object"
+      },
+      "HoldCoil": {
+        "additionalProperties": false,
+        "description": "One coil's part in a hold. The figures are null for a coil the solve did\nnot use (disabled) and when there is no solution.",
+        "properties": {
+          "coil_id": {
+            "title": "Coil Id",
+            "type": "string"
+          },
+          "current_A": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Solved command current",
+            "title": "Current A"
+          },
+          "current_density_A_per_m2": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Density A Per M2"
+          },
+          "over_limit": {
+            "description": "True: the solved current exceeds the current limit",
+            "title": "Over Limit",
+            "type": "boolean"
+          },
+          "power_W": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Power W"
+          },
+          "resistance_ohm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resistance Ohm"
+          },
+          "used": {
+            "description": "False: the coil is disabled and was left out",
+            "title": "Used",
+            "type": "boolean"
+          },
+          "voltage_V": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voltage V"
+          }
+        },
+        "required": [
+          "coil_id",
+          "used",
+          "current_A",
+          "resistance_ohm",
+          "voltage_V",
+          "power_W",
+          "current_density_A_per_m2",
+          "over_limit"
+        ],
+        "title": "HoldCoil",
+        "type": "object"
+      },
+      "HoldCompute": {
+        "additionalProperties": false,
+        "properties": {
+          "candidates": {
+            "description": "Starting points the free search refined; 0 for a commanded direction",
+            "title": "Candidates",
+            "type": "integer"
+          },
+          "elapsed_ms": {
+            "title": "Elapsed Ms",
+            "type": "number"
+          }
+        },
+        "required": [
+          "elapsed_ms",
+          "candidates"
+        ],
+        "title": "HoldCompute",
+        "type": "object"
+      },
+      "HoldLimits": {
+        "additionalProperties": false,
+        "description": "What a hold must respect besides the force balance.",
+        "properties": {
+          "max_current_A": {
+            "default": 5.0,
+            "description": "Largest command current per coil, either sign",
+            "exclusiveMinimum": 0.0,
+            "title": "Max Current A",
+            "type": "number"
+          },
+          "min_field_T": {
+            "default": 0.0005,
+            "description": "Smallest |B| at the ball",
+            "exclusiveMinimum": 0.0,
+            "title": "Min Field T",
+            "type": "number"
+          }
+        },
+        "title": "HoldLimits",
+        "type": "object"
+      },
+      "HoldRequest": {
+        "additionalProperties": false,
+        "description": "Solve for the currents that hold the scene's ball where it is.\n\nThe scene's enabled coils are used, with their polarity; their present\ncurrents do not affect the result except through `near_scene_currents`.",
+        "properties": {
+          "limits": {
+            "$ref": "#/components/schemas/HoldLimits"
+          },
+          "near_scene_currents": {
+            "default": false,
+            "description": "A ball that is free to turn has two mirror solutions (all currents reversed, the ball turned over). true: return the one closer to the scene's present currents, so that a hold following a moving ball does not flip. false: the one with the ball's north pole up",
+            "title": "Near Scene Currents",
+            "type": "boolean"
+          },
+          "reserve": {
+            "default": true,
+            "description": "Also evaluate the force reserve (the slowest part)",
+            "title": "Reserve",
+            "type": "boolean"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/Scene"
+          }
+        },
+        "required": [
+          "scene"
+        ],
+        "title": "HoldRequest",
+        "type": "object"
+      },
+      "HoldReserve": {
+        "additionalProperties": false,
+        "description": "Largest net force the limits allow along each of a set of directions.\n\n`force_N` is in the solve's orientation mode: for a ball that is free to\nturn it counts force made by tilting the field and is the best found (a\nlower bound); for a commanded direction B stays along it. `frozen_force_N`\nkeeps the ball's direction where the hold left it and asks only for\ncurrents within the limit.",
+        "properties": {
+          "directions": {
+            "description": "Unit vectors: the axes, then edge diagonals, then corner diagonals",
+            "items": {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Directions",
+            "type": "array"
+          },
+          "force_N": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Force N",
+            "type": "array"
+          },
+          "frozen_force_N": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Frozen Force N",
+            "type": "array"
+          },
+          "frozen_reserve_N": {
+            "description": "The smallest entry of `frozen_force_N`",
+            "title": "Frozen Reserve N",
+            "type": "number"
+          },
+          "frozen_reserve_direction": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Frozen Reserve Direction",
+            "type": "array"
+          },
+          "reserve_N": {
+            "description": "The smallest entry of `force_N`",
+            "title": "Reserve N",
+            "type": "number"
+          },
+          "reserve_direction": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Reserve Direction",
+            "type": "array"
+          }
+        },
+        "required": [
+          "directions",
+          "force_N",
+          "frozen_force_N",
+          "reserve_N",
+          "reserve_direction",
+          "frozen_reserve_N",
+          "frozen_reserve_direction"
+        ],
+        "title": "HoldReserve",
+        "type": "object"
+      },
+      "HoldResponse": {
+        "additionalProperties": false,
+        "description": "Outcome of a hold solve for the scene's ball at its position.\n\n`status`: \"feasible\": the currents balance the ball within the limits.\n\"over_current\": currents that balance exist, but none found is within the\ncurrent limit; the least-power ones are given and flagged. \"no_balance\":\nno currents were found that balance the ball with the field floor met.\n\"touches_winding\": the ball would touch a winding; nothing is solved.\nWithout a solution the fields below are null.",
+        "properties": {
+          "B_T": {
+            "anyOf": [
+              {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Field at the ball at the solved currents",
+            "title": "B T"
+          },
+          "B_mag_T": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "B Mag T"
+          },
+          "authority": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HoldAuthority"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "coils": {
+            "items": {
+              "$ref": "#/components/schemas/HoldCoil"
+            },
+            "title": "Coils",
+            "type": "array"
+          },
+          "compute": {
+            "$ref": "#/components/schemas/HoldCompute"
+          },
+          "least_peak_current_A": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For over_current: the smallest peak current found that balances the ball",
+            "title": "Least Peak Current A"
+          },
+          "limit_active": {
+            "description": "Feasible only with at least one coil at the current limit",
+            "title": "Limit Active",
+            "type": "boolean"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/HoldLimits"
+          },
+          "max_current_A": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Largest |current| of the solved currents",
+            "title": "Max Current A"
+          },
+          "moment_A_m2": {
+            "anyOf": [
+              {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Moment A M2"
+          },
+          "net_force_N": {
+            "anyOf": [
+              {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Magnetic force plus weight at the solved currents",
+            "title": "Net Force N"
+          },
+          "net_force_per_weight": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Force Per Weight"
+          },
+          "orientation": {
+            "enum": [
+              "free",
+              "commanded"
+            ],
+            "title": "Orientation",
+            "type": "string"
+          },
+          "position_m": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Position M",
+            "type": "array"
+          },
+          "properties": {
+            "$ref": "#/components/schemas/TargetProperties"
+          },
+          "reduced_accuracy": {
+            "description": "True: the ball's centre is close to the copper",
+            "title": "Reduced Accuracy",
+            "type": "boolean"
+          },
+          "reserve": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HoldReserve"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null unless requested and the hold is feasible"
+          },
+          "solved": {
+            "description": "True for feasible and over_current: the currents given balance the ball",
+            "title": "Solved",
+            "type": "boolean"
+          },
+          "status": {
+            "enum": [
+              "feasible",
+              "over_current",
+              "no_balance",
+              "touches_winding"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "stiffness": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HoldStiffness"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "total_power_W": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Power W"
+          }
+        },
+        "required": [
+          "status",
+          "solved",
+          "orientation",
+          "position_m",
+          "limits",
+          "properties",
+          "coils",
+          "limit_active",
+          "max_current_A",
+          "least_peak_current_A",
+          "total_power_W",
+          "B_T",
+          "B_mag_T",
+          "moment_A_m2",
+          "net_force_N",
+          "net_force_per_weight",
+          "reduced_accuracy",
+          "stiffness",
+          "authority",
+          "reserve",
+          "compute"
+        ],
+        "title": "HoldResponse",
+        "type": "object"
+      },
+      "HoldStiffness": {
+        "additionalProperties": false,
+        "description": "Second derivative of the ball's potential energy with respect to its\nposition, at the solved currents, the ball staying aligned with the field.\nA negative eigenvalue pushes the ball away from the hold point.",
+        "properties": {
+          "eigenvalues_N_per_m": {
+            "description": "Ascending: the most unstable first",
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Eigenvalues N Per M",
+            "type": "array"
+          },
+          "eigenvectors": {
+            "description": "Row k is the unit vector of eigenvalue k",
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              }
+            ],
+            "title": "Eigenvectors",
+            "type": "array"
+          },
+          "matrix_N_per_m": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              }
+            ],
+            "title": "Matrix N Per M",
+            "type": "array"
+          },
+          "time_constant_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "sqrt(mass / |most negative eigenvalue|); null if no direction is unstable",
+            "title": "Time Constant Ms"
+          },
+          "trace_N_per_m": {
+            "description": "Never positive (Earnshaw's theorem)",
+            "title": "Trace N Per M",
+            "type": "number"
+          },
+          "unstable_count": {
+            "title": "Unstable Count",
+            "type": "integer"
+          },
+          "unstable_direction": {
+            "anyOf": [
+              {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Unit vector along which the ball leaves fastest; its sign is arbitrary. Null if none",
+            "title": "Unstable Direction"
+          }
+        },
+        "required": [
+          "matrix_N_per_m",
+          "eigenvalues_N_per_m",
+          "eigenvectors",
+          "trace_N_per_m",
+          "unstable_count",
+          "unstable_direction",
+          "time_constant_ms"
+        ],
+        "title": "HoldStiffness",
+        "type": "object"
+      },
       "ModelInfo": {
         "additionalProperties": false,
         "properties": {
@@ -1294,6 +2352,14 @@
             },
             "title": "Assumptions",
             "type": "array"
+          },
+          "copper_resistivity_ohm_m": {
+            "description": "Resistivity of the winding copper, at 20 \u00b0C",
+            "title": "Copper Resistivity Ohm M",
+            "type": "number"
+          },
+          "default_hold_limits": {
+            "$ref": "#/components/schemas/HoldLimits"
           },
           "default_target": {
             "$ref": "#/components/schemas/Target",
@@ -1326,6 +2392,18 @@
             "title": "Gravity M S2",
             "type": "array"
           },
+          "hold_assumptions": {
+            "description": "What is assumed, on top of the above, when a hold solve is shown",
+            "items": {
+              "$ref": "#/components/schemas/AssumptionInfo"
+            },
+            "title": "Hold Assumptions",
+            "type": "array"
+          },
+          "hold_statement": {
+            "title": "Hold Statement",
+            "type": "string"
+          },
           "quadrature": {
             "$ref": "#/components/schemas/QuadratureInfo"
           },
@@ -1357,7 +2435,11 @@
           "accuracy_target",
           "reduced_accuracy_fraction",
           "quadrature",
-          "field_line_accuracy_target"
+          "field_line_accuracy_target",
+          "hold_assumptions",
+          "hold_statement",
+          "default_hold_limits",
+          "copper_resistivity_ohm_m"
         ],
         "title": "ModelInfo",
         "type": "object"
@@ -2633,6 +3715,48 @@
         ]
       }
     },
+    "/api/copper": {
+      "post": {
+        "description": "Resistance, voltage, power and current density of every coil at its command current.\n\nFrom the winding section, the turn count and the fill factor, for copper\nat 20 \u00b0C. A winding without a cross-section area has no figures.",
+        "operationId": "copper_api_copper_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CopperRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CopperResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Copper",
+        "tags": [
+          "hold"
+        ]
+      }
+    },
     "/api/health": {
       "get": {
         "operationId": "health_api_health_get",
@@ -2656,7 +3780,7 @@
     },
     "/api/model": {
       "get": {
-        "description": "Assumptions and accuracy statement behind every field value and every force on the ball.",
+        "description": "Assumptions and accuracy statement behind every field value, every force on the ball and every hold.",
         "operationId": "model_api_model_get",
         "responses": {
           "200": {
@@ -2931,6 +4055,48 @@
         "summary": "Validate Scene",
         "tags": [
           "scene"
+        ]
+      }
+    },
+    "/api/solve/hold": {
+      "post": {
+        "description": "The coil currents that hold the scene's ball where it is.\n\nZero net force (magnetic plus weight), |B| at the ball at or above the\nfloor, every current within the limit, and the least total copper power\nfound among such currents. A ball without a moment direction is free to\nturn and follows the field; with a direction, B at the ball is required\nto lie along it.\n\nWith the currents come the stiffness of the hold (it is a balance point,\nnot a stable one), the force each ampere buys, and the force the limits\nleave in reserve. The scene is not changed: apply `coils[].current_A` to\nit to see the field of the hold.",
+        "operationId": "solve_hold_api_solve_hold_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HoldRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HoldResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Solve Hold",
+        "tags": [
+          "hold"
         ]
       }
     }

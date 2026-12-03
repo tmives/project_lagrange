@@ -41,6 +41,9 @@ class CoilGeometry(WireModel):
     outer_radius_m: Annotated[Finite, Field(gt=0)]
     length_m: Annotated[Finite, Field(ge=0)] = Field(description="Axial length of the winding")
     turns: Annotated[int, Field(ge=1)]
+    fill_factor: Annotated[Finite, Field(gt=0, le=1)] = Field(
+        default=0.6, description="Share of the winding cross-section that is copper; sets resistance, power "
+                                 "and current density, not the field")
 
 
 class CoilDrive(WireModel):

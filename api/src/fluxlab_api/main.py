@@ -20,7 +20,7 @@ import fluxlab_api
 from fluxlab_api import schema as S
 from fluxlab_api.cache import make_basis_cache, make_table_cache
 from fluxlab_api.convert import SceneError
-from fluxlab_api.routes import compute, meta, scene
+from fluxlab_api.routes import compute, hold, meta, scene
 
 
 def default_web_dist() -> Path | None:
@@ -55,6 +55,7 @@ def create_app(web_dist: Path | None = None, serve_web: bool = True) -> FastAPI:
     app.include_router(meta.router)
     app.include_router(scene.router)
     app.include_router(compute.router)
+    app.include_router(hold.router)
 
     def openapi() -> dict:
         if app.openapi_schema is None:

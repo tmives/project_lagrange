@@ -102,6 +102,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/copper": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Copper
+         * @description Resistance, voltage, power and current density of every coil at its command current.
+         *
+         *     From the winding section, the turn count and the fill factor, for copper
+         *     at 20 °C. A winding without a cross-section area has no figures.
+         */
+        post: operations["copper_api_copper_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -128,7 +151,7 @@ export interface paths {
         };
         /**
          * Model
-         * @description Assumptions and accuracy statement behind every field value and every force on the ball.
+         * @description Assumptions and accuracy statement behind every field value, every force on the ball and every hold.
          */
         get: operations["model_api_model_get"];
         put?: never;
@@ -259,6 +282,37 @@ export interface paths {
          *     quaternions and the ball's moment direction. The server stores nothing.
          */
         post: operations["validate_scene_api_scene_validate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/solve/hold": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Solve Hold
+         * @description The coil currents that hold the scene's ball where it is.
+         *
+         *     Zero net force (magnetic plus weight), |B| at the ball at or above the
+         *     floor, every current within the limit, and the least total copper power
+         *     found among such currents. A ball without a moment direction is free to
+         *     turn and follows the field; with a direction, B at the ball is required
+         *     to lie along it.
+         *
+         *     With the currents come the stiffness of the hold (it is a balance point,
+         *     not a stable one), the force each ampere buys, and the force the limits
+         *     leave in reserve. The scene is not changed: apply `coils[].current_A` to
+         *     it to see the field of the hold.
+         */
+        post: operations["solve_hold_api_solve_hold_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -490,6 +544,42 @@ export interface components {
             /** Name */
             name: string;
         };
+        /**
+         * CoilCopper
+         * @description Copper figures of one winding at its command current. All null for a
+         *     winding without a cross-section area (a filament, a single layer, a flat
+         *     spiral), which has no copper model.
+         */
+        CoilCopper: {
+            /** Coil Id */
+            coil_id: string;
+            /**
+             * Copper Area M2
+             * @description Conductor cross-section of one turn
+             */
+            copper_area_m2: number | null;
+            /**
+             * Current Density A Per M2
+             * @description In the copper, signed like the current
+             */
+            current_density_A_per_m2: number | null;
+            /** Enabled */
+            enabled: boolean;
+            /** Power W */
+            power_W: number | null;
+            /** Resistance Ohm */
+            resistance_ohm: number | null;
+            /**
+             * Voltage V
+             * @description Current times resistance, signed like the current
+             */
+            voltage_V: number | null;
+            /**
+             * Wire Length M
+             * @description All turns
+             */
+            wire_length_m: number | null;
+        };
         /** CoilDrive */
         CoilDrive: {
             /**
@@ -508,6 +598,12 @@ export interface components {
         };
         /** CoilGeometry */
         CoilGeometry: {
+            /**
+             * Fill Factor
+             * @description Share of the winding cross-section that is copper; sets resistance, power and current density, not the field
+             * @default 0.6
+             */
+            fill_factor: number;
             /** Inner Radius M */
             inner_radius_m: number;
             /**
@@ -538,6 +634,22 @@ export interface components {
             ];
             /** Turns */
             turns: number;
+        };
+        /** CopperRequest */
+        CopperRequest: {
+            scene: components["schemas"]["Scene"];
+        };
+        /** CopperResponse */
+        CopperResponse: {
+            /** Coils */
+            coils: components["schemas"]["CoilCopper"][];
+            /** Resistivity Ohm M */
+            resistivity_ohm_m: number;
+            /**
+             * Total Power W
+             * @description Sum over the enabled coils that have a copper model
+             */
+            total_power_W: number;
         };
         /** DriveModeRequest */
         DriveModeRequest: {
@@ -833,6 +945,389 @@ export interface components {
              */
             status: "ok";
         };
+        /**
+         * HoldAuthority
+         * @description Net force per ampere of command current, at the solved currents.
+         *
+         *     `direct`: with the ball's direction held where it is, which is what the
+         *     coils do faster than the ball can turn. `turning`: with the ball
+         *     following the field as the current changes.
+         */
+        HoldAuthority: {
+            /**
+             * Direct N Per A
+             * @description Keyed by coil id; zero for a coil that was not used
+             */
+            direct_N_per_A: {
+                [key: string]: [
+                    number,
+                    number,
+                    number
+                ];
+            };
+            /**
+             * Direct Principal N Per A
+             * @description Singular values of the direct matrix, largest first: force per ampere of the best, second and worst current patterns
+             */
+            direct_principal_N_per_A: [
+                number,
+                number,
+                number
+            ];
+            /**
+             * Direct Principal Directions
+             * @description Row k is the force direction of singular value k
+             */
+            direct_principal_directions: [
+                [
+                    number,
+                    number,
+                    number
+                ],
+                [
+                    number,
+                    number,
+                    number
+                ],
+                [
+                    number,
+                    number,
+                    number
+                ]
+            ];
+            /** Turning N Per A */
+            turning_N_per_A: {
+                [key: string]: [
+                    number,
+                    number,
+                    number
+                ];
+            };
+            /** Turning Principal N Per A */
+            turning_principal_N_per_A: [
+                number,
+                number,
+                number
+            ];
+            /** Turning Principal Directions */
+            turning_principal_directions: [
+                [
+                    number,
+                    number,
+                    number
+                ],
+                [
+                    number,
+                    number,
+                    number
+                ],
+                [
+                    number,
+                    number,
+                    number
+                ]
+            ];
+        };
+        /**
+         * HoldCoil
+         * @description One coil's part in a hold. The figures are null for a coil the solve did
+         *     not use (disabled) and when there is no solution.
+         */
+        HoldCoil: {
+            /** Coil Id */
+            coil_id: string;
+            /**
+             * Current A
+             * @description Solved command current
+             */
+            current_A: number | null;
+            /** Current Density A Per M2 */
+            current_density_A_per_m2: number | null;
+            /**
+             * Over Limit
+             * @description True: the solved current exceeds the current limit
+             */
+            over_limit: boolean;
+            /** Power W */
+            power_W: number | null;
+            /** Resistance Ohm */
+            resistance_ohm: number | null;
+            /**
+             * Used
+             * @description False: the coil is disabled and was left out
+             */
+            used: boolean;
+            /** Voltage V */
+            voltage_V: number | null;
+        };
+        /** HoldCompute */
+        HoldCompute: {
+            /**
+             * Candidates
+             * @description Starting points the free search refined; 0 for a commanded direction
+             */
+            candidates: number;
+            /** Elapsed Ms */
+            elapsed_ms: number;
+        };
+        /**
+         * HoldLimits
+         * @description What a hold must respect besides the force balance.
+         */
+        HoldLimits: {
+            /**
+             * Max Current A
+             * @description Largest command current per coil, either sign
+             * @default 5
+             */
+            max_current_A: number;
+            /**
+             * Min Field T
+             * @description Smallest |B| at the ball
+             * @default 0.0005
+             */
+            min_field_T: number;
+        };
+        /**
+         * HoldRequest
+         * @description Solve for the currents that hold the scene's ball where it is.
+         *
+         *     The scene's enabled coils are used, with their polarity; their present
+         *     currents do not affect the result except through `near_scene_currents`.
+         */
+        HoldRequest: {
+            limits?: components["schemas"]["HoldLimits"];
+            /**
+             * Near Scene Currents
+             * @description A ball that is free to turn has two mirror solutions (all currents reversed, the ball turned over). true: return the one closer to the scene's present currents, so that a hold following a moving ball does not flip. false: the one with the ball's north pole up
+             * @default false
+             */
+            near_scene_currents: boolean;
+            /**
+             * Reserve
+             * @description Also evaluate the force reserve (the slowest part)
+             * @default true
+             */
+            reserve: boolean;
+            scene: components["schemas"]["Scene"];
+        };
+        /**
+         * HoldReserve
+         * @description Largest net force the limits allow along each of a set of directions.
+         *
+         *     `force_N` is in the solve's orientation mode: for a ball that is free to
+         *     turn it counts force made by tilting the field and is the best found (a
+         *     lower bound); for a commanded direction B stays along it. `frozen_force_N`
+         *     keeps the ball's direction where the hold left it and asks only for
+         *     currents within the limit.
+         */
+        HoldReserve: {
+            /**
+             * Directions
+             * @description Unit vectors: the axes, then edge diagonals, then corner diagonals
+             */
+            directions: [
+                number,
+                number,
+                number
+            ][];
+            /** Force N */
+            force_N: number[];
+            /** Frozen Force N */
+            frozen_force_N: number[];
+            /**
+             * Frozen Reserve N
+             * @description The smallest entry of `frozen_force_N`
+             */
+            frozen_reserve_N: number;
+            /** Frozen Reserve Direction */
+            frozen_reserve_direction: [
+                number,
+                number,
+                number
+            ];
+            /**
+             * Reserve N
+             * @description The smallest entry of `force_N`
+             */
+            reserve_N: number;
+            /** Reserve Direction */
+            reserve_direction: [
+                number,
+                number,
+                number
+            ];
+        };
+        /**
+         * HoldResponse
+         * @description Outcome of a hold solve for the scene's ball at its position.
+         *
+         *     `status`: "feasible": the currents balance the ball within the limits.
+         *     "over_current": currents that balance exist, but none found is within the
+         *     current limit; the least-power ones are given and flagged. "no_balance":
+         *     no currents were found that balance the ball with the field floor met.
+         *     "touches_winding": the ball would touch a winding; nothing is solved.
+         *     Without a solution the fields below are null.
+         */
+        HoldResponse: {
+            /**
+             * B T
+             * @description Field at the ball at the solved currents
+             */
+            B_T: [
+                number,
+                number,
+                number
+            ] | null;
+            /** B Mag T */
+            B_mag_T: number | null;
+            authority: components["schemas"]["HoldAuthority"] | null;
+            /** Coils */
+            coils: components["schemas"]["HoldCoil"][];
+            compute: components["schemas"]["HoldCompute"];
+            /**
+             * Least Peak Current A
+             * @description For over_current: the smallest peak current found that balances the ball
+             */
+            least_peak_current_A: number | null;
+            /**
+             * Limit Active
+             * @description Feasible only with at least one coil at the current limit
+             */
+            limit_active: boolean;
+            limits: components["schemas"]["HoldLimits"];
+            /**
+             * Max Current A
+             * @description Largest |current| of the solved currents
+             */
+            max_current_A: number | null;
+            /** Moment A M2 */
+            moment_A_m2: [
+                number,
+                number,
+                number
+            ] | null;
+            /**
+             * Net Force N
+             * @description Magnetic force plus weight at the solved currents
+             */
+            net_force_N: [
+                number,
+                number,
+                number
+            ] | null;
+            /** Net Force Per Weight */
+            net_force_per_weight: number | null;
+            /**
+             * Orientation
+             * @enum {string}
+             */
+            orientation: "free" | "commanded";
+            /** Position M */
+            position_m: [
+                number,
+                number,
+                number
+            ];
+            properties: components["schemas"]["TargetProperties"];
+            /**
+             * Reduced Accuracy
+             * @description True: the ball's centre is close to the copper
+             */
+            reduced_accuracy: boolean;
+            /** @description Null unless requested and the hold is feasible */
+            reserve: components["schemas"]["HoldReserve"] | null;
+            /**
+             * Solved
+             * @description True for feasible and over_current: the currents given balance the ball
+             */
+            solved: boolean;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "feasible" | "over_current" | "no_balance" | "touches_winding";
+            stiffness: components["schemas"]["HoldStiffness"] | null;
+            /** Total Power W */
+            total_power_W: number | null;
+        };
+        /**
+         * HoldStiffness
+         * @description Second derivative of the ball's potential energy with respect to its
+         *     position, at the solved currents, the ball staying aligned with the field.
+         *     A negative eigenvalue pushes the ball away from the hold point.
+         */
+        HoldStiffness: {
+            /**
+             * Eigenvalues N Per M
+             * @description Ascending: the most unstable first
+             */
+            eigenvalues_N_per_m: [
+                number,
+                number,
+                number
+            ];
+            /**
+             * Eigenvectors
+             * @description Row k is the unit vector of eigenvalue k
+             */
+            eigenvectors: [
+                [
+                    number,
+                    number,
+                    number
+                ],
+                [
+                    number,
+                    number,
+                    number
+                ],
+                [
+                    number,
+                    number,
+                    number
+                ]
+            ];
+            /** Matrix N Per M */
+            matrix_N_per_m: [
+                [
+                    number,
+                    number,
+                    number
+                ],
+                [
+                    number,
+                    number,
+                    number
+                ],
+                [
+                    number,
+                    number,
+                    number
+                ]
+            ];
+            /**
+             * Time Constant Ms
+             * @description sqrt(mass / |most negative eigenvalue|); null if no direction is unstable
+             */
+            time_constant_ms: number | null;
+            /**
+             * Trace N Per M
+             * @description Never positive (Earnshaw's theorem)
+             */
+            trace_N_per_m: number;
+            /** Unstable Count */
+            unstable_count: number;
+            /**
+             * Unstable Direction
+             * @description Unit vector along which the ball leaves fastest; its sign is arbitrary. Null if none
+             */
+            unstable_direction: [
+                number,
+                number,
+                number
+            ] | null;
+        };
         /** ModelInfo */
         ModelInfo: {
             /**
@@ -842,6 +1337,12 @@ export interface components {
             accuracy_target: number;
             /** Assumptions */
             assumptions: components["schemas"]["AssumptionInfo"][];
+            /**
+             * Copper Resistivity Ohm M
+             * @description Resistivity of the winding copper, at 20 °C
+             */
+            copper_resistivity_ohm_m: number;
+            default_hold_limits: components["schemas"]["HoldLimits"];
             /** @description The default ball, at the origin */
             default_target: components["schemas"]["Target"];
             /**
@@ -860,6 +1361,13 @@ export interface components {
                 number,
                 number
             ];
+            /**
+             * Hold Assumptions
+             * @description What is assumed, on top of the above, when a hold solve is shown
+             */
+            hold_assumptions: components["schemas"]["AssumptionInfo"][];
+            /** Hold Statement */
+            hold_statement: string;
             quadrature: components["schemas"]["QuadratureInfo"];
             /**
              * Reduced Accuracy Fraction
@@ -1446,6 +1954,39 @@ export interface operations {
             };
         };
     };
+    copper_api_copper_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CopperRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CopperResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     health_api_health_get: {
         parameters: {
             query?: never;
@@ -1658,6 +2199,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Scene"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    solve_hold_api_solve_hold_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HoldRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HoldResponse"];
                 };
             };
             /** @description Validation Error */

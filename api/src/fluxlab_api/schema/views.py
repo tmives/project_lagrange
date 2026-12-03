@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
-from fluxlab_api.schema.scene import Finite, Scene, Vec3, WireModel
+from fluxlab_api.schema.scene import Finite, Positive, Scene, Vec3, WireModel
 
 MAX_RESOLUTION = 512
 MAX_PROBE_POINTS = 1000
@@ -156,3 +156,31 @@ class AxisProfileRequest(WireModel):
 class DriveModeRequest(WireModel):
     scene: Scene
     mode: Literal["gradient", "uniform_x", "uniform_y", "uniform_z"]
+
+
+class HoldLimits(WireModel):
+    """What a hold must respect besides the force balance."""
+
+    max_current_A: Positive = Field(default=5.0, description="Largest command current per coil, either sign")
+    min_field_T: Positive = Field(default=5e-4, description="Smallest |B| at the ball")
+
+
+class HoldRequest(WireModel):
+    """Solve for the currents that hold the scene's ball where it is.
+
+    The scene's enabled coils are used, with their polarity; their present
+    currents do not affect the result except through `near_scene_currents`.
+    """
+
+    scene: Scene
+    limits: HoldLimits = Field(default_factory=HoldLimits)
+    reserve: bool = Field(default=True, description="Also evaluate the force reserve (the slowest part)")
+    near_scene_currents: bool = Field(
+        default=False,
+        description="A ball that is free to turn has two mirror solutions (all currents reversed, the ball "
+                    "turned over). true: return the one closer to the scene's present currents, so that a hold "
+                    "following a moving ball does not flip. false: the one with the ball's north pole up")
+
+
+class CopperRequest(WireModel):
+    scene: Scene
