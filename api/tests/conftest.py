@@ -6,8 +6,9 @@ from fluxlab_api.main import create_app
 
 @pytest.fixture()
 def client(tmp_path) -> TestClient:
-    """API-only app with a fresh basis cache (no web UI, even if one is built)."""
-    return TestClient(create_app(web_dist=None, serve_web=False))
+    """API-only app with a fresh basis cache (no web UI, even if one is built).
+    Layout searches run in the server process: no worker processes to start."""
+    return TestClient(create_app(web_dist=None, serve_web=False, optimise_workers=0))
 
 
 @pytest.fixture()

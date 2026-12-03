@@ -2,9 +2,9 @@
 
 What exists in this repository and what is still missing, in two parts: the V0.1 milestones (field
 visualisation), and the stages of holding a magnetic ball in the work area, which
-[ADR 0003](decisions/0003-ball-hold-problem.md) defines. Stages 1 to 3 of those, the force on the ball, the
-hold solve at one position, and maps of the hold with a layout scorecard, are done. Layout and winding
-searches, thermal models, dynamics and control are not started.
+[ADR 0003](decisions/0003-ball-hold-problem.md) defines. Stages 1 to 4 of those, the force on the ball, the
+hold solve at one position, maps of the hold with a layout scorecard, and the search for coil layouts, are
+done. The winding search, thermal models, dynamics and control are not started.
 
 ## Ball-hold stages
 
@@ -14,7 +14,7 @@ searches, thermal models, dynamics and control are not started.
 | 1 Force on a target | Done | Gradient of B, the magnetic ball, force and torque with the weight, in the engine, the API and the UI; gates G12–G15. Details below. |
 | 2 Hold solve at one position | Done | Currents that balance the ball within a current limit and a field floor at the least copper power, free or commanded; copper model; stiffness, unstable direction and time constant; force per ampere; force reserve. In the engine, the API and the UI (drive mode "Hold ball"); gates G16–G19. Details below. |
 | 3 Maps and scorecard | Done | The hold solve over a lattice of ball-centre positions, each node continued from a neighbour, with changes of solution branch flagged; ball-centre region and coil keep-out on the workspace; a scorecard (worst and median of power, peak current, fall-away time, reserve and \|B\|) that ranks layouts which miss the current limit and flags them; an eight-coil reference layout. In the engine, the API and the UI (slice quantity, "Score layout"); gates G20–G21; [ADR 0004](decisions/0004-maps-and-scorecard.md). Details below. |
-| 4 Layout search | Not started | |
+| 4 Layout search | Done | A layout as variables that always give a placement outside the keep-out and the access openings, with optional symmetry and identical or given windings; a quick bound on the hold that the search ranks with; differential evolution from several starts and a local polish; several distinct layouts returned, each with the scorecard of its scene and a check on a finer lattice, beside the six-coil cube. Jobs on the server with progress and cancel; scene files. In the engine, the API and the UI ("Optimise", Scene → Save and Open); gates G22–G24; [ADR 0005](decisions/0005-layout-search.md). Results for six and eight coils below. |
 | 5 Winding search | Not started | |
 
 ## V0.1 milestones
@@ -23,11 +23,11 @@ searches, thermal models, dynamics and control are not started.
 |---|---|---|
 | M0 Bootstrap | Done | Monorepo (`engine/`, `api/`, `web/`, `docs/`, `tools/`, `examples/`), uv workspace, CI workflows, ADR 0001, `fluxlab serve`. |
 | M1 Engine core | Done | Engine with the Magpylib kernel behind an adapter, scenes, five field presets, drive modes, grids, probe, validity masks, basis cache, gates G1–G8, golden fixtures, validation report. |
-| M2 API | Done except WebSocket jobs | Schema, conversion, HTTP endpoints, binary frames, basis cache, generated TypeScript types. No WebSocket job channel: see gaps. |
+| M2 API | Done | Schema, conversion, HTTP endpoints, binary frames, basis cache, generated TypeScript types. The job channel with progress and cancel is server-sent events and plain requests, not a WebSocket ([ADR 0005](decisions/0005-layout-search.md), L9); the layout search uses it. |
 | M3 Single-coil slice | Done | All eight acceptance checks below. |
 | M4 Multi-coil and presets | Mostly done | Scene tree with add, duplicate, delete; all presets editable; drive-mode selector; per-coil or combined slice; per-coil probe table. No drag handles in the viewport. |
 | M5 Visualisation completeness | Mostly done | Axis-aligned magnitude slices with legend, masks and flags; arrow grids on the slice plane or through the workspace, with linear or log length and adjustable density; field lines from the coil bores, the slice plane or the workspace, coloured by \|B\| or plain, with a legend of where and why lines end; mm/in and mT/G. No arbitrary-plane UI. |
-| M6 Hardening | Partly done | Assumptions dialog and docs. No coarse-on-drag preview, project save/load or enforced performance budgets. |
+| M6 Hardening | Partly done | Assumptions dialog and docs; scenes are saved to and opened from files. No coarse-on-drag preview, saved view settings or enforced performance budgets. |
 
 ## M3 acceptance checks
 
@@ -218,6 +218,114 @@ Known limits:
   scene document. The reference is lost on reload.
 - The eight-coil layout is one placement of the placeholder coil, not an optimised one.
 
+## Layout search (Stage 4)
+
+"Optimise" in the toolbar opens the search; the README has the steps. The model and its assumptions L1–L5
+are in [em-model.md](em-model.md) §9, the decisions in [ADR 0005](decisions/0005-layout-search.md),
+measurements in the [validation report](validation/report.md).
+
+### Results for six and eight coils
+
+Default workspace and margins, the 12.7 mm N42 ball free to turn, the placeholder winding for every coil,
+a force reserve of 0.5 × weight asked for on 6 directions at every second position, standard effort, seed 0.
+The symmetry is a quarter turn about the vertical, for six coils with two of them on the axis. Each search
+scored about 10 000 layouts in 6 to 14 minutes on four cores. Every layout below keeps the rules of
+placement, and is a scene file in `examples/layouts/`.
+
+```bash
+uv run python engine/scripts/layout_study.py --coils 6 --symmetry rot4 --on-axis 2                 # six-coils-5A
+uv run python engine/scripts/layout_study.py --coils 6 --symmetry rot4 --on-axis 2 --nodes 7 --fine-nodes 9
+uv run python engine/scripts/layout_study.py --coils 6 --symmetry rot4 --on-axis 2 --max-current 8
+uv run python engine/scripts/layout_study.py --coils 8 --symmetry rot4                             # eight-coils-5A
+uv run python engine/scripts/layout_study.py --coils 8 --symmetry rot4 --max-current 8             # eight-coils-8A
+```
+
+Each row is the first layout of one search. All rows of a table are scored the same way, by the hold map:
+on 5 × 5 × 5 positions with the reserve, and on 7 × 7 × 7 and 9 × 9 × 9 positions without it. "Held" is
+positions held within the current limit; the powers are the worst case over the positions held.
+
+#### Scored with a current limit of 5 A
+
+| Layout | Searched with | Held, 5³ | Worst-case power | Median | Peak current | Short of reserve | Held, 7³ | Power, 7³ | Held, 9³ | Power, 9³ |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Six-coil cube (preset) | not searched | 108/125 | 127.8 W | 10.2 W | 11.4 A | 0/23 | 295/343 | 295.7 W | 660/729 | 127.8 W |
+| Eight on the corners (preset) | not searched | 100/125 | 84.6 W | 33.8 W | 6.0 A | 8/23 | 275/343 | 100.0 W | 572/729 | 105.3 W |
+| `six-coils-5A` | 5 A, 5³ | **125/125** | **30.5 W** | 12.6 W | 5.0 A | 12/27 | 335/343 | 184.9 W | 705/729 | 170.0 W |
+| `six-coils-5A-7x7x7` | 5 A, 7³ | 109/125 | 80.6 W | 13.1 W | 8.8 A | 16/23 | 319/343 | 36.0 W | 681/729 | 80.6 W |
+| `six-coils-8A` | 8 A, 5³ | 104/125 | 50.6 W | 16.8 W | 7.0 A | 13/27 | 286/343 | 175.5 W | 587/729 | 298.2 W |
+| `eight-coils-5A` | 5 A, 5³ | **125/125** | **50.4 W** | 29.1 W | 5.0 A | 21/27 | 339/343 | 51.2 W | 713/729 | 72.7 W |
+| `eight-coils-8A` | 8 A, 5³ | **125/125** | **42.1 W** | 24.0 W | 5.0 A | 13/27 | **343/343** | 45.9 W | **729/729** | 58.5 W |
+
+#### Scored with a current limit of 8 A
+
+| Layout | Searched with | Held, 5³ | Worst-case power | Median | Peak current | Short of reserve | Least reserve | Held, 7³ | Power, 7³ | Held, 9³ | Power, 9³ |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Six-coil cube (preset) | not searched | 121/125 | 127.8 W | 10.2 W | 11.4 A | 4/27 | 0.35 × weight | 335/343 | 295.7 W | 725/729 | 127.8 W |
+| Eight on the corners (preset) | not searched | 125/125 | 89.7 W | 33.8 W | 8.0 A | 8/27 | 0.32 × weight | 343/343 | 108.4 W | 729/729 | 105.9 W |
+| `six-coils-5A` | 5 A, 5³ | 125/125 | 29.9 W | 12.6 W | 5.9 A | 8/27 | 0.16 × weight | 339/343 | 184.9 W | 725/729 | 170.0 W |
+| `six-coils-5A-7x7x7` | 5 A, 7³ | 121/125 | 80.6 W | 13.1 W | 8.8 A | 8/27 | 0.11 × weight | 343/343 | 36.0 W | 725/729 | 80.6 W |
+| `six-coils-8A` | 8 A, 5³ | **125/125** | **50.6 W** | 16.8 W | 7.9 A | **0/27** | 1.00 × weight | 327/343 | 175.5 W | 725/729 | 298.2 W |
+| `eight-coils-5A` | 5 A, 5³ | **125/125** | **50.4 W** | 24.4 W | 6.7 A | **0/27** | 0.70 × weight | 343/343 | 50.4 W | 729/729 | 61.5 W |
+| `eight-coils-8A` | 8 A, 5³ | **125/125** | **42.1 W** | 22.4 W | 6.2 A | **0/27** | 0.66 × weight | 343/343 | 44.6 W | 729/729 | 55.8 W |
+
+What the tables say:
+
+- **Six and eight coils beat the cube on the objective agreed for this stage** (5 A, 5 × 5 × 5, coverage
+  first): `six-coils-5A` and `eight-coils-5A` hold the ball at all 125 positions, at a worst case of 30.5 W
+  and 50.4 W, where the cube holds 108 at 127.8 W.
+- **No layout has the reserve of 0.5 × weight at 5 A.** The layouts that hold everywhere do so with a coil
+  at the limit at their worst positions, where nothing is left in hand. At 8 A the eight-coil layouts have
+  the reserve at every position checked and hold on all three lattices: they meet everything that is asked.
+  `six-coils-8A` has the reserve on the lattice it was searched on and loses positions on the finer ones.
+- **The eight-coil layouts carry over to finer lattices, the six-coil layouts do not.** `eight-coils-8A`
+  holds at every position of all three lattices at 5 A too. Every six-coil layout loses positions between
+  the nodes it was searched on: `six-coils-5A` goes from 30.5 W on 5³ to 184.9 W on 7³, and on 9³ the cube
+  is ahead of it on worst-case power while holding fewer positions. `six-coils-5A-7x7x7`, searched on the
+  finer lattice, is ahead of the cube on all three lattices and holds everywhere on none.
+- **A search finds a good layout, not the best one.** At 5 A the layout from the 8 A search is ahead of the
+  layout from the 5 A search (42.1 W against 50.4 W, and full coverage on the finer lattices).
+- Other arrangements, same effort, 5 A, 5³: eight coils with two mirror planes, 104/125 at 68.4 W; six
+  coils with a half turn, 57/125 at 76.2 W; six coils with a third of a turn, where neither preset fits and
+  the search starts from random layouts, 44/125 at 145.9 W, behind the cube. A search without symmetry
+  started from the quarter-turn results (30 and 40 variables) returned them unchanged.
+- Between 101 and 164 of the 300 pairs of neighbouring positions have a jump of the hold at 5 A, about as
+  many as the cube (136). The search does not look at jumps.
+
+| Check | Result | How it is verified |
+|---|---|---|
+| Exit check: layouts of six and of eight coils that beat the six-coil cube, with the comparison shown | The tables above; the layouts are in `examples/layouts/` and their scorecards are tests | `engine/scripts/layout_study.py`; `api/tests/test_example_layouts.py`; the Optimise panel's table (`web/e2e/optimise.spec.ts`) |
+| Planted problem | One thin loop above the ball is put at half its radius, the closed-form optimum, within 1 µm, from three seeds; a thick coil with three ball positions is put where a scan of the height with the hold map finds the least worst-case power | Gate G22 |
+| No rule of placement is broken | Layouts of random variables in every symmetry, the best-so-far layouts of a search and its results are outside the keep-out and the openings and have their windings apart, by the engine's exact clearances | Gate G23, `engine/tests/unit/test_layout_search.py` |
+| The scorecard reproduces | A returned layout, saved and built again, has the returned scorecard from the hold map; over HTTP, the result's scene sent to `/api/compute/hold-map` returns the result's scorecard; in the UI, opening a result and letting the Layout score panel rescore it gives the same worst-case power | Gate G24, `api/tests/test_jobs.py`, `web/e2e/optimise.spec.ts` |
+| The bound errs on the safe side | Every hold it reports balances the ball within the limits, and the hold solve needs no more power there | `engine/tests/unit/test_layout_search.py`, gate G24, validation report |
+| Design variables | Direction, tilt and standoff per coil; none, one or two mirror planes, or a half, third or quarter turn, with up to two coils on the vertical; identical coils or the scene's windings | `engine/tests/unit/test_layout_search.py`, `api/tests/test_jobs.py` |
+| Background run with live best-so-far | A search is a job: the panel shows its stage, the layouts tried and the best layout so far, which opens as the scene; the rest of the app stays usable; a reload of the page finds the job again | `web/e2e/optimise.spec.ts`, `api/tests/test_jobs.py` |
+| Cancel | A running search stops within about 0.1 s and keeps its best layout so far | `api/tests/test_jobs.py`, `web/e2e/optimise.spec.ts` |
+| Results open as editable scenes | "Open" loads a layout with the search's limits and lattice in the Layout score panel and the search's reference kept beside it | `web/e2e/optimise.spec.ts` |
+| Scene files | Scene → Save downloads the scene document; Scene → Open validates a file on the server and loads it; a file that is not a scene is refused with the reason | `web/e2e/optimise.spec.ts`, `web/tests/optimise.test.ts` |
+| A search is repeatable | The same request and seed give the same layouts, with or without worker processes | `engine/tests/unit/test_layout_search.py` |
+
+Known limits:
+
+- A search does not show that its result is the best layout (L1). Standard effort is about 10 000 layouts.
+- The results are tuned to the lattice they were searched on (L3). Read the finer check beside every
+  figure; the tables above have both.
+- No layout found has the force reserve of 0.5 × weight at 5 A with the placeholder coils. The layouts that
+  hold everywhere do so with coils at the current limit at their worst positions, where nothing is left in
+  hand. At 8 A the eight-coil layouts have it.
+- The best-so-far figures during a search are a bound and can be worse than the final ones (L2).
+- The search does not look at jumps between neighbouring positions; the results have about as many as the
+  cube.
+- The six-coil layouts found do not hold everywhere between the positions they were searched on.
+- A search without symmetry has not improved on a symmetric result: started from one, it returned it.
+- Windings are given, not searched (Stage 5). Supports, leads and an outer envelope are not rules (L4).
+- One search runs at a time; others queue. Jobs are kept in the server's memory: a restart loses them, and
+  the last eight that ended are kept.
+- A search with standard effort took 6 to 10 minutes on four cores for six or eight coils on 5 × 5 × 5
+  positions, with a quarter-turn symmetry or without one, and 14 minutes on 7 × 7 × 7.
+- A scene file holds the scene, not the view: units, slice, hold limits, score settings and the kept
+  reference are not saved.
+
 ## Gaps to finish V0.1
 
 Field views
@@ -238,20 +346,20 @@ Interaction
 
 Server
 
-- WebSocket job channel with progress. Requests are plain HTTP and the client aborts superseded requests.
-  A map of the hold stops on the server when its request is aborted; every other computation already
-  started runs to completion, and no request reports progress.
+- Only the layout search is a job with progress. Every other request is plain HTTP and the client aborts
+  superseded requests. A map of the hold stops on the server when its request is aborted; every other
+  computation already started runs to completion.
 
 Project
 
-- Save and load of scene documents (the schema is versioned; there is no file UI), and saving of view settings.
+- Saving of view settings with a scene (scenes themselves are saved and opened as files).
 - Enforced performance budgets in CI.
 
 Validation
 
 - G9: cross-check against an axisymmetric FEM solve (FEMM). Not run. (G11, the field table behind field
-  lines, G12–G15, gradient and force, G16–G19, the hold solve, and G20–G21, maps and the scorecard, are in
-  place and run in CI.)
+  lines, G12–G15, gradient and force, G16–G19, the hold solve, G20–G21, maps and the scorecard, and G22–G24, the
+  layout search, are in place and run in CI.)
 - G10: comparison with a Hall-probe measurement of a wound coil. Not run; until then the accuracy statement
   is about the model, not about a physical coil.
 - The UI has been run in Chromium only: the automated browser tests (software WebGL) and a manual pass in

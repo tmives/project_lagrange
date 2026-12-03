@@ -3,11 +3,18 @@
 Rules that keep the API hostable later: the server holds no state that
 cannot be rebuilt from a scene document; every request carries its scene;
 the browser reaches the engine only through these routes.
+
+The one exception is a running job (`fluxlab_api.jobs`): a layout search
+takes minutes, so the server keeps it, with its progress and its result,
+until the client has fetched them. The request that started the job carried
+everything it needs, and nothing else depends on it.
 """
 
 from __future__ import annotations
 
 import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -20,7 +27,8 @@ import fluxlab_api
 from fluxlab_api import schema as S
 from fluxlab_api.cache import make_basis_cache, make_table_cache
 from fluxlab_api.convert import SceneError
-from fluxlab_api.routes import compute, hold, maps, meta, scene
+from fluxlab_api.jobs import JobRegistry
+from fluxlab_api.routes import compute, hold, jobs, maps, meta, scene
 
 
 def default_web_dist() -> Path | None:
@@ -34,10 +42,32 @@ def default_web_dist() -> Path | None:
     return None
 
 
-def create_app(web_dist: Path | None = None, serve_web: bool = True) -> FastAPI:
+def default_optimise_workers() -> int:
+    """Processes a layout search evaluates layouts in: $FLUXLAB_OPTIMISE_WORKERS,
+    else one per processor up to eight. 0 runs the search in the server process."""
+    env = os.environ.get("FLUXLAB_OPTIMISE_WORKERS")
+    if env is not None:
+        try:
+            return max(int(env), 0)
+        except ValueError:
+            raise ValueError(f"FLUXLAB_OPTIMISE_WORKERS must be a whole number, not {env!r}") from None
+    return min(os.cpu_count() or 1, 8)
+
+
+def create_app(web_dist: Path | None = None, serve_web: bool = True, optimise_workers: int | None = None) -> FastAPI:
     """Build the app. With `serve_web`, the built UI at `web_dist` (or the
-    default location) is served at `/` next to the API."""
+    default location) is served at `/` next to the API. `optimise_workers`
+    is the number of processes of a layout search (default:
+    `default_optimise_workers`)."""
+    registry = JobRegistry()
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        yield
+        registry.cancel_all()
+
     app = FastAPI(
+        lifespan=lifespan,
         title="FluxLab API",
         version=fluxlab_api.__version__,
         description="Local API over the FluxLab EM engine. All quantities SI; keys carry unit suffixes.",
@@ -47,6 +77,8 @@ def create_app(web_dist: Path | None = None, serve_web: bool = True) -> FastAPI:
     )
     app.state.basis_cache = make_basis_cache()
     app.state.table_cache = make_table_cache()
+    app.state.jobs = registry
+    app.state.optimise_workers = default_optimise_workers() if optimise_workers is None else optimise_workers
 
     @app.exception_handler(SceneError)
     def scene_error(_: Request, exc: SceneError) -> JSONResponse:
@@ -57,6 +89,7 @@ def create_app(web_dist: Path | None = None, serve_web: bool = True) -> FastAPI:
     app.include_router(compute.router)
     app.include_router(hold.router)
     app.include_router(maps.router)
+    app.include_router(jobs.router)
 
     def openapi() -> dict:
         if app.openapi_schema is None:

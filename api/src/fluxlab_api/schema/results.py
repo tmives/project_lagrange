@@ -58,6 +58,9 @@ class ModelInfo(WireModel):
     map_statement: str
     default_reserve_requirement: float = Field(
         description="Force reserve a hold should have in every direction, as a multiple of the ball's weight")
+    search_assumptions: list[AssumptionInfo] = Field(
+        description="What is assumed, on top of the above, when a search for coil layouts is run")
+    search_statement: str
 
 
 class PresetInfo(WireModel):

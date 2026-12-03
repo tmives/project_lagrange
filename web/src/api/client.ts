@@ -14,8 +14,10 @@ import type {
   HoldLimits,
   HoldMapHeader,
   HoldResponse,
+  JobStatus,
   MapLattice,
   ModelInfo,
+  OptimiseRequest,
   Plane,
   PresetInfo,
   ProbeResponse,
@@ -189,6 +191,28 @@ export const api = {
   presets: (signal?: AbortSignal) => getJson<PresetInfo[]>("/api/presets", signal),
   preset: (id: string, signal?: AbortSignal) =>
     getJson<Scene>(`/api/presets/${encodeURIComponent(id)}`, signal),
+
+  /**
+   * Check a scene from outside the app (a file) against the schema and the
+   * model. Returns the scene as the server reads it; rejects with what is wrong.
+   */
+  async validateScene(document: unknown, signal?: AbortSignal): Promise<Scene> {
+    return (await post("/api/scene/validate", document, signal)).json() as Promise<Scene>;
+  },
+
+  /** Start a layout search as a job on the server; returns at once. Follow it with `followJob`. */
+  async startOptimise(body: OptimiseRequest, signal?: AbortSignal): Promise<JobStatus> {
+    return (await post("/api/jobs/optimise", body, signal)).json() as Promise<JobStatus>;
+  },
+
+  jobs: (signal?: AbortSignal) => getJson<JobStatus[]>("/api/jobs", signal),
+  job: (id: string, signal?: AbortSignal) => getJson<JobStatus>(`/api/jobs/${encodeURIComponent(id)}`, signal),
+
+  /** Cancel a job that is waiting or running; make the server forget one that has ended. */
+  async cancelJob(id: string, signal?: AbortSignal): Promise<JobStatus> {
+    const response = await request(`/api/jobs/${encodeURIComponent(id)}`, { method: "DELETE", signal });
+    return response.json() as Promise<JobStatus>;
+  },
 
   async setDriveMode(scene: Scene, mode: AppliedDriveMode, signal?: AbortSignal): Promise<Scene> {
     return (await post("/api/scene/drive-mode", { scene, mode }, signal)).json() as Promise<Scene>;

@@ -147,11 +147,48 @@ HOLD_STATEMENT = (
 )
 
 
+#: What is assumed, on top of the above, when a search for coil layouts is run.
+SEARCH_ASSUMPTIONS: tuple[Assumption, ...] = (
+    Assumption("L1", "A search finds good layouts, not the best one. It tries layouts at random from several "
+                     "starts (differential evolution), refines the best that differ from each other, and stops "
+                     "after the effort it was given.",
+               "Reading a result as a proof that nothing better exists. Another seed, more effort or another "
+               "start can find a better layout; a search that starts from a layout returns nothing worse than it."),
+    Assumption("L2", "While it runs, a search ranks layouts by a bound on the hold that is quick to compute. A "
+                     "position the bound counts as held is held, at no more than the power it gives. The layouts "
+                     "a search returns are scored with the hold map itself, as a scene's layout score is.",
+               "The bound misses holds at the current limit, so the best-so-far figures shown during a search "
+               "can be worse than the final ones, and the search may pass over a layout that holds."),
+    Assumption("L3", "A layout is judged at the nodes of the search's lattice (5 x 5 x 5 unless set), and a "
+                     "search arranges the coils so that those nodes are cheap to hold.",
+               "Positions between the nodes, which a searched layout serves worse than its scorecard says, "
+               "more so than a layout placed by hand. Every result is checked on a finer lattice; read both."),
+    Assumption("L4", "The rules of placement are: no winding inside the coil keep-out, none in an access "
+                     "opening (a square passage from the middle of a face outward, which a coil may surround), "
+                     "and a least gap between windings. Every layout tried keeps the first two by the way it is "
+                     "built; the gap is measured to about 0.1 mm while searching.",
+               "Anything else a build needs: supports, leads, an outer envelope, a way to reach between coils."),
+    Assumption("L5", "The windings are given: identical copies of one, or those of the scene's coils. With a "
+                     "symmetry, the coils are placed as its images of each other, and a coil's axis leans at "
+                     "most a set angle (60 degrees unless set) from the direction to the workspace centre. The "
+                     "force reserve is asked for on 6 directions at every second node.",
+               "A better layout without the symmetry or with other windings: refine a result with the symmetry "
+               "off, and see the winding search for the coil itself."),
+)
+
 MAP_STATEMENT = (
     "A map shows the hold solve at each node of a lattice of ball-centre positions, each with the limits of the "
     "hold panel; a scorecard gives the worst and the median over the nodes of the ball-centre region. A position "
     "that balances only above the current limit is not held; it enters the power with the least power found "
     "ignoring the limit and the peak current with the least peak found. Positions between nodes are not checked."
+)
+
+
+SEARCH_STATEMENT = (
+    "A layout search returns layouts that keep the rules of placement, ordered first by what they meet (the ball "
+    "held at every node within the limits, and with the force reserve), then by worst-case power, each with the "
+    "scorecard its scene gets. It does not show that no better layout exists, and its figures are for the "
+    "lattice it searched on: the check on the finer lattice says how much they depend on it."
 )
 
 

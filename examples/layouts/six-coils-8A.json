@@ -1,0 +1,199 @@
+{
+  "schema_version": 1,
+  "workspace": {
+    "bounds_m": [
+      [
+        -0.0508,
+        -0.0508,
+        -0.0508
+      ],
+      [
+        0.0508,
+        0.0508,
+        0.0508
+      ]
+    ],
+    "grid_spacing_m": 0.0127,
+    "ball_clearance_m": 0.003,
+    "coil_keepout_m": 0.005
+  },
+  "coils": [
+    {
+      "id": "c1",
+      "name": "Coil 1",
+      "geometry": {
+        "position_m": [
+          0.07919414096505074,
+          0.001004486671785653,
+          -0.0006222899018910271
+        ],
+        "orientation_quat_xyzw": [
+          0.01516485453855469,
+          -0.6616395878960396,
+          0.0,
+          0.7496686487479541
+        ],
+        "inner_radius_m": 0.03,
+        "outer_radius_m": 0.05,
+        "length_m": 0.03,
+        "turns": 200,
+        "fill_factor": 0.6
+      },
+      "drive": {
+        "current_A": 3.0,
+        "polarity": 1,
+        "enabled": true
+      }
+    },
+    {
+      "id": "c2",
+      "name": "Coil 2",
+      "geometry": {
+        "position_m": [
+          -0.0010044866717856481,
+          0.07919414096505074,
+          -0.0006222899018910271
+        ],
+        "orientation_quat_xyzw": [
+          0.6616395878960396,
+          0.015164854538554649,
+          0.0,
+          0.7496686487479541
+        ],
+        "inner_radius_m": 0.03,
+        "outer_radius_m": 0.05,
+        "length_m": 0.03,
+        "turns": 200,
+        "fill_factor": 0.6
+      },
+      "drive": {
+        "current_A": 3.0,
+        "polarity": 1,
+        "enabled": true
+      }
+    },
+    {
+      "id": "c3",
+      "name": "Coil 3",
+      "geometry": {
+        "position_m": [
+          -0.07919414096505074,
+          -0.0010044866717856431,
+          -0.0006222899018910271
+        ],
+        "orientation_quat_xyzw": [
+          -0.015164854538554607,
+          0.6616395878960396,
+          0.0,
+          0.7496686487479541
+        ],
+        "inner_radius_m": 0.03,
+        "outer_radius_m": 0.05,
+        "length_m": 0.03,
+        "turns": 200,
+        "fill_factor": 0.6
+      },
+      "drive": {
+        "current_A": 3.0,
+        "polarity": 1,
+        "enabled": true
+      }
+    },
+    {
+      "id": "c4",
+      "name": "Coil 4",
+      "geometry": {
+        "position_m": [
+          0.0010044866717856384,
+          -0.07919414096505074,
+          -0.0006222899018910271
+        ],
+        "orientation_quat_xyzw": [
+          -0.6616395878960396,
+          -0.015164854538554566,
+          0.0,
+          0.7496686487479541
+        ],
+        "inner_radius_m": 0.03,
+        "outer_radius_m": 0.05,
+        "length_m": 0.03,
+        "turns": 200,
+        "fill_factor": 0.6
+      },
+      "drive": {
+        "current_A": 3.0,
+        "polarity": 1,
+        "enabled": true
+      }
+    },
+    {
+      "id": "c5",
+      "name": "Coil 5",
+      "geometry": {
+        "position_m": [
+          0.0,
+          0.0,
+          0.07639748830462978
+        ],
+        "orientation_quat_xyzw": [
+          1.0,
+          0.0,
+          0.0,
+          6.123233995736766e-17
+        ],
+        "inner_radius_m": 0.03,
+        "outer_radius_m": 0.05,
+        "length_m": 0.03,
+        "turns": 200,
+        "fill_factor": 0.6
+      },
+      "drive": {
+        "current_A": 3.0,
+        "polarity": 1,
+        "enabled": true
+      }
+    },
+    {
+      "id": "c6",
+      "name": "Coil 6",
+      "geometry": {
+        "position_m": [
+          0.0,
+          0.0,
+          -0.07378846114236198
+        ],
+        "orientation_quat_xyzw": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "inner_radius_m": 0.03,
+        "outer_radius_m": 0.05,
+        "length_m": 0.03,
+        "turns": 200,
+        "fill_factor": 0.6
+      },
+      "drive": {
+        "current_A": 3.0,
+        "polarity": 1,
+        "enabled": true
+      }
+    }
+  ],
+  "drive_mode": null,
+  "target": {
+    "name": "Ball",
+    "position_m": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "diameter_m": 0.0127,
+    "remanence_T": 1.3,
+    "density_kg_m3": 7500.0,
+    "moment_A_m2": null,
+    "mass_kg": null,
+    "moment_direction": null
+  }
+}

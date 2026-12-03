@@ -865,3 +865,102 @@ button.link {
   font-size: 11px;
   text-decoration: underline;
 }
+
+fieldset.plain {
+  border: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+fieldset.plain:disabled {
+  opacity: 0.6;
+}
+
+.row-control.faces {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+
+.check.inline {
+  margin: 0;
+  gap: 3px;
+}
+
+.progress {
+  height: 6px;
+  margin: 8px 0 4px;
+  border-radius: 3px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.3s ease;
+}
+
+table.readout.compare {
+  width: 100%;
+  font-size: 11px;
+}
+
+table.readout.compare th,
+table.readout.compare td {
+  padding: 3px 6px 3px 0;
+  text-align: left;
+  vertical-align: bottom;
+}
+
+table.readout.compare thead th {
+  white-space: normal;
+  font-family: system-ui, sans-serif;
+}
+
+table.readout.compare th:first-child {
+  max-width: none;
+  white-space: normal;
+  overflow: visible;
+  line-height: 1.25;
+}
+
+table.readout.compare tr.group th {
+  padding-top: 10px;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+table.readout.compare td.over {
+  color: var(--warn, #c69026);
+}
+
+table.readout.compare td.met {
+  color: var(--ok, #5fbf77);
+}
+
+table.readout.compare td.reference,
+table.readout.compare th.reference {
+  color: #8894a4;
+  font-style: italic;
+}
+
+table.readout.compare td.reference.over {
+  color: #a08a5c;
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg);
+  font-weight: 600;
+}
+
+.toolbar button {
+  white-space: nowrap;
+}
+
+button.primary:disabled {
+  opacity: 0.5;
+}

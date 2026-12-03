@@ -29,7 +29,7 @@ def health() -> S.Health:
 
 @router.get("/model")
 def model() -> S.ModelInfo:
-    """Assumptions and accuracy statement behind every field value, force on the ball, hold and map of the hold."""
+    """Assumptions and statements behind field values, forces on the ball, holds, maps and layout searches."""
     return S.ModelInfo(
         assumptions=[S.AssumptionInfo(id=a.id, statement=a.statement, breaks_when=a.breaks_when)
                      for a in A.ASSUMPTIONS],
@@ -53,4 +53,7 @@ def model() -> S.ModelInfo:
                          for a in A.MAP_ASSUMPTIONS],
         map_statement=A.MAP_STATEMENT,
         default_reserve_requirement=DEFAULT_RESERVE_REQUIREMENT,
+        search_assumptions=[S.AssumptionInfo(id=a.id, statement=a.statement, breaks_when=a.breaks_when)
+                            for a in A.SEARCH_ASSUMPTIONS],
+        search_statement=A.SEARCH_STATEMENT,
     )
