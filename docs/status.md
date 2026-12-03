@@ -129,6 +129,10 @@ Known limits:
   search finds, not proven optima. "Over the limit" means no hold within the limit was found: the least
   peak current comes from a scan of 256 directions of the field, which a scan of 400 random directions with
   every one polished does not beat at the positions checked (gate G16).
+- On the vertical axis of the cube a hold with the field tilted off the axis is one of a family: turning
+  the pattern of the four side coils about the axis leaves the force, \|B\| and the power unchanged. The
+  power reported is that of all of them; the peak current is that of the member the search lands on
+  (4.31 A to 4.39 A at z = −30 mm), which is within the limit whenever one of them is.
 - The reserve of a commanded ball keeps B strictly along the commanded direction, so it is small or zero
   sideways with six coils; the reserve of a free ball assumes the ball has had time to turn.
 - Copper is at 20 °C with an assumed fill factor. Heating, supply voltage and the wire gauge that goes
