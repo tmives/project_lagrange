@@ -479,19 +479,21 @@ def optimise_layout(space: LayoutSpace, target: MagneticSphere, settings: Search
     best_estimate: LayoutEstimate | None = None
     best_coils: tuple[CircularCoil, ...] | None = None
     reported_score = math.inf
+    reported_fraction = 0.0
     searching = 0.8 if settings.generations else 0.0
     total_generations = settings.islands * (settings.generations + 1)
 
     def report(stage: str, fraction: float, island: int = 0, generation: int = 0) -> None:
-        nonlocal best_estimate, best_coils, reported_score
+        nonlocal best_estimate, best_coils, reported_score, reported_fraction
         if progress is None:
             return
+        reported_fraction = min(max(fraction, reported_fraction), 1.0)
         improved = best_x is not None and best_score < reported_score
         if improved:
             assert best_x is not None
             best_estimate, best_coils = objective.evaluate(best_x), space.decode(best_x)
             reported_score = best_score
-        progress(SearchProgress(stage, min(max(fraction, 0.0), 1.0), evaluations, island, generation,
+        progress(SearchProgress(stage, reported_fraction, evaluations, island, generation,
                                 best_estimate, best_coils, improved))
 
     def note(xs: list[np.ndarray], scores: list[float]) -> None:

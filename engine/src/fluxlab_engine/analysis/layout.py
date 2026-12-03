@@ -548,9 +548,7 @@ class LayoutSpace:
         gap = math.inf
         for i, a in enumerate(coils):
             for b in coils[i + 1:]:
-                apart = float(np.linalg.norm(a.pose.position - b.pose.position))
-                reach = Winding.of(a).reach + Winding.of(b).reach
-                gap = min(gap, apart - reach if apart - reach > 0.01 else winding_gap(a, b))
+                gap = min(gap, winding_gap(a, b))
         return LayoutCheck(keepout, float(openings), float(gap), self.min_gap)
 
     def encode(self, coils: Sequence[CircularCoil]) -> np.ndarray | None:
@@ -637,6 +635,8 @@ class LayoutSpace:
         """
         points = np.asarray(points, dtype=float).reshape(-1, 3)
         n = len(points)
+        if n == 0:
+            return np.zeros(0, dtype=int), np.zeros(0, dtype=int)
         centre = self.workspace.center
         tolerance = 1e-9 * max(float(np.linalg.norm(self.workspace.size)), 1.0)
         label = np.arange(n)
