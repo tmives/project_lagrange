@@ -496,9 +496,194 @@ What the tables say:
 - Between 101 and 164 of the 300 pairs of neighbouring positions have a jump of the hold at 5 A, about as
   many as the cube (136). The search does not look at jumps.
 
-## 10. Validation strategy
+## 10. Windings and heat
 
-Validation is gated: a later gate is not trusted until earlier gates pass. Gates G1–G8 and G11–G24 are the tests in `engine/tests/gates` and run in CI on every change. The "Measured" column is from the first validated run; the [validation report](validation/report.md) has the current numbers.
+Up to here a coil's winding is given: a section, a turn count and a fill factor, with a current limit in
+amperes that says nothing about what the copper can take. This section adds what makes a layout a design
+that can be built: how warm a coil gets, what to wind it with, and what it then asks of its driver. The
+decisions are in [ADR 0006](decisions/0006-windings-and-heat.md), the assumptions are W1–W5, the gates
+G25–G27.
+
+### Steady temperature (W1, W2)
+
+One balance per coil. A coil that carries a current for long enough settles where the heat its copper makes
+leaves through its surface:
+
+    P = h S ΔT
+
+with P the copper power of the warm coil, S the outer surface of the winding (outer cylinder, bore and both
+end faces, S = 2π [(R_o + R_i) L + R_o² − R_i²]), ΔT the rise of the winding above the air, and h a film
+coefficient that lumps natural convection and radiation in still air. The winding is at one temperature.
+Copper gains resistance as it warms, R(T) = R₂₀ (1 + α (T − 20 °C)) with α = 0.00393 /K, so the balance is
+solved with the warm resistance. With P₂₀ = I² R₂₀ the power the copper model of §7 gives and
+c = 1 + α (T_air − 20 °C):
+
+    ΔT = P₂₀ c / (h S − α P₂₀)
+
+The denominator reaches zero at P₂₀ = h S / α. A coil driven with a current above that has no steady
+temperature: it runs away, and is reported so. Inverted, the balance gives the largest 20 °C power that keeps
+the rise within a limit ΔT_max, and from it the largest current a winding carries without end and its
+largest continuous ampere-turns, which depend on the section and not on the turn count:
+
+    P₂₀,max = h S ΔT_max / (c + α ΔT_max)        (N I)_max = sqrt(P₂₀,max k A / (ρ 2π R_mean))
+
+Defaults: h = 12 W/(m² K), air at 25 °C, a largest rise of 40 K (a winding at 65 °C). The placeholder coil
+(ID 60, OD 100, 30 mm long, 200 turns) then has S = 251 cm², loses 0.302 W/K, and carries **4.61 A without
+end (923 ampere-turns, 10.25 W at 20 °C)**. That is the "about 10 W" of ADR 0003 (T8), and it is below the
+current limit of 5 A: at 5 A the same coil settles 48.3 K above the air. Worked by hand in gate G26.
+
+**The film coefficient is an estimate, not a measurement, and it is the least certain number in the
+model.** 12 W/(m² K) is the usual figure for a small body in still air, about half of it convection and half
+radiation from a surface that is not bare metal. A coil on a closed former or beside warm neighbours loses
+less; one on a metal mount or in moving air loses more; the middle of a thick winding is warmer than its
+surface. No coil has been wound yet. When one is, measure its rise at a known current and set the
+coefficient to match: it is a field of every request (`heat`) and of the hold panel, and every figure here
+follows it. The continuous current goes with the square root of h, so an error of 30 % in h is 15 % in
+current.
+
+The temperature is for a current kept up without end. A coil takes minutes to warm (its copper stores about
+385 J per kilogram and kelvin), so a few seconds above the continuous current, as the force reserve asks
+for, warm it little. No temperature against time is computed (W2).
+
+Where it shows: the hold reports the temperature of every coil and flags a hold that is within the current
+limit but above the heat limit ("held, but not for long"); a map has the rise of the hottest coil as a
+quantity; the scorecard has its worst and median over the held positions, the count of positions held above
+the limit, and the flag `over_temperature`. A hold is **not** refused for heat: the current limit is what
+the hold solve enforces (H2). The two agree by construction in coils wound for the driver, below.
+
+### Wire and the winding rule (W3)
+
+A wound coil is so many turns of one wire in a section. Wire comes in gauges: AWG n has a bare diameter of
+0.127 mm × 92^((36 − n)/39); the table used is AWG 10 to 40. A winding spec lists, per coil, the section, the
+turns, the gauge and bare diameter, the fill factor with that wire (copper area over section area), about
+how many layers of how many turns, the wire length (turns × mean turn), the copper mass (8960 kg/m³), the
+resistance at 20 °C and at the heat limit, the inductance, the continuous current and ampere-turns, and the
+rise at the current limit of the hold. A coil whose turn count and fill factor do not match a gauge (the
+placeholder: 200 turns at fill 0.6 is a 1.51 mm wire, between AWG 15 and 14) is reported with the wire it
+implies and the nearest gauge.
+
+The rule that chooses turns and wire **for a driver**: of the gauges of the table, take the one that gives
+the most turns such that
+
+- the turns fit the section at no more than the largest fill factor (0.6 unless set),
+- the coil stays within the heat limit at the continuous current of the driver (the current limit of the
+  hold), and
+- if an ampere-turn budget is set, turns × peak current stays within it.
+
+More turns of the same current are more ampere-turns, so "most turns" is "most force". Every coil is wound
+for the same current. That keeps the meaning of the current limit (one number in amperes for all coils, T3)
+and makes it true: **in coils wound by the rule, every hold within the current limit can be kept up without
+end**, at any position, so the scorecard of such a layout has no heat flag by construction (G26). The
+placeholder section wound for 5 A is 173 turns of AWG 14 (fill 0.600, 0.360 Ω, 0.81 kg, heat limit 5.33 A,
++34.5 K at 5 A): fewer ampere-turns than the 1000 the placeholder was credited with, 865.
+
+For a section too small for its heat, the room decides and the coil runs cool; for one too large, the heat
+decides and the section is not filled. With the wire table the turn count moves in steps: the next gauge is
+26 % more area. "Any diameter" removes the steps for studies (G27 uses it); a build needs a gauge.
+
+The **peak current** is a second limit of the driver, at or above the continuous one (`peak_current_A`;
+equal unless set). The hold must be within the continuous current. The force reserve, which is needed for
+moments and not for minutes (W2), is taken within the peak current.
+
+### Inductance and what the drivers must give (W5)
+
+The inductance of a coil is that of its section carrying uniform current, in air, alone: the section is cut
+into a lattice of filaments (12 × 12), the mutual inductance of every pair is Maxwell's formula in elliptic
+integrals, and each filament's own inductance is that of a round wire of its cell's area; L = N² times the
+mean. Against the current-sheet closed form for a thin solenoid it is within 1.2 %, and a 30 × 30 lattice
+changes it by less than 0.03 %.
+
+The driver requirements are for the set: one bipolar channel per coil (T3), the continuous and the peak
+current, the **resistive voltage** (the largest over the coils of peak current × warm resistance), the
+copper power with every coil at the peak current, and the **rate of change of the ampere-turns** at the peak
+current: what the supply leaves after the resistive voltage, over the inductance per turn,
+d(NI)/dt = N (U_supply − I_peak R_warm) / L. If no supply voltage is given one is suggested: the smallest of
+12, 24, 36 and 48 V that is at least twice the largest resistive voltage, which leaves half of it to change
+the current. That is a starting point. What rate a controller needs is Stage 6's question, and mutual
+inductance between coils, eddy currents in a former and the driver's own limits are not in it.
+
+### Searching the winding with the layout (W4)
+
+The search of §9 gains variables: the inner radius, the radial build and the length of the winding section,
+each within a range or kept as it is, for all coils alike or one shape per set of coils that the symmetry
+maps onto each other. Every candidate is wound by the rule before it is scored, so its turn count, its
+resistance and the ampere-turns it may carry follow from its shape. Nothing else changes: the same rules of
+placement (the keep-out and the openings hold for any shape, since a coil is placed by the standoff of its
+winding), the same bound to rank with, the same scorecard from the hold map for what is returned, the same
+ordering.
+
+What the search trades: a bigger coil sheds more heat and so carries more ampere-turns within the heat
+limit, and has less resistance per ampere-turn squared; but its turns sit further from the ball, and it
+leaves less room for its neighbours. A shape at the edge of its range means the range decided, not the
+physics; copper mass and the size of the device are not weighed by the objective and are read in the
+winding spec.
+
+### Results: eight coils wound for 5 A drivers
+
+`engine/scripts/winding_study.py`; default workspace and margins, the 12.7 mm N42 ball free to turn, eight
+identical coils in rings of four (quarter turn about the vertical), 5 A continuous and 7.5 A peak, a reserve
+of 0.5 × weight on 6 directions, heat limit +40 K at 12 W/(m² K) in 25 °C air, AWG wire at a fill of at most
+0.6. Shape ranges: bore 20 to 100 mm, build 8 to 50 mm, length 10 to 70 mm ("compact": build to 30 mm, length
+to 40 mm). Every search started from `eight-coils-8A` of Stage 4 and from random designs (the search on 7³ and the one
+with a shape per ring also from the result of the first search), standard effort, about 10 000 designs each.
+
+First, what the heat limit says about the layouts of Stage 4. Their coils were credited with 1000
+ampere-turns (200 turns × 5 A) that the placeholder winding cannot carry for long. Scored at 5 A on
+5 × 5 × 5 positions, as drawn and with every coil rewound by the rule (173 turns of AWG 14, 865 ampere-turns):
+
+| Layout | As drawn: held | held above +40 K | Rewound: held | Worst-case power | Flags, rewound |
+|---|---|---|---|---|---|
+| Six-coil cube (preset) | 108/125 | 12 | 108/125 | 127.8 W | over current |
+| `six-coils-5A` | 125/125 | 33 | 109/125 | 36.2 W | over current, reserve short |
+| `eight-coils-5A` | 125/125 | 73 | 96/125 | 50.4 W | over current, reserve short |
+| `eight-coils-8A` | 125/125 | 64 | 112/125 | 50.5 W | over current, reserve short |
+
+No Stage 4 layout holds everywhere once its coils are ones that can be kept at 5 A: where a layout held "at
+the limit", the limit was the placeholder's ampere-turns.
+
+The designs found with the shape in the search. Each is scored by the hold map on 5³ and 7³ positions with
+the reserve asked for where it was searched, and the first two on both 5³ and 7³; the least reserve and the
+hottest coil are the worst over the lattices scored.
+
+| Design | Searched on | Coil: bore / outer / length | Turns, wire | Copper, all | Held 5³ / 7³ / 9³ | Worst-case power 5³ / 7³ / 9³ | Least reserve | Hottest coil | Supply |
+|---|---|---|---|---|---|---|---|---|---|
+| **`eight-coils-wound`** | 7³ | 76.4 / 140.0 / 52.1 mm | 379 × AWG 13 | 24.2 kg | all / all / all | **38.9 / 38.9 / 46.3 W** | 0.97 × weight | +35.9 K | 24 V |
+| `eight-coils-wound-compact` | 5³, compact | 68.3 / 127.3 / 32.4 mm | 243 × AWG 14 | 11.1 kg | all / all / all | 47.0 / 66.2 / 80.5 W | 0.60 × weight | +39.8 K | 12 V |
+| one shape per ring | 5³ | 74.3 / 130.8 / 67.5 and 68.4 / 150.8 / 40.7 mm | 436 and 383 × AWG 13 | 25.6 kg | all / all / all | 36.6 / 37.8 / 43.9 W | 1.10 × weight | +37.3 K | 24 V |
+| searched on 5³ | 5³ | 69.6 / 141.2 / 52.5 mm | 429 × AWG 13 | 26.7 kg | all / all / all | 48.2 / 55.1 / 64.4 W | 1.25 × weight | +39.0 K | 24 V |
+| no peak above 5 A | 5³ | 68.5 / 166.0 / 41.3 mm | 447 × AWG 13 | 31.0 kg | all / all / all | 55.4 / 55.4 / 55.4 W | 0.52 × weight | +35.1 K | 24 V |
+
+- **`eight-coils-wound` is the design this stage ends on.** Eight identical coils, 379 turns of AWG 13 each
+  (129 m, 3.03 kg, 0.847 Ω at 20 °C and 0.996 Ω warm, 12.0 mH), heat limit 5.24 A = 1987 ampere-turns. It
+  holds the ball at every position of all three lattices within 5 A, at no more than 46.3 W of copper
+  (median 18 to 20 W), with the reserve met at every position checked and no coil above +35.9 K. The drivers:
+  eight bipolar channels of 5 A continuous and 7.5 A peak; 7.5 V across a warm coil at the peak, so a 24 V
+  supply, which changes the ampere-turns at 524 kA·t/s; at most 448 W. The scene is
+  `examples/layouts/eight-coils-wound.json`; the winding table and the design file (scene, winding spec with
+  the driver requirements, scorecard) are in `examples/designs/`.
+- **The current limit bound more than the layout did, as Stage 4 said.** With the shape free the search
+  more than doubles the ampere-turns of a coil (1987 continuous against the 865 the placeholder section can
+  carry) by making it larger, and that is what gives coverage, reserve and a cool winding together.
+- **Smaller is possible, at a price in power.** The compact design is less than half the copper and runs
+  from 12 V. It holds everywhere on all three lattices and is within the heat limit, but with coils near
+  both limits: its worst case between the positions it was searched on is 80 W.
+- **One shape per ring gains about 5 %** in the worst case over the three lattices, for two bobbins instead
+  of one. Identical coils were preferred.
+- **Searching on the finer lattice carries over** (L3 of §9): the design searched on 7³ is the same on 5³ and
+  19 % worse on 9³; the one searched on 5³ is 34 % worse on 9³.
+- **A peak above the continuous current buys smaller coils.** With drivers that give 5 A and no more, the
+  reserve has to come out of the same 5 A. A design was still found, the same 55.4 W on all three lattices,
+  with coils of 166 mm outer diameter and 31 kg of copper in all.
+- All designs use AWG 13 or 14: 5 A in a coil of this size. A driver with less current and more voltage
+  would have the same coils in thinner wire; the choice of 5 A is T3's, not a result.
+
+What is not in these figures: the film coefficient is unmeasured (above); the former, leads and mount are
+not modelled; neighbours warm each other; the figures are for the lattices named, and a controller will need
+some of the reserve.
+
+## 11. Validation strategy
+
+Validation is gated: a later gate is not trusted until earlier gates pass. Gates G1–G8 and G11–G27 are the tests in `engine/tests/gates` and run in CI on every change. The "Measured" column is from the first validated run; the [validation report](validation/report.md) has the current numbers.
 
 | Gate | What | Reference | Tolerance (relative) | Measured |
 |---|---|---|---|---|
@@ -526,6 +711,9 @@ Validation is gated: a later gate is not trusted until earlier gates pass. Gates
 | G22 | Layout search on planted problems (§9) | One thin loop above the ball, its height the variable: the closed-form optimum at half the loop's radius, from three seeds. One thick coil and three ball positions: the least worst-case power found by scanning the height in 1 mm steps with the hold map | Height 0.5 mm, power and current 5e-4; within one step of the scan and no worse than its best | **0.6 µm**; **2×10⁻⁴** (power) |
 | G23 | Rules of placement (§9) | The engine's exact clearances (§8) on layouts of random variables in every symmetry with two access openings, on the layouts a search reports while running, and on those it returns; the layouts scored below the collision tier | Keep-out and openings: 0.2 mm as placed while searching, 1e-7 m as returned. Gap between windings: the gap asked for less 0.2 mm, and above zero | pass |
 | G24 | A returned scorecard is that of its layout (§9) | Each returned layout written as a saved scene writes it, built again and scored by the hold map directly, on the search's lattice and on the finer one; the reference against its scorecard outside a search; the bound never counts a position held that the map does not, nor a lower worst-case power where both hold everywhere; the order of the results and "beats the reference" against the design key | 1e-9; counts exact | pass |
+| G25 | Resistance and power of a wound coil (§10) | Hand calculation from the wire table (ASTM B258: AWG 14, 8.286 Ω/km; AWG 18, 20.95 Ω/km): the placeholder section wound for 5 A (173 turns, 43.48 m, 0.3603 Ω, 0.8109 kg, 9.007 W at 5 A) and a larger section wound for 3 A (1457 turns, 7.672 Ω, 69.0 W); the wire length against a sum over layers; the power of a hold as Σ I²R with the hand resistance; driver voltage and power with the warm resistance | 1e-3 (the wire table's digits); layers 1e-13 | pass |
+| G26 | Heat model (§10) | The documented balance, by hand: the placeholder coil at 5 A (0.025133 m², +48.26 K, 73.3 °C, 14.556 W warm); its continuous power, 10.25 W (the 10 W of ADR 0003), 4.614 A; every node of a map against the formula, and heat made = heat lost in the warm coil; in coils wound by the rule no hold within the current limit is above the heat limit, in the placeholder winding some are. **Not yet a measurement:** gains the rise of a wound coil at a known current when there is one | 0.01 K; 1e-4; 1e-12; exact | pass |
+| G27 | Search over winding shapes (§10) | One coil above the ball, its length and standoff the variables, wound by the rule with wire of any diameter. Close ball: the length of least power, by a scan with the hold map. Far ball: the shortest coil that holds within the heat limit, by a scan; it holds at the current limit and at the heat limit. A returned design saved as a scene has the same scorecard from the hold map, and its spec is within the heat limit | Length 4 mm (close), −1.0/+1.5 mm (far); power 3e-3 and 1.2e-2; scorecard 1e-9 | pass |
 
 Additional practice:
 
@@ -534,7 +722,7 @@ Additional practice:
 - **Sample where the error is.** Accuracy near the copper must be measured with points concentrated near the copper and on several coil shapes. A uniform sample over the workspace on one shape hid a roughly 10× error on the bench coil, and far larger errors on elongated coils, in the first revision of this work.
 - **Validation report.** `engine/scripts/validation_report.py` regenerates the accuracy and timing tables plus plots, so evidence is reproducible, not asserted.
 
-## 11. What results mean
+## 12. What results mean
 
 A displayed field value is "the magnetostatic field of the configured coils, modelled as uniform current density over their rectangular winding sections, in vacuum, with no background field, evaluated to better than 10⁻⁴ relative accuracy except where flagged close to the copper." A field line is a drawing of that field's direction, traced on a copy of it that is good to 10⁻³ (§5); its colour is not a value to quote.
 
@@ -546,4 +734,6 @@ A map is "the hold solve at each node of a lattice of ball-centre positions, eac
 
 A layout search returns "layouts that keep the rules of placement, ordered first by what they meet (the ball held at every node within the limits, and with the force reserve), then by worst-case power, each with the scorecard its scene gets. It does not show that no better layout exists, and its figures are for the lattice it searched on: the check on the finer lattice says how much they depend on it" (§9).
 
-Anything else (a controller that keeps the ball there, heating of the windings, supply voltage during a transient, induced effects, ferromagnetic behaviour) is not computed and is not implied by the UI.
+A coil temperature is "the temperature at which the copper power of that coil, kept up without end, leaves through the winding's surface to still air, with a film coefficient that is an estimate and has not been measured on a wound coil". A winding spec is "the turns of one wire gauge that fit the section and keep the coil within the heat limit at the driver's continuous current, with what that coil then is (resistance, inductance, mass) and what the set asks of the drivers. Former, insulation build, leads and the driver's own limits are not in it" (§10).
+
+Anything else (a controller that keeps the ball there, how fast a winding warms and cools, heat passed between neighbouring coils, supply voltage during a transient, induced effects, ferromagnetic behaviour) is not computed and is not implied by the UI.

@@ -8,6 +8,7 @@ import pytest
 from fluxlab_api.encoding import decode_frame
 
 LAYOUTS = Path(__file__).resolve().parents[2] / "examples" / "layouts"
+DESIGNS = LAYOUTS.parent / "designs"
 # Each layout with the current limit it was searched for, and on 5 x 5 x 5 positions with the reserve at every
 # second one: positions held, worst-case power [W], positions short of a reserve of half the weight, and
 # positions where the hold would take a coil above the heat limit. The layouts of Stage 4 are in the
@@ -37,6 +38,22 @@ def _scorecard(client, scene: dict, max_current: float, limits: dict | None = No
         "reserve": True, "reserve_stride": 2, "detect_jumps": False})
     assert r.status_code == 200, r.text
     return decode_frame(r.content)[0]["scorecard"]
+
+
+def _same(found, expected, path="") -> None:
+    """Two JSON documents with the same structure, and the same numbers to 1e-6."""
+    if isinstance(expected, dict):
+        assert isinstance(found, dict) and found.keys() == expected.keys(), path
+        for key in expected:
+            _same(found[key], expected[key], f"{path}.{key}")
+    elif isinstance(expected, list):
+        assert isinstance(found, list) and len(found) == len(expected), path
+        for k, (a, b) in enumerate(zip(found, expected, strict=True)):
+            _same(a, b, f"{path}[{k}]")
+    elif isinstance(expected, float) and not isinstance(found, bool):
+        assert found == pytest.approx(expected, rel=1e-6, abs=1e-12), path
+    else:
+        assert found == expected, path
 
 
 def test_every_example_is_accounted_for():
@@ -98,3 +115,29 @@ def test_wound_designs_hold_everywhere_within_the_heat_limit(client, name):
     # Winding the design again for the same drivers changes nothing: it is what the rule gives.
     again = client.post("/api/winding/spec", json={"scene": scene, "limits": WOUND_LIMITS, "rewind": {}}).json()
     assert [c["turns"] for c in again["coils"]] == [turns] * 8
+
+
+@pytest.mark.parametrize("name", sorted(WOUND))
+def test_design_files_are_those_of_the_wound_scenes(client, name):
+    """examples/designs: the table and the design file the winding panel exports for the scene."""
+    scene = json.loads((LAYOUTS / name).read_text())
+    stem = name.removesuffix(".json")
+    design = json.loads((DESIGNS / f"{stem}-design.json").read_text())
+    assert design["fluxlab_design"] == 1
+    _same(design["scene"], scene)
+    spec = client.post("/api/winding/spec", json={"scene": scene, "limits": WOUND_LIMITS}).json()
+    _same(design["winding"], {key: spec[key] for key in design["winding"]})
+    card = design["scorecard"]
+    assert (card["n_feasible"], card["flags"], card["n_over_temperature"]) == (125, [], 0)
+    assert card["objective_W"] == pytest.approx(WOUND[name][0], abs=0.01)
+
+    header, *rows = (DESIGNS / f"{stem}-windings.csv").read_text().strip().split("\n")
+    columns = header.split(",")
+    assert len(rows) == 8
+    for row, coil, wound in zip(rows, scene["coils"], spec["coils"], strict=True):
+        cells = dict(zip(columns, row.split(","), strict=True))
+        assert cells["coil"] == coil["name"]
+        assert float(cells["x_mm"]) == pytest.approx(coil["geometry"]["position_m"][0] * 1e3, abs=1e-3)
+        assert (int(cells["turns"]), int(cells["awg"]), cells["awg_exact"]) == (wound["turns"], wound["awg"], "yes")
+        assert float(cells["resistance_20C_ohm"]) == pytest.approx(wound["resistance_ohm"], rel=1e-5)
+        assert float(cells["outer_diameter_mm"]) == pytest.approx(wound["outer_diameter_m"] * 1e3, rel=1e-5)
