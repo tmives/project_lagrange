@@ -166,7 +166,7 @@ positions.
 | \|B\| at the ball [mT] | 0.5 | 1.355 | 0.5 | 0.6056 |
 | Force reserve [× weight] | 0.696 | 1.25 | 0.018 | 0.70 |
 | Held positions short of 0.5 × weight | 0 of 23 | | 8 of 23 | |
-| Jumps between neighbouring positions | 23 of 300 pairs | | 10 of 300 pairs | |
+| Jumps between neighbouring positions, about | 136 of 300 pairs | | 86 of 300 pairs | |
 | Flags | over current | | over current, reserve short | |
 
 Neither layout holds the ball everywhere within 5 A, so both are flagged. Ranked on worst-case power all the
@@ -181,7 +181,7 @@ of them, cost three times the median power and have almost no reserve at the wor
 | Compare two scenes by scorecard | The cube kept as reference, then the eight-coil preset loaded: both sets of figures, the verdict and the flags of each | `web/e2e/score.spec.ts`, `web/tests/holdmap.test.ts` |
 | A map is the hold solve at its nodes | Every node of a 7 × 7 map equals a single solve there; the map has the mirror symmetry of the cube | Gate G20, `engine/tests/unit/test_holdmap.py` |
 | Continuation between neighbours | Each node is started from a solved neighbour, so the mirror solution with every current reversed is never picked next to its twin | `engine/tests/unit/test_holdmap.py` |
-| Jumps of the free-direction solution are flagged | A pair is flagged exactly where the hold of neither node, stepped to the other in 0.5 mm steps on its own branch, arrives at a hold as good as the one found there; a hold at the limit is not compared with one over it; a commanded ball has none | Gate G20 |
+| Jumps of the free-direction solution are flagged | On three lines of the cube at 20 A a pair is flagged exactly where the hold of neither node, stepped to the other in 0.5 mm steps on its own branch, arrives at a hold as good as the one found there; a pair whose followed branch ends at the limit is flagged; a hold at the limit is not compared with one over it; a commanded ball has none. On the cube's scorecard lattice 136 of the 152 jumps found in 0.26 mm steps are flagged, and no connected pair | Gate G20; the comparison in 0.26 mm steps was run once and is not a test |
 | Ball-centre region and coil keep-out | Region ±41.45 mm and keep-out ±55.8 mm for the default workspace and ball; margins in the scene document; both drawn; a winding inside the keep-out is named and flags the scorecard | `engine/tests/unit/test_region.py`, `api/tests/test_maps.py`, `web/e2e/score.spec.ts` |
 | Layouts that miss the limit are ranked and flagged | `over_current` positions enter with the least power ignoring the limit and the least peak current; the rank key can put full coverage first | Gate G21, `engine/tests/unit/test_holdmap.py` |
 | Slice maps | Held or not, peak current, total power, fall-away time, force reserve, \|B\| at the ball, one cell per position; a click puts the ball there | `web/e2e/score.spec.ts`, `web/tests/holdmap.test.ts` |
@@ -201,12 +201,18 @@ Known limits:
   the limit ignored (M3).
 - The reserve on a scorecard is on 6 directions at every second position along each axis, and on a slice
   map on 6 directions at every position. The hold panel's 26 directions can give somewhat less (M5).
-- Jump flags depend on the lattice: a change of branch and its return between two nodes is not seen, and a
-  coarse lattice can flag a pair whose holds connect through positions in between (M4).
+- The least-power hold of a free ball is broken up: on the cube's scorecard lattice (nodes 20.7 mm apart)
+  nearly half of the neighbouring pairs are jumps. The power and current figures are for holding still at
+  each position, not for moving between them.
+- Jump flags are a lower bound and not exact to the pair (M4). A branch that ends and one that begins
+  within one 5 mm step of the check are taken for one, and a change of branch and its return between two
+  nodes is not seen. For the eight corner coils about 16 of the 86 flagged pairs are connected when followed
+  in 0.26 mm steps, and the count moves by one or two pairs with rounding.
 - At positions where equal-power holds form a family (Stage 2), the peak current is that of the member
   found, so a map of peak current is not exactly symmetric there.
-- A scorecard of 125 positions takes about 15 s, a 9 × 9 slice map 4 s to 5 s without the reserve and 8 s
-  with it. About half of a scorecard's time is the jump check. Dragging is not followed; an edit while a
+- A scorecard of 125 positions takes about 27 s for the cube and 18 s for the eight corner coils, a 9 × 9
+  slice map 6 s to 9 s without the reserve and about 4 s more with it. About two thirds of the cube's
+  scorecard time is the jump check. Dragging is not followed; an edit while a
   score is running abandons it and starts again.
 - The hold limits, the lattice size and the kept reference are view settings: they are not saved in the
   scene document. The reference is lost on reload.

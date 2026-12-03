@@ -97,7 +97,7 @@ are in the workspace's properties.
 ### Score a layout and move coils
 
 1. Load "Six-coil cube" and press "Score layout" in the toolbar. A ball is added if the scene has none.
-   After about 15 s the Layout score panel reads: worst-case power 127.8 W, flagged; held within 5 A at
+   After about half a minute the Layout score panel reads: worst-case power 127.8 W, flagged; held within 5 A at
    108 of 125 positions; and a table with the worst and the median of power, peak current, fall-away
    time, force reserve and |B|. "go" in a row puts the ball where that quantity is worst.
 2. Select a coil in the scene tree and change its position, axis or winding in the properties panel. The

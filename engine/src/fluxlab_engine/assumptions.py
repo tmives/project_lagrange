@@ -97,11 +97,13 @@ MAP_ASSUMPTIONS: tuple[Assumption, ...] = (
                      "power is the least found with the limit ignored and its peak current the least found that "
                      "balances, so that a layout which misses the limit can still be ranked.",
                "Reading the worst-case power of a flagged layout as achievable: it is not, at that limit."),
-    Assumption("M4", "A jump is flagged between two neighbouring nodes when the hold at neither, followed to the "
-                     "other without leaving its solution branch, arrives at the hold found there. Only a ball "
-                     "that is free to turn has more than one branch.",
-               "A branch change and its return between two nodes, which is not seen. A coarse lattice can also "
-               "flag a pair whose holds would connect through positions in between."),
+    Assumption("M4", "A jump is flagged between two neighbouring nodes when the hold of neither is carried to "
+                     "the other, in four steps that can each be retraced, onto a hold as good as the best found "
+                     "there. Only a ball that is free to turn has more than one branch.",
+               "A branch that ends and another that begins within one step are taken for one, so the flags "
+               "are a lower bound: on the 5 x 5 x 5 lattice of the six-coil cube 136 of the 152 jumps found in "
+               "0.26 mm steps. A branch change and its return between two nodes is not seen. For a few pairs "
+               "the outcome depends on rounding."),
     Assumption("M5", "On a map the force reserve is evaluated on 6 directions (the axes) unless more are asked "
                      "for, and a scorecard may evaluate it on a subset of its nodes. Fewer directions never "
                      "give a lower figure than more.",

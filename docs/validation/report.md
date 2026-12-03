@@ -68,15 +68,15 @@ Measured by this run (x86_64, Linux, 4 CPUs), single process, best of several ru
 
 | Workload | Time |
 |---|---|
-| Single coil, 128 × 128 slice ±80 mm: geometry changed (basis computed) | 359.55 ms |
+| Single coil, 128 × 128 slice ±80 mm: geometry changed (basis computed) | 347.51 ms |
 | Single coil, 128 × 128 slice ±80 mm: current, polarity or enable changed (cached basis) | 0.05 ms |
 | Single coil, 128 × 128 slice ±80 mm: validity masks | 0.85 ms |
-| Single coil: probe, one point with per-coil breakdown | 0.82 ms |
-| Six-coil cube, 128 × 128 slice ±190 mm: geometry changed (basis computed) | 380.54 ms |
+| Single coil: probe, one point with per-coil breakdown | 0.83 ms |
+| Six-coil cube, 128 × 128 slice ±190 mm: geometry changed (basis computed) | 363.85 ms |
 | Six-coil cube, 128 × 128 slice ±190 mm: current, polarity or enable changed (cached basis) | 0.25 ms |
-| Six-coil cube, 128 × 128 slice ±190 mm: validity masks | 5.16 ms |
-| Six-coil cube: probe, one point with per-coil breakdown | 4.48 ms |
-| Six-coil cube, 128 × 128 slice ±100 mm (a larger share of samples near copper): geometry changed | 977.92 ms |
+| Six-coil cube, 128 × 128 slice ±190 mm: validity masks | 5.03 ms |
+| Six-coil cube: probe, one point with per-coil breakdown | 4.38 ms |
+| Six-coil cube, 128 × 128 slice ±100 mm (a larger share of samples near copper): geometry changed | 957.97 ms |
 
 Six-coil slice from the cached basis versus direct summation: maximum difference 2.4e-15 of the peak field.
 
@@ -111,12 +111,12 @@ coils, currents, polarity, other start points).
 
 | Preset | Cube side | Lines | Vertices | Closed loops | Ends: bounds / winding / length limit / null | Tables | Table | Trace |
 |---|---|---|---|---|---|---|---|---|
-| Single coil | 160 mm | 48 | 3456 | 0 | 94 / 2 / 0 / 0 | 1 | 406 ms | 28 ms |
-| Opposing pair | 380 mm | 48 | 5434 | 36 | 20 / 4 / 0 / 0 | 1 | 353 ms | 54 ms |
-| Helmholtz pair | 220 mm | 48 | 3556 | 0 | 88 / 8 / 0 / 0 | 1 | 343 ms | 32 ms |
-| Anti-Helmholtz pair | 220 mm | 48 | 5550 | 8 | 36 / 44 / 0 / 0 | 1 | 344 ms | 59 ms |
-| Six-coil cube, gradient | 380 mm | 48 | 6894 | 36 | 6 / 12 / 6 / 0 | 1 | 351 ms | 120 ms |
-| Six-coil cube, uniform_x | 380 mm | 48 | 5942 | 14 | 64 / 4 / 0 / 0 | 1 | 261 ms | 56 ms |
+| Single coil | 160 mm | 48 | 3456 | 0 | 94 / 2 / 0 / 0 | 1 | 342 ms | 28 ms |
+| Opposing pair | 380 mm | 48 | 5434 | 36 | 20 / 4 / 0 / 0 | 1 | 348 ms | 53 ms |
+| Helmholtz pair | 220 mm | 48 | 3556 | 0 | 88 / 8 / 0 / 0 | 1 | 342 ms | 31 ms |
+| Anti-Helmholtz pair | 220 mm | 48 | 5550 | 8 | 36 / 44 / 0 / 0 | 1 | 341 ms | 58 ms |
+| Six-coil cube, gradient | 380 mm | 48 | 6894 | 36 | 6 / 12 / 6 / 0 | 1 | 344 ms | 117 ms |
+| Six-coil cube, uniform_x | 380 mm | 48 | 5942 | 14 | 64 / 4 / 0 / 0 | 1 | 258 ms | 55 ms |
 
 The plan's budget for field lines is 1 s; the prototype tracer took about 5 s for the six-coil cube.
 
@@ -202,12 +202,12 @@ levitation.
 
 | Workload | Time |
 |---|---|
-| Single coil above the ball, force map on a 15 × 15 slice ±160 mm: geometry changed (field and gradient basis computed) | 7.84 ms |
-| Single coil above the ball, force map on a 15 × 15 slice ±160 mm: current or ball changed (cached basis) | 0.18 ms |
-| Single coil above the ball: force on the ball where it is, with per-coil shares | 0.92 ms |
-| Six-coil cube, force map on a 15 × 15 slice ±160 mm: geometry changed (field and gradient basis computed) | 36.11 ms |
-| Six-coil cube, force map on a 15 × 15 slice ±160 mm: current or ball changed (cached basis) | 0.53 ms |
-| Six-coil cube: force on the ball where it is, with per-coil shares | 5.00 ms |
+| Single coil above the ball, force map on a 15 × 15 slice ±160 mm: geometry changed (field and gradient basis computed) | 7.78 ms |
+| Single coil above the ball, force map on a 15 × 15 slice ±160 mm: current or ball changed (cached basis) | 0.17 ms |
+| Single coil above the ball: force on the ball where it is, with per-coil shares | 0.90 ms |
+| Six-coil cube, force map on a 15 × 15 slice ±160 mm: geometry changed (field and gradient basis computed) | 35.93 ms |
+| Six-coil cube, force map on a 15 × 15 slice ±160 mm: current or ball changed (cached basis) | 0.54 ms |
+| Six-coil cube: force on the ball where it is, with per-coil shares | 4.94 ms |
 
 ## Holding the ball (G16–G19)
 
@@ -295,10 +295,10 @@ The hold at (20, 10, −10) mm with the cube wound with other turn counts, limit
 
 | Workload | Time |
 |---|---|
-| Six-coil cube, hold at the centre, free ball, with the 26-direction force reserve | 125.9 ms |
-| Six-coil cube, hold at the centre, free ball, without the reserve | 17.8 ms |
-| Six-coil cube, hold at the centre, commanded along Z, with the reserve | 53.4 ms |
-| Six-coil cube, hold at a new position (field, gradient and second-derivative basis computed), without the reserve | 21.0 ms |
+| Six-coil cube, hold at the centre, free ball, with the 26-direction force reserve | 123.7 ms |
+| Six-coil cube, hold at the centre, free ball, without the reserve | 17.3 ms |
+| Six-coil cube, hold at the centre, commanded along Z, with the reserve | 52.6 ms |
+| Six-coil cube, hold at a new position (field, gradient and second-derivative basis computed), without the reserve | 20.4 ms |
 
 ## Maps and the layout scorecard (G20, G21)
 
@@ -322,7 +322,7 @@ over the nodes. Below: 5 × 5 × 5 nodes, faces included, the default ball free 
 | \|B\| at the ball [mT] | 0.5 | 1.355 | 0.5 | 0.6056 |
 | Force reserve [× weight] | 0.696 | 1.25 | 0.0185 | 0.701 |
 | Reserve below 0.5 × weight | 0 of 23 | | 8 of 23 | |
-| Jumps of the hold between neighbouring nodes | 23 of 300 pairs | | 10 of 300 pairs | |
+| Jumps of the hold between neighbouring nodes | 136 of 300 pairs | | 87 of 300 pairs | |
 | Flags | over_current | | over_current, reserve_short | |
 
 The worst is the largest power and peak current, the shortest time constant and the smallest field and
@@ -360,17 +360,22 @@ lattice of gate G19, ±40 mm, has a worst case of 32 W for the same coils.
 ### Jumps (G20)
 
 For a ball that is free to turn, the least-power hold can change solution branch between two neighbouring
-nodes. A pair is flagged when the hold of neither node, followed to the other without leaving its branch,
-arrives at a hold as good as the one found there. Gate G20 checks the flags against the definition, by
-stepping the hold of one node to the other in 0.5 mm steps. On the cube's 5 × 5 × 5 lattice at 5 A, 23 of 300 pairs are flagged; at 20 A, where the limit shapes almost no hold, 44 of 300.
+nodes. A pair is flagged when the hold of neither node is carried to the other, in four steps that can each
+be retraced, onto a hold as good as the one found there. Gate G20 checks the flags against the definition
+on lines of the cube, by stepping the hold of one node to the other in 0.5 mm steps. On the cube's
+5 × 5 × 5 lattice at 5 A, 136 of 300 pairs are flagged; at 20 A, where the limit shapes almost no hold, 144 of 300. For the eight corner coils at 5 A it is 87 of 300.
+
+The flags are a lower bound and the counts are not exact to the pair (em-model.md §8). In a comparison run
+once, not part of this report, following every pair of the cube's lattice in 0.26 mm steps found 152 jumps;
+the 136 flagged at the time were all among them.
 
 | Workload | Time |
 |---|---|
-| Six-coil cube, map on a 9 × 9 cut of the region, without the reserve (cached basis) | 4.5 s |
-| Six-coil cube, the same without the jump check | 4.1 s |
-| Six-coil cube, the same with the reserve on 6 directions at every node | 8.2 s |
-| Six-coil cube, scorecard on 5 × 5 × 5 positions with the reserve at 27 of them | 16.5 s |
-| Eight coils on the corners, scorecard on 5 × 5 × 5 positions with the reserve at 27 of them | 16.3 s |
+| Six-coil cube, map on a 9 × 9 cut of the region, without the reserve (cached basis) | 6.2 s |
+| Six-coil cube, the same without the jump check | 4.0 s |
+| Six-coil cube, the same with the reserve on 6 directions at every node | 9.8 s |
+| Six-coil cube, scorecard on 5 × 5 × 5 positions with the reserve at 27 of them | 27.2 s |
+| Eight coils on the corners, scorecard on 5 × 5 × 5 positions with the reserve at 27 of them | 17.8 s |
 
 ## Not yet validated
 

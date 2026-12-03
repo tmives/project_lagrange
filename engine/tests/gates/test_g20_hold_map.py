@@ -15,6 +15,14 @@ hold followed from either node of such a pair costs 35 % and 49 % more than
 the best at the other. For every other pair it arrives at the best hold.
 A line along Z at x = -41.45 mm, y = 10 mm has two such pairs as well.
 
+On the bottom face of the region the branches are closer together than the
+nodes of a scorecard. On the line y = -20.7 mm, z = -41.45 mm, sampled every
+20.7 mm, every pair of neighbours is a jump: the hold followed from a node
+costs between 2 and 23 times the best at the next. Within 5 A the followed
+branch ends at the limit on the way and a local solve drops from it onto
+another, in places onto the best one; the pairs are flagged all the same,
+because a step that cannot be retraced does not count as following.
+
 With the 5 A limit the ball stands upright on the vertical axis except at
 z = -27.6 mm, where the best hold within the limit has it lying down: a jump
 on each side of that node.
@@ -98,16 +106,18 @@ def _followed(start, a, b, limits, step=0.0005):
 @pytest.mark.parametrize("lower,upper,counts,jumps,turns", [
     ((-REACH, 0, -0.02), (REACH, 0, -0.02), (13, 1, 1), [3, 8], 66.85),
     ((-REACH, 0.01, -REACH), (-REACH, 0.01, REACH), (1, 1, 13), [5, 10], None),
+    ((-REACH, -REACH / 2, -REACH), (REACH, -REACH / 2, -REACH), (5, 1, 1), [0, 1, 2, 3], None),
 ])
 def test_jumps_are_where_a_followed_hold_is_not_the_best(lower, upper, counts, jumps, turns):
     limits = HoldLimits(20.0)
     m = hold_map(CUBE, BALL, NodeGrid(lower, upper, counts), limits=limits)
     assert m.feasible.all() and not m.limit_active.any()
-    flagged = np.zeros(13, dtype=bool)
+    nodes = m.status.size
+    flagged = np.zeros(nodes, dtype=bool)
     for first in jumps:
         flagged[[first, first + 1]] = True
     np.testing.assert_array_equal(m.jump.ravel(), flagged)
-    assert (m.n_jump_pairs, m.n_pairs) == (2, 12)
+    assert (m.n_jump_pairs, m.n_pairs) == (len(jumps), nodes - 1)
     if turns is not None:
         turn = _turn(m)
         np.testing.assert_allclose(turn[jumps], turns, atol=0.05)
@@ -116,7 +126,7 @@ def test_jumps_are_where_a_followed_hold_is_not_the_best(lower, upper, counts, j
     points = m.points.reshape(-1, 3)
     currents = m.currents.reshape(-1, 6)
     power = m.power.ravel()
-    for first in range(12):
+    for first in range(nodes - 1):
         for a, b in ((first, first + 1), (first + 1, first)):
             arrived = _followed(currents[a], points[a], points[b], limits)
             if first in jumps:
@@ -138,6 +148,32 @@ def test_jumps_on_the_vertical_axis_within_5_A():
     free = hold_map(CUBE, BALL, NodeGrid((0, 0, -REACH), (0, 0, REACH), (1, 1, 13)), limits=HoldLimits(20.0))
     np.testing.assert_allclose(np.abs(_direction(free)[:, 2]), 1.0, atol=1e-6)
     assert free.n_jump_pairs == 0
+
+
+def test_a_branch_that_ends_at_the_limit_is_a_jump():
+    # The bottom-face line of the test above, within 5 A. All five nodes are held with no coil at the limit,
+    # at the same currents as with 20 A, so the jumps are the same four.
+    line = NodeGrid((-REACH, -REACH / 2, -REACH), (REACH, -REACH / 2, -REACH), (5, 1, 1))
+    m = hold_map(CUBE, BALL, line)
+    loose = hold_map(CUBE, BALL, line, limits=HoldLimits(20.0))
+    assert m.feasible.all() and not m.limit_active.any()
+    np.testing.assert_allclose(m.power, loose.power, rtol=1e-6)
+    assert m.jump.all() and (m.n_jump_pairs, m.n_pairs) == (4, 4)
+
+    # The hold followed from the second node toward the third meets the limit on the way. In 0.26 mm steps
+    # the local solve then either finds no hold or leaves the branch, by a change of the currents of more
+    # than half their size in one step. Where it lands is not the hold that was followed, so landing on the
+    # best hold of the third node would not make the pair connected.
+    points, currents = m.points.reshape(-1, 3), m.currents.reshape(-1, 6)
+    near, largest, step = currents[1], 0.0, None
+    for k in range(1, 81):
+        step = hold_solve(CUBE, BALL, position=points[1] + (points[2] - points[1]) * k / 80, near=near,
+                          search="local", reserve=False)
+        if step.status != "feasible":
+            break
+        largest = max(largest, float(np.abs(step.currents - near).max() / np.abs(near).max()))
+        near = step.currents
+    assert step is not None and (step.status != "feasible" or largest > 0.5)
 
 
 def test_a_hold_at_the_limit_is_not_compared_with_one_over_it():

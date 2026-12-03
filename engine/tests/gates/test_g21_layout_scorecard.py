@@ -15,12 +15,19 @@ directions at every second node (27 nodes).
     time constant, worst   9.2 ms           12.1 ms
     reserve, worst         0.70 x weight    0.02 x weight
     reserve, median        1.25 x weight    0.70 x weight
-    jump pairs             23 of 300        10 of 300
+    jump pairs, about      136 of 300       86 of 300
 
 Neither holds everywhere within 5 A, so both are flagged; they are ranked all
 the same. The corner coils need less at their worst position and would cover
 the region at 6 A, where the cube needs 11.4 A; the cube needs a third of
 the power at the median position and has the reserve the corner coils lack.
+
+Nearly half of the neighbouring pairs of the cube are jumps: 20.7 mm apart,
+the least-power holds are often on different solution branches. The jump
+count is not exact to the pair. Where a branch ends close to a node, whether
+a step of the check arrives depends on rounding, and the count has differed
+by one or two between Python versions and under a shift of the coils by
+1e-13 m. It is checked within a band.
 
 The worst positions of the cube are on the lower side edges of the region,
 next to two windings, and the power there is steep: the same solve on the
@@ -67,7 +74,7 @@ def test_cube_scorecard(cube):
     assert s.reserve.median / s.weight == pytest.approx(1.251, abs=0.03)
     assert s.frozen_reserve.worst == pytest.approx(0.0, abs=1e-6 * s.weight)
     assert s.n_reserve_short == 0 and s.reserve_met is True
-    assert (s.n_jump_pairs, s.n_jump_positions, s.n_pairs) == (23, 36, 300)
+    assert s.n_pairs == 300 and 128 <= s.n_jump_pairs <= 144 and 95 <= s.n_jump_positions <= 107
     assert s.flags == ("over_current",) and not s.full_coverage
     assert s.objective == s.power.worst
 
@@ -84,7 +91,7 @@ def test_corner_coils_scorecard(corners):
     assert s.reserve.worst / s.weight == pytest.approx(0.018, abs=0.03)
     assert s.reserve.median / s.weight == pytest.approx(0.701, abs=0.03)
     assert s.n_reserve_short == 8 and s.reserve_met is False
-    assert (s.n_jump_pairs, s.n_jump_positions, s.n_pairs) == (10, 20, 300)
+    assert s.n_pairs == 300 and 78 <= s.n_jump_pairs <= 94 and 70 <= s.n_jump_positions <= 83
     assert s.flags == ("over_current", "reserve_short")
 
 

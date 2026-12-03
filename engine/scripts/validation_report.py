@@ -1115,12 +1115,18 @@ def main() -> None:
         "### Jumps (G20)",
         "",
         "For a ball that is free to turn, the least-power hold can change solution branch between two neighbouring",
-        "nodes. A pair is flagged when the hold of neither node, followed to the other without leaving its branch,",
-        "arrives at a hold as good as the one found there. Gate G20 checks the flags against the definition, by",
-        "stepping the hold of one node to the other in 0.5 mm steps. On the cube's 5 × 5 × 5 lattice at "
-        f"{maps['limits'].max_current:g} A, {maps['layouts'][0]['card'].n_jump_pairs} of "
+        "nodes. A pair is flagged when the hold of neither node is carried to the other, in four steps that can each",
+        "be retraced, onto a hold as good as the one found there. Gate G20 checks the flags against the definition",
+        "on lines of the cube, by stepping the hold of one node to the other in 0.5 mm steps. On the cube's",
+        f"5 × 5 × 5 lattice at {maps['limits'].max_current:g} A, {maps['layouts'][0]['card'].n_jump_pairs} of "
         f"{maps['layouts'][0]['card'].n_pairs} pairs are flagged; at 20 A, where the limit shapes almost no hold, "
-        f"{maps['loose'].n_jump_pairs} of {maps['loose'].n_pairs}.",
+        f"{maps['loose'].n_jump_pairs} of {maps['loose'].n_pairs}. For the eight corner coils at "
+        f"{maps['limits'].max_current:g} A it is {maps['layouts'][1]['card'].n_jump_pairs} of "
+        f"{maps['layouts'][1]['card'].n_pairs}.",
+        "",
+        "The flags are a lower bound and the counts are not exact to the pair (em-model.md §8). In a comparison run",
+        "once, not part of this report, following every pair of the cube's lattice in 0.26 mm steps found 152 jumps;",
+        "the 136 flagged at the time were all among them.",
         "",
         "| Workload | Time |",
         "|---|---|",

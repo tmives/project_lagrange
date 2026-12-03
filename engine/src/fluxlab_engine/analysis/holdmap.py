@@ -18,12 +18,23 @@ Two things tie neighbouring nodes together.
   where another solution branch becomes the cheaper one, or the only one
   within the current limit, the currents and the ball's direction change
   abruptly between two neighbouring positions, and a ball carried across
-  would have to turn. For every pair of neighbouring nodes the hold of each
-  is followed to the other without leaving its branch (`follow_hold`), in
-  one step and, if that fails, in a few short ones. If it arrives at a hold
-  as good as the best found there, the best hold is reachable from the
-  neighbour. If that fails in both directions, the pair is a jump and both
-  nodes are flagged. A commanded ball has one solution and no jumps.
+  would have to turn. For every pair of neighbouring nodes the hold of one
+  is carried to the other in a few short steps without leaving its branch
+  (`follow_hold`, a local solve started from the hold of the step before).
+  A local solve whose branch ends does not always fail: it can land on
+  another branch, so every step is also followed back, and a step that
+  does not return to where it started counts as leaving the branch. If the
+  hold arrives at one as good as the best found at the other node, the
+  pair is connected. If neither node's hold is carried to the other this
+  way, the pair is a jump and both nodes are flagged. A commanded ball has
+  one solution and no jumps.
+
+  The steps are a few millimetres long, not infinitesimal. A branch that
+  ends and one that begins inside the same step are taken for one, so the
+  flags are a lower bound: against the same test in 0.26 mm steps on the
+  5 x 5 x 5 lattice of the six-coil cube, 136 of 152 jumps are flagged and
+  no connected pair is. Where a branch ends close to a node the outcome of
+  a step can depend on rounding, so the count is not exact to the pair.
 
   Holds are compared like with like. Between two held nodes the hold is
   followed within the current limit, and between two nodes over the limit
@@ -82,7 +93,7 @@ _SAME_HOLD = 1e-3
 # found. Where the layout is symmetric about a plane through the position,
 # the best hold comes in mirrored pairs of equal power.
 _AS_GOOD = 1e-5
-# Steps in which a hold is followed from one node to the next before the pair is called a jump.
+# Steps in which a hold is carried from one node to the next.
 _FOLLOW_STEPS = 4
 
 #: Index of a node in a lattice: (k, j, i) along z, y and x.
@@ -218,7 +229,7 @@ class HoldMap:
     status: np.ndarray  # uint8 codes, see STATUS_NAMES
     limit_active: np.ndarray  # bool: held only with at least one coil at the current limit
     reduced_accuracy: np.ndarray  # bool
-    jump: np.ndarray  # bool: the best hold here is not reached from a neighbouring node, nor the reverse
+    jump: np.ndarray  # bool: the best hold here is not carried to a neighbouring node, nor that node's to here
     currents: np.ndarray  # (..., n_coils) [A]; NaN without a balance, 0 for coils not used
     peak_current: np.ndarray  # [A]: largest |current|; over the limit, the least peak found that balances
     max_current: np.ndarray  # [A]: largest |current| of `currents`
@@ -437,20 +448,7 @@ def hold_map(coils: Sequence[CircularCoil], target: MagneticSphere, grid: NodeGr
     # Pairs of neighbouring nodes whose holds do not continue into each other.
     jump = np.zeros(n, dtype=bool)
     n_pairs = n_jump_pairs = 0
-    suspects: list[tuple[int, int]] = []
-
-    def arrives(start: np.ndarray | None, b: int, b_at: np.ndarray, g_at: np.ndarray) -> bool:
-        """Does a hold followed to node b arrive at one as good as the best found there?"""
-        if start is None:
-            return False
-        arrived = follow_hold(coils, target, limits, b_at, g_at, start, within_limit=status[b] == FEASIBLE,
-                              gravity=gravity, resistivity=resistivity)
-        if arrived is None:
-            return False
-        if _same_hold(arrived, currents[b]):
-            return True
-        return float(resistance @ arrived[list(used)] ** 2) <= power[b] * (1 + _AS_GOOD)
-
+    pairs: list[tuple[int, int]] = []
     for axis in range(3):
         if shape[axis] < 2:
             continue
@@ -468,17 +466,11 @@ def hold_map(coils: Sequence[CircularCoil], target: MagneticSphere, grid: NodeGr
             if any(status[a] == OVER_CURRENT and limit_active[b] for a, b in ((p, q), (q, p))):
                 # A hold shaped by the current limit beside one that ignores it: not the same question.
                 continue
-            stop()
-            # One step from node to node first: most pairs pass it.
-            if not (arrives(currents[p], q, b_unit[:, q], g_unit[:, q])
-                    or arrives(currents[q], p, b_unit[:, p], g_unit[:, p])):
-                suspects.append((p, q))
+            pairs.append((p, q))
 
-    if suspects:
-        # The pairs that failed are followed again in short steps, so that a
-        # hold is not lost only because the nodes are far apart.
+    if pairs:
         fractions = np.arange(1, _FOLLOW_STEPS) / _FOLLOW_STEPS
-        between = np.array([[flat[p] + f * (flat[q] - flat[p]) for f in fractions] for p, q in suspects])
+        between = np.array([[flat[p] + f * (flat[q] - flat[p]) for f in fractions] for p, q in pairs])
         b_mid = np.zeros((len(used), *between.shape[:2], 3))
         g_mid = np.zeros((len(used), *between.shape[:2], 3, 3))
         for row, k in enumerate(used):
@@ -487,21 +479,34 @@ def hold_map(coils: Sequence[CircularCoil], target: MagneticSphere, grid: NodeGr
             assert basis.g_unit is not None
             b_mid[row] = basis.b_unit.reshape(*between.shape[:2], 3)
             g_mid[row] = basis.g_unit.reshape(*between.shape[:2], 3, 3)
-        for pair, (p, q) in enumerate(suspects):
+
+        def cost(hold: np.ndarray) -> float:
+            return float(resistance @ hold[list(used)] ** 2)
+
+        def carried(a: int, b: int, pair: int, mids, within: bool) -> bool:
+            """Is the hold of node a carried to node b, step by step and back, onto a hold as good as the best there?"""
+            stations = [(b_unit[:, a], g_unit[:, a], bool(status[a] == FEASIBLE))]
+            stations += [(b_mid[:, pair, step], g_mid[:, pair, step], within) for step in mids]
+            stations.append((b_unit[:, b], g_unit[:, b], bool(status[b] == FEASIBLE)))
+            at = currents[a]
+            for behind, ahead in zip(stations, stations[1:], strict=False):
+                moved = follow_hold(coils, target, limits, ahead[0], ahead[1], at, within_limit=ahead[2],
+                                    gravity=gravity, resistivity=resistivity)
+                if moved is None:
+                    return False
+                back = follow_hold(coils, target, limits, behind[0], behind[1], moved, within_limit=behind[2],
+                                   gravity=gravity, resistivity=resistivity)
+                if back is None or not (_same_hold(back, at) or abs(cost(back) - cost(at)) <= _AS_GOOD * cost(at)):
+                    # The step cannot be retraced: the solve left the branch it was following.
+                    return False
+                at = moved
+            return _same_hold(at, currents[b]) or cost(at) <= power[b] * (1 + _AS_GOOD)
+
+        mids = range(len(fractions))
+        for pair, (p, q) in enumerate(pairs):
             stop()
             within = bool(status[p] == FEASIBLE and status[q] == FEASIBLE)
-
-            def stepped(a: int, b: int, steps, pair: int = pair, within: bool = within) -> bool:
-                at: np.ndarray | None = currents[a]
-                for step in steps:
-                    if at is None:
-                        return False
-                    at = follow_hold(coils, target, limits, b_mid[:, pair, step], g_mid[:, pair, step], at,
-                                     within_limit=within, gravity=gravity, resistivity=resistivity)
-                return arrives(at, b, b_unit[:, b], g_unit[:, b])
-
-            order = range(len(fractions))
-            if not (stepped(p, q, order) or stepped(q, p, reversed(order))):
+            if not (carried(p, q, pair, mids, within) or carried(q, p, pair, reversed(mids), within)):
                 n_jump_pairs += 1
                 jump[p] = jump[q] = True
 

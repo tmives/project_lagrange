@@ -84,15 +84,29 @@ objective. Only a node with no balance at all makes the objective infinite.
 Each node is solved from scratch and also from the hold of a solved neighbour, outward from the middle of
 the lattice. The mirror solution that continues the neighbour's is kept.
 
-A pair of neighbouring nodes is a jump when the hold of neither, followed to the other on its own solution
-branch, arrives at a hold as good as the best found there. Holds are compared like with like: within the
-limit between two held nodes, with the limit ignored between two nodes over it, and not at all between a
-hold at the limit and one over it.
+A pair of neighbouring nodes is a jump when the hold of neither is carried to the other on its own solution
+branch onto a hold as good as the best found there. The hold is carried in four steps, each a local solve
+from the hold of the step before, and each step is followed back: a step that does not return to where it
+started has left the branch. Holds are compared like with like: within the limit between two held nodes,
+with the limit ignored between two nodes over it, and not at all between a hold at the limit and one over
+it.
 
 - This is a definition by the solver's own local search, checked in gate G20 against following the hold in
-  0.5 mm steps. On the cube at 5 A, 23 of 300 neighbouring pairs of the 5 × 5 × 5 lattice are jumps.
-- Price: about half the time of a scorecard. A coarse lattice can flag a pair whose holds connect through
-  positions in between, and cannot see a branch change that returns between two nodes.
+  0.5 mm steps. On the cube at 5 A, 136 of 300 neighbouring pairs of the 5 × 5 × 5 lattice are jumps, and
+  86 of 300 for the eight corner coils.
+- The step back is what makes the test mean something. A local solve whose branch ends at a fold or at the
+  current limit often lands on another branch, sometimes on the best one. The first version followed the
+  hold without stepping back and called a pair connected if either direction arrived: it flagged 23 pairs
+  on the cube where following in 0.26 mm steps finds 152, and its count changed between Python versions
+  (22, 23 or 24), because where a failing solve lands depends on rounding.
+- The flags are a lower bound: a branch that ends and one that begins within the same 5 mm step are taken
+  for one. On the cube 136 of the 152 are flagged and none wrongly. On the corner coils the fine steps do
+  not separate the cases as cleanly, about 16 of the 86 flagged pairs are connected by that measure, and
+  the count still moves by one or two pairs with rounding. Gate G21 checks the counts within a band.
+- Price: about two thirds of the time of a scorecard of the cube (19 s of 27 s). A branch change that
+  returns between two nodes is not seen.
+- Rejected: following in steps fine enough to be exact. In 0.26 mm steps the cube's scorecard takes about
+  three minutes.
 - Rejected: a threshold on the change of the currents or of the ball's direction between nodes. The turn of
   the ball between two nodes on one branch reaches 6° at a spacing of 7 mm and grows with the spacing, so
   any threshold is a statement about the lattice.
@@ -106,8 +120,9 @@ a slice map asks for it only while the reserve is the quantity shown.
 - Fewer directions never give a lower figure than more, so the scorecard's reserve is an upper bound on the
   26-direction figure of the hold panel. "Reserve short" on a scorecard is therefore reliable; "reserve met"
   is to be confirmed at the worst positions in the hold panel.
-- Cost with these settings: about 15 s for a scorecard of 125 nodes and 4 s to 5 s for a 9 × 9 slice map
-  (8 s with the reserve).
+- Cost with these settings, the jump check of S5 included: 27 s for a scorecard of 125 nodes of the cube
+  and 18 s for the eight corner coils, and 6 s to 9 s for a 9 × 9 slice map (about 4 s more with the
+  reserve).
 
 ### S7. A map is one cancellable request
 
@@ -133,8 +148,14 @@ be studied; this gives Stage 4 an eight-coil starting point and the UI a second 
 - **The objective is steep at the faces of the region.** A search on a coarse lattice can move the worst
   case between nodes instead of removing it. The lattice and the ball clearance are part of what a result
   means.
-- **Cost bounds the search.** A node of a 5 × 5 × 5 scorecard takes about 0.12 s with the jump check and
-  the reduced reserve, and about 0.06 s with neither. That sets how many layouts a search can score.
+- **Cost bounds the search.** A node of a 5 × 5 × 5 scorecard of the cube takes about 0.22 s with the jump
+  check and the reduced reserve, and about 0.06 s with neither. That sets how many layouts a search can
+  score; the jump check does not enter the objective and can be left out of a search (`detect_jumps`).
+- **The least-power hold is broken up.** At the spacing of a scorecard nearly half of the neighbouring
+  positions of the cube have their least-power holds on different branches. A controller that moves the
+  ball cannot follow the least-power hold from position to position; it needs a hold that is continuous
+  over the region, at more power, or a commanded direction of the ball. The scorecard's power figures are
+  for holding still at each position.
 - **The hold limits are still view settings.** A scorecard is computed for the limits sent with the request;
   the scene document does not carry them.
 

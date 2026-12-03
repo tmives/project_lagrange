@@ -331,8 +331,8 @@ found ignoring the limit and `peak_current_A` with the least peak current found,
 is the limit the layout would need to hold everywhere sampled. A volume lattice gives the scorecard of a
 layout; a slice lattice gives a map to draw, and its scorecard is about that cut only.
 
-A map takes seconds: about 0.05 s to 0.15 s per node, and about 0.03 s more per node for the reserve on 6
-directions. If the client closes the connection, the computation stops (the response
+A map takes seconds: about 0.05 s to 0.1 s per node, between half and twice that again for the jump check,
+and about 0.03 s more per node for the reserve on 6 directions. If the client closes the connection, the computation stops (the response
 nobody reads has status 499). The model is in [em-model.md](em-model.md) §8.
 
 ## Configuration
