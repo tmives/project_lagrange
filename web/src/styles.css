@@ -396,6 +396,11 @@ h3 {
   border: 1px dashed var(--text-dim);
 }
 
+.ball-icon {
+  border-radius: 50%;
+  background: linear-gradient(to bottom, #d9534f 50%, #e8eaed 50%);
+}
+
 /* Readouts */
 .derived {
   display: grid;

@@ -55,17 +55,28 @@ def test_model_info_states_assumptions_and_accuracy(client):
     assert body["field_line_accuracy_target"] == 1e-3
 
 
+def test_model_info_states_what_a_force_assumes(client):
+    body = client.get("/api/model").json()
+    assert [a["id"] for a in body["target_assumptions"]] == ["F1", "F2", "F3", "F4", "F5"]
+    assert "Earnshaw" in body["force_statement"] and "not a stable hold" in body["force_statement"]
+    assert body["gravity_m_s2"] == [0, 0, -9.80665]
+    assert body["default_target"] == {
+        "name": "Ball", "position_m": [0, 0, 0], "diameter_m": 0.0127, "remanence_T": 1.3, "density_kg_m3": 7500.0,
+        "moment_A_m2": None, "mass_kg": None, "moment_direction": None}
+
+
 def test_presets_listing(client):
     presets = client.get("/api/presets").json()
-    assert [p["id"] for p in presets] == ["single", "opposing-pair", "helmholtz", "anti-helmholtz", "six-coil-cube"]
-    cube = presets[-1]
+    assert [p["id"] for p in presets] == ["single", "opposing-pair", "helmholtz", "anti-helmholtz", "six-coil-cube",
+                                          "coil-above-ball"]
+    cube = presets[4]
     assert cube["drive_modes"] == ["gradient", "uniform_x", "uniform_y", "uniform_z"]
     assert cube["default_drive_mode"] == "gradient"
-    assert all(p["drive_modes"] == [] and p["default_drive_mode"] is None for p in presets[:-1])
+    assert all(p["drive_modes"] == [] and p["default_drive_mode"] is None for p in presets if p is not cube)
 
 
 @pytest.mark.parametrize("preset_id,n_coils", [("single", 1), ("opposing-pair", 2), ("helmholtz", 2),
-                                                ("anti-helmholtz", 2), ("six-coil-cube", 6)])
+                                                ("anti-helmholtz", 2), ("six-coil-cube", 6), ("coil-above-ball", 1)])
 def test_presets_are_valid_scenes_in_a_4_inch_workspace(client, preset_id, n_coils):
     scene = client.get(f"/api/presets/{preset_id}").json()
     assert scene["schema_version"] == 1

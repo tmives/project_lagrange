@@ -11,10 +11,10 @@ from fluxlab_api import schema as S
 from fluxlab_api.convert import SceneError, scene_from_engine, scene_to_engine
 from fluxlab_engine import presets as P
 
-UNIT_SUFFIXES = ("_m", "_A", "_T", "_ms")
+UNIT_SUFFIXES = ("_m", "_A", "_T", "_ms", "_kg", "_kg_m3", "_A_m2", "_N", "_N_m", "_T_per_m", "_m_s2")
 # Float-valued fields that are genuinely dimensionless.
 DIMENSIONLESS = {"u", "v", "orientation_quat_xyzw", "max_rel_deviation", "accuracy_target",
-                 "reduced_accuracy_fraction", "tolerance", "field_line_accuracy_target"}
+                 "reduced_accuracy_fraction", "tolerance", "field_line_accuracy_target", "moment_direction"}
 
 
 def _models() -> list[type[BaseModel]]:
@@ -90,6 +90,44 @@ def test_invalid_coil_values_are_rejected_by_the_schema(path, value):
     doc["coils"][0][path[0]][path[1]] = value
     with pytest.raises(ValidationError):
         S.Scene.model_validate(doc)
+
+
+def _ball() -> dict:
+    return {"name": "Ball", "position_m": [0, 0, 0], "diameter_m": 0.0127, "remanence_T": 1.3,
+            "density_kg_m3": 7500.0}
+
+
+def test_target_is_optional_and_round_trips():
+    doc = _scene_dict()
+    assert doc["target"] is None
+    del doc["target"]
+    assert S.Scene.model_validate(doc).target is None  # documents saved before the ball existed
+
+    full = {**_ball(), "moment_A_m2": 1.05, "mass_kg": 0.0079, "moment_direction": [0, 0, 2]}
+    scene = S.Scene.model_validate({**doc, "target": full})
+    engine = scene_to_engine(scene)
+    assert engine.target is not None
+    assert engine.target.moment == 1.05 and engine.target.mass == 0.0079 and not engine.target.is_free
+    again = scene_from_engine(engine, None, [c.id for c in scene.coils])
+    assert again.target is not None and again.target.moment_direction == (0.0, 0.0, 1.0)
+    assert again.target.model_dump(exclude={"moment_direction"}) == scene.target.model_dump(
+        exclude={"moment_direction"})
+
+
+@pytest.mark.parametrize("field,value", [
+    ("diameter_m", 0.0), ("diameter_m", -0.01), ("remanence_T", 0.0), ("density_kg_m3", math.nan),
+    ("moment_A_m2", 0.0), ("mass_kg", -1.0), ("position_m", [0, 0]), ("moment_direction", [0, math.inf, 0]),
+    ("diameter", 0.0127),
+])
+def test_invalid_target_values_are_rejected_by_the_schema(field, value):
+    with pytest.raises(ValidationError):
+        S.Scene.model_validate({**_scene_dict(), "target": {**_ball(), field: value}})
+
+
+def test_a_target_without_a_direction_to_point_in_is_a_scene_error():
+    doc = S.Scene.model_validate({**_scene_dict(), "target": {**_ball(), "moment_direction": [0, 0, 0]}})
+    with pytest.raises(SceneError, match="direction"):
+        scene_to_engine(doc)
 
 
 def test_duplicate_coil_ids_are_rejected():

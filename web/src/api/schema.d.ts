@@ -54,6 +54,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/compute/force-arrows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Compute Force Arrows
+         * @description Force on the scene's ball with its centre at each point of a lattice (a plane or a box), as a binary frame.
+         *
+         *     Shows where the coils would push the ball if it were there. Each coil's
+         *     unit-current field and gradient on the lattice are cached, so requests
+         *     that change only currents, polarity, enabled states or the ball's
+         *     magnetisation and mass are a weighted sum.
+         */
+        post: operations["compute_force_arrows_api_compute_force_arrows_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/compute/slice": {
         parameters: {
             query?: never;
@@ -103,7 +128,7 @@ export interface paths {
         };
         /**
          * Model
-         * @description Assumptions and accuracy statement behind every field value.
+         * @description Assumptions and accuracy statement behind every field value and every force on the ball.
          */
         get: operations["model_api_model_get"];
         put?: never;
@@ -162,10 +187,13 @@ export interface paths {
         put?: never;
         /**
          * Probe Field
-         * @description B at arbitrary points: combined, per coil, and validity flags. Float64, SI.
+         * @description B and its gradient at arbitrary points: combined, per coil, and validity flags. Float64, SI.
          *
          *     A point inside a winding gets null instead of a number, for the total and
          *     for every coil: the model has no meaningful value there.
+         *
+         *     If the scene has a ball, the response also gives the force and torque on
+         *     it with its centre at each point.
          */
         post: operations["probe_field_api_probe_post"];
         delete?: never;
@@ -228,7 +256,7 @@ export interface paths {
          * @description Check a scene against the schema and the engine's model constraints.
          *
          *     Returns the scene unchanged apart from normalising orientation
-         *     quaternions. The server stores nothing.
+         *     quaternions and the ball's moment direction. The server stores nothing.
          */
         post: operations["validate_scene_api_scene_validate_post"];
         delete?: never;
@@ -691,6 +719,99 @@ export interface components {
             /** N Valid */
             n_valid: number;
         };
+        /**
+         * ForceArrowsHeader
+         * @description JSON header of a binary force-arrow frame (see `fluxlab_api.encoding`).
+         *
+         *     Arrays, one entry per sample in C order of `shape`: `points_m` float32
+         *     [n, 3], the ball's centre; `F_N` float32 [n, 3] and `F_mag_N` float32
+         *     [n], the force on the ball there; and `mask` uint8 [n] with bit 0 = the
+         *     ball would touch a winding (no value), bit 1 = reduced accuracy and bit
+         *     2 = the ball has no direction there (field null; no value).
+         */
+        ForceArrowsHeader: {
+            /**
+             * Active Coil Ids
+             * @description Coils summed into this result; empty means no active sources
+             */
+            active_coil_ids: string[];
+            /** Arrays */
+            arrays: components["schemas"]["ArraySpec"][];
+            /** @description The sampled box, or null for a plane */
+            box: components["schemas"]["Box"] | null;
+            compute: components["schemas"]["FieldCompute"];
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "force_arrows";
+            /** @description The sampled plane, or null for a box */
+            plane: components["schemas"]["Plane"] | null;
+            /**
+             * Quantity
+             * @description net: magnetic force plus weight; magnetic: the coils' force alone
+             * @enum {string}
+             */
+            quantity: "net" | "magnetic";
+            /**
+             * Shape
+             * @description [n_v, n_u] on a plane, [n_z, n_y, n_x] in a box
+             */
+            shape: number[];
+            /**
+             * Spacing M
+             * @description Smallest distance between neighbouring samples
+             */
+            spacing_m: number;
+            stats: components["schemas"]["ForceStats"];
+            target: components["schemas"]["TargetProperties"];
+            /**
+             * Units
+             * @constant
+             */
+            units: "N";
+        };
+        /**
+         * ForceArrowsRequest
+         * @description Force on the scene's ball, with its centre at each point of a lattice.
+         */
+        ForceArrowsRequest: {
+            /** @description Sample a 3D lattice; exclusive with `plane` */
+            box?: components["schemas"]["Box"] | null;
+            /**
+             * Coil Ids
+             * @description Restrict the field to these coils (per-coil view); null means all enabled coils
+             */
+            coil_ids?: string[] | null;
+            /** @description Sample a planar grid; exclusive with `box` */
+            plane?: components["schemas"]["Plane"] | null;
+            /**
+             * Quantity
+             * @description net: magnetic force plus weight; magnetic: the coils' force alone
+             * @default net
+             * @enum {string}
+             */
+            quantity: "net" | "magnetic";
+            scene: components["schemas"]["Scene"];
+        };
+        /** ForceStats */
+        ForceStats: {
+            /** F Mag Max N */
+            F_mag_max_N: number | null;
+            /**
+             * F Mag Min N
+             * @description Minimum |F| over valid samples; null if there are none
+             */
+            F_mag_min_N: number | null;
+            /** N Orientation Undefined */
+            n_orientation_undefined: number;
+            /** N Reduced Accuracy */
+            n_reduced_accuracy: number;
+            /** N Touching Winding */
+            n_touching_winding: number;
+            /** N Valid */
+            n_valid: number;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -721,11 +842,24 @@ export interface components {
             accuracy_target: number;
             /** Assumptions */
             assumptions: components["schemas"]["AssumptionInfo"][];
+            /** @description The default ball, at the origin */
+            default_target: components["schemas"]["Target"];
             /**
              * Field Line Accuracy Target
              * @description Relative accuracy target of the tabulated field that field lines are traced on
              */
             field_line_accuracy_target: number;
+            /** Force Statement */
+            force_statement: string;
+            /**
+             * Gravity M S2
+             * @description Gravitational acceleration in the world frame
+             */
+            gravity_m_s2: [
+                number,
+                number,
+                number
+            ];
             quadrature: components["schemas"]["QuadratureInfo"];
             /**
              * Reduced Accuracy Fraction
@@ -734,6 +868,11 @@ export interface components {
             reduced_accuracy_fraction: number;
             /** Result Statement */
             result_statement: string;
+            /**
+             * Target Assumptions
+             * @description What is assumed, on top of `assumptions`, when a force or torque on the ball is shown
+             */
+            target_assumptions: components["schemas"]["AssumptionInfo"][];
         };
         /**
          * Plane
@@ -842,6 +981,27 @@ export interface components {
              */
             active_coil_ids: string[];
             /**
+             * Grad B T Per M
+             * @description Gradient of the total field per point, entry [i][j] = dB_i/dx_j; symmetric and trace-free; null where the point is inside a winding
+             */
+            grad_B_T_per_m: ([
+                [
+                    number,
+                    number,
+                    number
+                ],
+                [
+                    number,
+                    number,
+                    number
+                ],
+                [
+                    number,
+                    number,
+                    number
+                ]
+            ] | null)[];
+            /**
              * Inside Winding
              * @description True: the point is inside a winding and has no value
              */
@@ -868,6 +1028,8 @@ export interface components {
              * @description True: close to the copper; below the accuracy target
              */
             reduced_accuracy: boolean[];
+            /** @description Force on the scene's ball; null if the scene has none */
+            target: components["schemas"]["TargetForces"] | null;
             /**
              * Units
              * @constant
@@ -898,6 +1060,8 @@ export interface components {
              * @constant
              */
             schema_version: 1;
+            /** @description The magnetic ball the coils act on; null: the scene has none */
+            target?: components["schemas"]["Target"] | null;
             workspace: components["schemas"]["Workspace"];
         };
         /**
@@ -945,6 +1109,164 @@ export interface components {
             coil_ids?: string[] | null;
             plane: components["schemas"]["Plane"];
             scene: components["schemas"]["Scene"];
+        };
+        /**
+         * Target
+         * @description The magnetic ball the coils act on: a uniformly magnetised sphere.
+         *
+         *     Its dipole moment is `remanence_T` x volume / mu0 and its mass is
+         *     `density_kg_m3` x volume, unless a measured value is given.
+         */
+        Target: {
+            /** Density Kg M3 */
+            density_kg_m3: number;
+            /** Diameter M */
+            diameter_m: number;
+            /**
+             * Mass Kg
+             * @description Measured mass; replaces the value from density and volume
+             */
+            mass_kg?: number | null;
+            /**
+             * Moment A M2
+             * @description Measured dipole moment; replaces the value from remanence and volume
+             */
+            moment_A_m2?: number | null;
+            /**
+             * Moment Direction
+             * @description Direction of the moment (south to north pole) in the world frame, any length; null: the sphere is free to turn and its moment lies along B
+             */
+            moment_direction?: [
+                number,
+                number,
+                number
+            ] | null;
+            /**
+             * Name
+             * @default Ball
+             */
+            name: string;
+            /**
+             * Position M
+             * @description Centre of the sphere
+             */
+            position_m: [
+                number,
+                number,
+                number
+            ];
+            /**
+             * Remanence T
+             * @description Remanence Br of the magnet material
+             */
+            remanence_T: number;
+        };
+        /**
+         * TargetForces
+         * @description Force and torque on the scene's ball with its centre at each probe point.
+         *
+         *     Null where there is no value: at points where the ball would touch a
+         *     winding, and, for the forces and the moment of a ball that is free to
+         *     turn, at a field null, where it has no direction.
+         */
+        TargetForces: {
+            /**
+             * Force N
+             * @description Magnetic force of the active coils
+             */
+            force_N: ([
+                number,
+                number,
+                number
+            ] | null)[];
+            /**
+             * Moment A M2
+             * @description Dipole moment vector of the ball at each point
+             */
+            moment_A_m2: ([
+                number,
+                number,
+                number
+            ] | null)[];
+            /**
+             * Net Force N
+             * @description Magnetic force plus weight
+             */
+            net_force_N: ([
+                number,
+                number,
+                number
+            ] | null)[];
+            /**
+             * Orientation Undefined
+             * @description True: a ball that is free to turn has no direction here (field null); no force
+             */
+            orientation_undefined: boolean[];
+            /**
+             * Per Coil Force N
+             * @description Each coil's share of `force_N`, keyed by coil id, for the moment the ball has in the combined field; the shares add up to `force_N`
+             */
+            per_coil_force_N: {
+                [key: string]: ([
+                    number,
+                    number,
+                    number
+                ] | null)[];
+            };
+            properties: components["schemas"]["TargetProperties"];
+            /**
+             * Reduced Accuracy
+             * @description True: close to the copper; below the accuracy target
+             */
+            reduced_accuracy: boolean[];
+            /** Torque N M */
+            torque_N_m: ([
+                number,
+                number,
+                number
+            ] | null)[];
+            /**
+             * Touches Winding
+             * @description True: the ball would touch a winding; no value
+             */
+            touches_winding: boolean[];
+        };
+        /**
+         * TargetProperties
+         * @description What follows from the ball's description.
+         */
+        TargetProperties: {
+            /**
+             * Lift Gradient T Per M
+             * @description Field gradient along the moment whose force equals the weight
+             */
+            lift_gradient_T_per_m: number;
+            /** Mass Kg */
+            mass_kg: number;
+            /**
+             * Moment A M2
+             * @description Magnitude of the dipole moment
+             */
+            moment_A_m2: number;
+            /**
+             * Orientation
+             * @description free: the moment lies along B at the ball; fixed: it holds the direction given
+             * @enum {string}
+             */
+            orientation: "free" | "fixed";
+            /** Radius M */
+            radius_m: number;
+            /**
+             * Weight N
+             * @description Weight as a force vector in the world frame
+             */
+            weight_N: [
+                number,
+                number,
+                number
+            ];
+            /** Weight Mag N */
+            weight_mag_N: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -1039,6 +1361,39 @@ export interface operations {
         };
         responses: {
             /** @description Binary frame: JSON `FieldLinesHeader` followed by float32/uint8/uint32 arrays (see fluxlab_api.encoding) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.fluxlab.frame": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    compute_force_arrows_api_compute_force_arrows_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ForceArrowsRequest"];
+            };
+        };
+        responses: {
+            /** @description Binary frame: JSON `ForceArrowsHeader` followed by float32/uint8 arrays (see fluxlab_api.encoding) */
             200: {
                 headers: {
                     [name: string]: unknown;

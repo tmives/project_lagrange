@@ -9,13 +9,14 @@ import type { FieldLinesResult } from "../api/client";
 import type { SliceHeader } from "../api/types";
 import { sceneHalfSize, workspaceCenter } from "../state/scene";
 import { type CameraPreset, useApp } from "../state/store";
-import { ArrowLayer } from "../viz/ArrowLayer";
+import { ArrowLayer, ForceArrowLayer } from "../viz/ArrowLayer";
 import { FieldLineLayer } from "../viz/FieldLineLayer";
 import type { ColorScale } from "../viz/colormaps";
 import { type LineColoring, lineColorRange } from "../viz/fieldlines";
 import { Legend } from "../viz/Legend";
 import { SliceLayer } from "../viz/SliceLayer";
 import { Axes } from "./Axes";
+import { BallMesh } from "./BallMesh";
 import { CoilMesh } from "./CoilMesh";
 import { DimensionedGrid } from "./DimensionedGrid";
 import { WorkspaceBox } from "./WorkspaceBox";
@@ -92,6 +93,8 @@ function SceneContents() {
   const probe = useApp((s) => s.probePosition_m);
   const slice = useApp((s) => s.results.slice.data);
   const arrows = useApp((s) => s.results.arrows.data);
+  const forceArrows = useApp((s) => s.results.forceArrows.data);
+  const ball = useApp((s) => s.results.ball.data);
   const lines = useApp((s) => s.results.lines.data);
   const { select, setProbePosition } = useApp.getState();
   if (!scene) return null;
@@ -127,7 +130,12 @@ function SceneContents() {
           onProbe={setProbePosition}
         />
       )}
-      {view.arrows.visible && arrows && <ArrowLayer result={arrows} scale={view.arrows.scale} />}
+      {view.arrows.visible && view.arrows.quantity === "field" && arrows && (
+        <ArrowLayer result={arrows} scale={view.arrows.scale} />
+      )}
+      {view.arrows.visible && view.arrows.quantity !== "field" && forceArrows && (
+        <ForceArrowLayer result={forceArrows} scale={view.arrows.scale} />
+      )}
       {view.lines.visible && lines && (
         <FieldLines
           result={lines}
@@ -145,6 +153,15 @@ function SceneContents() {
           onSelect={() => select({ kind: "coil", id: coil.id })}
         />
       ))}
+      {scene.target && (
+        <BallMesh
+          target={scene.target}
+          forces={ball?.target ?? null}
+          weightLength={halfSize * 0.25}
+          selected={selection?.kind === "target"}
+          onSelect={() => select({ kind: "target" })}
+        />
+      )}
       <ProbeMarker position={probe} size={halfSize * 0.022} />
 
       <GizmoHelper alignment="top-right" margin={[64, 64]}>

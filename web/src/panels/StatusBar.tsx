@@ -6,7 +6,13 @@ export function StatusBar() {
   const scene = useApp((s) => s.scene);
 
   const error =
-    results.slice.error ?? results.arrows.error ?? results.lines.error ?? results.probe.error ?? results.profile.error;
+    results.slice.error ??
+    results.arrows.error ??
+    results.forceArrows.error ??
+    results.lines.error ??
+    results.probe.error ??
+    results.ball.error ??
+    results.profile.error;
   const busy = Object.values(results).some((r) => r.status === "loading");
   const enabled = scene?.coils.filter((c) => c.drive.enabled).length ?? 0;
 

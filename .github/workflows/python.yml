@@ -26,7 +26,7 @@ jobs:
         run: uv run ruff check .
       - name: Type check
         run: uv run pyright
-      - name: Engine tests (validation gates G1-G8, units, golden fixtures)
+      - name: Engine tests (validation gates, units, golden fixtures)
         run: uv run pytest engine -q
       - name: API tests
         run: uv run pytest api -q

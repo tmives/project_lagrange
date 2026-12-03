@@ -59,9 +59,9 @@ def create_app(web_dist: Path | None = None, serve_web: bool = True) -> FastAPI:
     def openapi() -> dict:
         if app.openapi_schema is None:
             doc = get_openapi(title=app.title, version=app.version, description=app.description, routes=app.routes)
-            # The slice, arrow and field-line routes return binary frames;
+            # The slice, arrow, force-arrow and field-line routes return binary frames;
             # publish their JSON header schemas so clients can generate types for them.
-            headers = (S.SliceHeader, S.ArrowsHeader, S.FieldLinesHeader)
+            headers = (S.SliceHeader, S.ArrowsHeader, S.ForceArrowsHeader, S.FieldLinesHeader)
             _, extra = models_json_schema([(header, "serialization") for header in headers],
                                           ref_template="#/components/schemas/{model}")
             for name, definition in extra.get("$defs", {}).items():

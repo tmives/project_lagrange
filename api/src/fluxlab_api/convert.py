@@ -7,7 +7,7 @@ from typing import Literal, cast
 import numpy as np
 
 from fluxlab_api import schema as S
-from fluxlab_engine import BoxGrid, CircularCoil, PlaneGrid, Pose
+from fluxlab_engine import BoxGrid, CircularCoil, MagneticSphere, PlaneGrid, Pose
 from fluxlab_engine import Scene as EngineScene
 from fluxlab_engine import Workspace as EngineWorkspace
 
@@ -27,13 +27,37 @@ def coil_to_engine(doc: S.Coil) -> CircularCoil:
         raise SceneError(message if message.startswith(label) else f"{label}: {message}") from e
 
 
+def target_to_engine(doc: S.Target) -> MagneticSphere:
+    try:
+        return MagneticSphere(doc.name or "Ball", np.array(doc.position_m, dtype=float), doc.diameter_m,
+                              doc.remanence_T, doc.density_kg_m3, doc.moment_A_m2, doc.mass_kg,
+                              None if doc.moment_direction is None else np.array(doc.moment_direction, dtype=float))
+    except ValueError as e:
+        raise SceneError(str(e)) from e
+
+
+def target_from_engine(target: MagneticSphere) -> S.Target:
+    direction = target.moment_direction
+    return S.Target(
+        name=target.name,
+        position_m=tuple(target.position.tolist()),
+        diameter_m=target.diameter,
+        remanence_T=target.remanence,
+        density_kg_m3=target.density,
+        moment_A_m2=target.measured_moment,
+        mass_kg=target.measured_mass,
+        moment_direction=None if direction is None else tuple(direction.tolist()),
+    )
+
+
 def scene_to_engine(doc: S.Scene) -> EngineScene:
     try:
         lower, upper = (np.array(corner, dtype=float) for corner in doc.workspace.bounds_m)
         workspace = EngineWorkspace(lower, upper, doc.workspace.grid_spacing_m)
     except ValueError as e:
         raise SceneError(str(e)) from e
-    return EngineScene(tuple(coil_to_engine(c) for c in doc.coils), workspace)
+    target = None if doc.target is None else target_to_engine(doc.target)
+    return EngineScene(tuple(coil_to_engine(c) for c in doc.coils), workspace, target)
 
 
 def coil_from_engine(coil: CircularCoil, coil_id: str) -> S.Coil:
@@ -64,6 +88,7 @@ def scene_from_engine(scene: EngineScene, drive_mode: S.DriveMode | None = None,
         ),
         coils=[coil_from_engine(c, i) for c, i in zip(scene.coils, ids, strict=True)],
         drive_mode=drive_mode,
+        target=None if scene.target is None else target_from_engine(scene.target),
     )
 
 

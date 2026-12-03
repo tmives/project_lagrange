@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from fluxlab_engine.model.coil import CircularCoil
+from fluxlab_engine.model.target import MagneticSphere
 
 #: Default control volume: a 4 in (101.6 mm) cube centred on the origin.
 DEFAULT_WORKSPACE_SIZE = 0.1016
@@ -53,11 +54,13 @@ class Workspace:
 
 @dataclass(frozen=True, eq=False)
 class Scene:
-    """A coil arrangement and its workspace. Coil order is significant: per-coil
-    results are indexed like `coils`."""
+    """A coil arrangement, its workspace and, optionally, the magnetic sphere
+    the coils act on. Coil order is significant: per-coil results are indexed
+    like `coils`."""
 
     coils: tuple[CircularCoil, ...]
     workspace: Workspace = field(default_factory=Workspace.cube)
+    target: MagneticSphere | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "coils", tuple(self.coils))

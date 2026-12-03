@@ -41,7 +41,9 @@ def test_every_preset_uses_the_4_inch_workspace_and_placeholder_coils(preset_id)
 
 
 def test_preset_ids():
-    assert set(P.PRESETS) == {"single", "opposing-pair", "helmholtz", "anti-helmholtz", "six-coil-cube"}
+    assert set(P.PRESETS) == {
+        "single", "opposing-pair", "helmholtz", "anti-helmholtz", "six-coil-cube", "coil-above-ball"
+    }
 
 
 def test_single_coil_centre_field():

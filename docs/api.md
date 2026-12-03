@@ -7,7 +7,7 @@ from it with `tools/gen-types.sh`, and an API test fails if the copy is stale).
 ## Conventions
 
 - **SI on the wire.** Every dimensional key carries its unit as a suffix: `position_m`, `current_A`, `B_T`,
-  `elapsed_ms`. Display units (mm, in, mT, G) exist only in the UI.
+  `force_N`, `torque_N_m`, `grad_B_T_per_m`, `mass_kg`, `elapsed_ms`. Display units (mm, in, mT, G) exist only in the UI.
 - **Stateless.** Every compute request carries the whole scene. The server keeps no scene between requests;
   its only state is two caches (per-coil basis arrays, and field tables for field lines), which are keyed by
   content and safe to lose.
@@ -36,37 +36,78 @@ from it with `tools/gen-types.sh`, and an API test fails if the copy is stale).
       },
       "drive": { "current_A": 3.0, "polarity": 1, "enabled": true }
     }
-  ]
+  ],
+  "target": {
+    "name": "Ball",
+    "position_m": [0, 0, 0],
+    "diameter_m": 0.0127,
+    "remanence_T": 1.3,
+    "density_kg_m3": 7500,
+    "moment_A_m2": null,
+    "mass_kg": null,
+    "moment_direction": null
+  }
 }
 ```
 
 `inner_radius_m == outer_radius_m` with `length_m == 0` is a single filament. `drive_mode` is `null`, one of
 `gradient`, `uniform_x`, `uniform_y`, `uniform_z`, or `custom`.
 
+`target` is the magnetic ball the forces are computed on, or `null` (the default) for a scene without one.
+Its dipole moment is `remanence_T` × volume / μ0 and its mass `density_kg_m3` × volume, unless a measured
+`moment_A_m2` or `mass_kg` is given, which then takes precedence. `moment_direction` is `null` for a ball that
+is free to turn (its moment follows B at its centre) or a vector, normalised by the server, for a moment held
+in that direction. The defaults are a 12.7 mm N42 ball: 1.30 T, 7500 kg/m³. Gravity is not part of the scene:
+it is 9.80665 m/s² along −Z, reported by `GET /api/model`.
+
 ## Endpoints
 
 | Method and path | Purpose |
 |---|---|
 | `GET /api/health` | Versions, kernel name, schema version. |
-| `GET /api/model` | Assumptions A1–A5, the result statement, accuracy target, reduced-accuracy fraction and the accuracy target of the field table behind field lines, as shown in the UI's assumptions dialog. |
+| `GET /api/model` | Assumptions A1–A5, the result statement, accuracy target, reduced-accuracy fraction and the accuracy target of the field table behind field lines; the target assumptions F1–F5, the force statement, gravity and the default ball. As shown in the UI's assumptions dialog. |
 | `GET /api/presets` | The available presets and their drive modes. |
 | `GET /api/presets/{id}?drive_mode=` | A preset as a scene document. |
 | `POST /api/scene/validate` | Check a scene; returns it normalised or 422 with the reason. |
 | `POST /api/scene/drive-mode` | Apply a drive mode to a scene (sets polarity and enable from geometry). |
-| `POST /api/probe` | B at up to 1000 points: total, per coil, and validity flags per point. |
+| `POST /api/probe` | B and its gradient at up to 1000 points: total, per coil (B only), and validity flags per point. With a ball in the scene, also the force and torque on the ball if its centre were at each point. |
 | `POST /api/profile/on-axis` | B along one coil's axis, with the closed-form value and the maximum deviation. |
 | `POST /api/compute/slice` | B on a planar grid, as a binary frame (below). `coil_ids` restricts the sum to some coils. |
 | `POST /api/compute/arrows` | B vectors on a lattice of points, as a binary frame (below): a `plane` as for a slice, or a `box`. At most 32768 samples. |
+| `POST /api/compute/force-arrows` | The force on the ball with its centre at each point of such a lattice, as a binary frame (below). 422 if the scene has no ball. |
 | `POST /api/compute/fieldlines` | Field lines through a set of start points, as a binary frame of polylines (below). At most 512 lines. |
 
 A probe point inside a winding has `inside_winding: true` and `null` in place of every field value at that
 point (total and per coil). A value with `reduced_accuracy: true` is reported but does not meet the accuracy
 target.
 
+### Gradient and force in the probe
+
+`grad_B_T_per_m` holds one 3 × 3 matrix per point, `[i][j]` = ∂B_i/∂x_j in T/m, world frame; `null` inside a
+winding. It is symmetric and has zero trace outside the windings.
+
+`target` is `null` when the scene has no ball. Otherwise it describes the scene's ball placed with its centre
+at each probe point (the ball's own position is not used; probe there to get the force where it is):
+
+| Key | Meaning |
+|---|---|
+| `properties` | `radius_m`, `moment_A_m2` (magnitude), `mass_kg`, `weight_N` (vector), `weight_mag_N`, `lift_gradient_T_per_m` (the gradient of \|B\| that carries the weight), `orientation` (`free` or `fixed`) |
+| `moment_A_m2` | The moment vector at each point: along B for a free ball |
+| `force_N` | Magnetic force |
+| `net_force_N` | Magnetic force plus weight |
+| `torque_N_m` | m × B; zero for a free ball |
+| `per_coil_force_N` | Per coil id, each coil's share of `force_N`: its gradient acting on the moment the ball has in the combined field. The shares add up to `force_N` |
+| `touches_winding` | The ball would intersect a winding there. Every force and torque at that point is `null` |
+| `orientation_undefined` | A free ball at a field null with a gradient: it has no preferred direction. Forces are `null` |
+| `reduced_accuracy` | The value is given but does not meet the accuracy target |
+
+With no enabled coil the magnetic force is zero and the net force is the weight; that is a value, not a
+missing one.
+
 ## Binary frame
 
-`POST /api/compute/slice`, `POST /api/compute/arrows` and `POST /api/compute/fieldlines` return
-`application/vnd.fluxlab.frame`:
+`POST /api/compute/slice`, `POST /api/compute/arrows`, `POST /api/compute/force-arrows` and
+`POST /api/compute/fieldlines` return `application/vnd.fluxlab.frame`:
 
 | Bytes | Content |
 |---|---|
@@ -110,6 +151,25 @@ Entries are in C order of the header's `shape`: `[n_v, n_u]` on a plane, `[n_z, 
 first axis of the plane (`u`) or X runs fastest. The header echoes the `plane` or `box` used (the other is
 null) and gives `spacing_m`, the smallest distance between neighbouring samples, along with the same `stats`,
 contributing coil ids and compute information as a slice. Arrow grids use the basis cache like slices do.
+
+### Force arrows
+
+`POST /api/compute/force-arrows` takes what `POST /api/compute/arrows` takes (scene, optional `coil_ids`, a
+`plane` or a `box`), plus `quantity`: `net` (the default) or `magnetic`. The scene must have a ball. Each
+sample is the force on that ball if its centre were at the sample:
+
+| Array | dtype | Shape | Meaning |
+|---|---|---|---|
+| `points_m` | float32 | (n, 3) | Sample positions in metres, world frame |
+| `F_N` | float32 | (n, 3) | Force in newtons: net of the weight, or magnetic only, as asked; NaN where there is no value |
+| `F_mag_N` | float32 | (n,) | Its magnitude |
+| `mask` | uint8 | (n,) | Bit 0: the ball would touch a winding (no value). Bit 1: reduced accuracy. Bit 2: orientation undefined, a free ball at a field null (no value) |
+
+The header has `kind: "force_arrows"`, `units: "N"`, the `quantity`, the lattice as for arrows, the ball's
+`target` properties (as in the probe, including the weight to scale by), `stats` (smallest and largest
+magnitude over the valid samples and counts per mask bit) and compute information. The field and gradient
+basis for the lattice is cached per coil, so a change of current, polarity, ball size or moment is a weighted
+sum; only a geometry change recomputes it.
 
 ### Field lines
 
@@ -155,6 +215,6 @@ only on a winding's shape, so moving coils or changing currents reuses them.
 
 | Environment variable | Default | Meaning |
 |---|---|---|
-| `FLUXLAB_BASIS_CACHE_MB` | 256 | Memory limit of the basis cache. |
+| `FLUXLAB_BASIS_CACHE_MB` | 256 | Memory limit of the basis cache (field and gradient). |
 | `FLUXLAB_TABLE_CACHE_MB` | 64 | Memory limit of the field tables used for field lines. |
 | `FLUXLAB_WEB_DIST` | `web/dist` in the repository | Directory of the built UI to serve at `/`. |

@@ -1,4 +1,5 @@
 """Preset coil arrangements. All are ordinary scenes: every value is editable.
+One preset also places a magnetic ball; the others leave the scene's target unset.
 
 Coil dimensions and current are placeholders (about 100 mm OD, 3 A) pending
 real hardware numbers; the workspace defaults to a 4 in (101.6 mm) cube.
@@ -23,6 +24,7 @@ import numpy as np
 from fluxlab_engine.model.coil import CircularCoil
 from fluxlab_engine.model.pose import Pose
 from fluxlab_engine.model.scene import Scene, Workspace
+from fluxlab_engine.model.target import MagneticSphere
 
 
 @dataclass(frozen=True)
@@ -167,6 +169,21 @@ def six_coil_cube(template: CoilTemplate = DEFAULT_TEMPLATE, workspace: Workspac
     return Scene(apply_drive_mode(coils, drive_mode, ws.center), ws)
 
 
+def coil_above_ball(template: CoilTemplate = DEFAULT_TEMPLATE, workspace: Workspace | None = None,
+                    gap: float = DEFAULT_GAP) -> Scene:
+    """One coil just above the workspace, axis down, and the default ball
+    (12.7 mm N42, free to turn) at the workspace centre.
+
+    The coil is the Z+ coil of the six-coil cube. The ball's moment follows
+    the field, so the coil pulls it up whatever the sign of the current; the
+    pull equals the weight at one current, the balance current.
+    """
+    ws = workspace or Workspace.cube()
+    d = _face_distance(ws, 2, template, gap)
+    return Scene((template.coil("Z+", ws.center + [0, 0, d], (0, 0, -1)),), ws,
+                 MagneticSphere("Ball", ws.center))
+
+
 def _check_cube_clearance(coils: Sequence[CircularCoil]) -> None:
     """Reject cube layouts whose windings intersect (coils on adjacent faces).
 
@@ -211,6 +228,9 @@ PRESETS: dict[str, Preset] = {p.id: p for p in (
            "Six coils on the faces of the workspace, axes toward the centre. Drive mode selects a "
            "gradient field (null at the centre) or a uniform field along X, Y or Z.",
            six_coil_cube, DRIVE_MODES, DEFAULT_DRIVE_MODE),
+    Preset("coil-above-ball", "Coil above a ball",
+           "One coil above the workspace, axis down, and a 12.7 mm N42 ball at the centre. The coil carries "
+           "the ball's weight at about 5.67 A; at the preset's 3 A the ball falls.", coil_above_ball),
 )}
 
 

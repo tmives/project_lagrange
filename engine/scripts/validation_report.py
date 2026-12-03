@@ -9,6 +9,7 @@ in CI; this report shows the margins behind them and the timings.
 
 from __future__ import annotations
 
+import importlib.util
 import math
 import os
 import platform
@@ -26,6 +27,7 @@ from fluxlab_engine import (
     CircularCoil,
     Discretization,
     LineEnd,
+    MagneticSphere,
     PlaneGrid,
     Pose,
     TableCache,
@@ -35,9 +37,11 @@ from fluxlab_engine import (
     default_trace_bounds,
     evaluate,
     field_B,
+    field_gradient,
     on_axis_profile,
     probe,
     reduced_accuracy,
+    target_force,
     trace_field_lines,
     validity,
     winding_clearance,
@@ -282,6 +286,176 @@ def grazing_clearance(field, line, fine, k):
     return found
 
 
+def gate_helpers():
+    """The reference integrals of gates G13 and G14, from the tests, so that the
+    report and the gates cannot drift apart."""
+    path = Path(__file__).resolve().parents[1] / "tests" / "helpers.py"
+    spec = importlib.util.spec_from_file_location("gate_helpers", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def gradient_norm_err(g, g_ref):
+    return np.linalg.norm(g - g_ref, axis=(1, 2)) / np.linalg.norm(g_ref, axis=(1, 2))
+
+
+def gradient_rows():
+    """G12: the gradient of B against closed forms, an independent kernel and differences of B."""
+    helpers = gate_helpers()
+    rows = []
+    z = np.linspace(-0.25, 0.25, 2001)
+
+    exact = ref.loop_on_axis_dBz_dz(z, 0.05, N * I)
+    g = field_gradient([LOOP], axis_points(z))[:, 2, 2]
+    rows.append(("Filament loop on axis, dBz/dz vs closed form (2001 points, ±5 R)",
+                 np.max(np.abs(g - exact)) / np.max(np.abs(exact))))
+
+    rng = np.random.default_rng(5)
+    rho, zz = rng.uniform(0.001, 0.15, 20000), rng.uniform(-0.15, 0.15, 20000)
+    keep = np.hypot(rho - 0.05, zz) > 0.001
+    rho, zz = rho[keep], zz[keep]
+    pts = np.column_stack([rho, np.zeros_like(rho), zz])
+    d_rr, d_rz, d_zr, d_zz = ref.loop_jacobian_cylindrical(rho, zz, 0.05, N * I)
+    g = field_gradient([LOOP], pts)
+    scale = np.sqrt(d_rr**2 + d_rz**2 + d_zr**2 + d_zz**2)
+    worst = max(np.max(np.abs(ours - theirs) / scale) for ours, theirs in (
+        (g[:, 0, 0], d_rr), (g[:, 0, 2], d_rz), (g[:, 2, 0], d_zr), (g[:, 2, 2], d_zz)))
+    rows.append((f"Filament loop off axis vs independent explicit derivative formulas ({len(pts)} points)", worst))
+
+    exact = ref.thick_coil_on_axis_dBz_dz(z, R1, R2, L, N, I)
+    g = field_gradient([BENCH], axis_points(z))[:, 2, 2]
+    rows.append(("Bench coil on axis, dBz/dz vs closed form for uniform current density (2001 points)",
+                 np.max(np.abs(g - exact)) / np.max(np.abs(exact))))
+
+    tilted = CircularCoil.from_diameters("tilted", (0.01, -0.02, 0.03), (1, 1, 0.5), 2 * R1, 2 * R2, L, N, I)
+    pts = rng.uniform(-0.12, 0.12, size=(2000, 3))
+    pts = pts[winding_clearance(tilted, pts) > 0.01]
+    differences = helpers.numerical_jacobian_4th(lambda p: field_B([tilted], p, CONVERGED), pts, 1e-4)
+    rows.append((f"Tilted, offset bench coil vs fourth-order differences of B, both converged ({len(pts)} points)",
+                 gradient_norm_err(field_gradient([tilted], pts, CONVERGED), differences).max()))
+    g = field_gradient([tilted], pts)
+    rows.append(("The same points at default settings vs the same differences",
+                 gradient_norm_err(g, differences).max()))
+    norm = np.linalg.norm(g, axis=(1, 2))
+    rows.append(("Asymmetry |G − Gᵀ| / |G| at those points (curl of B)",
+                 np.max(np.abs(g - g.transpose(0, 2, 1)).max(axis=(1, 2)) / norm)))
+    rows.append(("Trace |tr G| / |G| at those points (divergence of B)",
+                 np.max(np.abs(np.trace(g, axis1=1, axis2=2)) / norm)))
+    return rows
+
+
+def gradient_shape_rows():
+    rows = []
+    for name, (r1, r2, length) in SHAPES.items():
+        coil = CircularCoil("c", Pose.identity(), r1, r2, length, 100, 1.0)
+        pts = near_winding_sample(coil, 20000, 42)
+        err = gradient_norm_err(field_gradient([coil], pts), field_gradient([coil], pts, CONVERGED))
+        flagged = reduced_accuracy(coil, pts)
+        rows.append((name, err[~flagged].max(), err[flagged].max()))
+    return rows
+
+
+def force_rows():
+    """G13 and G14: force and torque on a dipole and on a sphere."""
+    helpers = gate_helpers()
+    rows = []
+    radius, current, moment_size = 0.05, 40.0, 1.11
+    loop = CircularCoil.filament("loop", (0, 0, 0), (0, 0, 1), radius, current=current)
+
+    z = np.linspace(-0.2, 0.2, 401)
+    ball = MagneticSphere("b", np.zeros(3), measured_moment=moment_size, moment_direction=np.array([0.0, 0.0, 1.0]))
+    force = target_force([loop], ball, axis_points(z)).force[:, 2]
+    exact = ref.loop_dipole_axial_force(z, radius, current, moment_size)
+    rows.append(("G13", "Dipole on the axis of a loop, moment along the axis, vs closed form (401 points)",
+                 np.max(np.abs(force - exact)) / np.max(np.abs(exact))))
+
+    rng = np.random.default_rng(6)
+    worst_force = worst_torque = 0.0
+    count = 0
+    while count < 200:
+        position = rng.uniform(-2 * radius, 2 * radius, 3)
+        if np.hypot(np.hypot(position[0], position[1]) - radius, position[2]) < 0.3 * radius:
+            continue
+        count += 1
+        direction = rng.normal(size=3)
+        fixed = MagneticSphere("b", position, measured_moment=moment_size, moment_direction=direction)
+        result = target_force([loop], fixed)
+        loop_force, loop_torque = helpers.loop_reaction(radius, current, position, result.moment)
+        worst_force = max(worst_force, np.linalg.norm(result.force + loop_force) / np.linalg.norm(result.force))
+        total = result.torque + np.cross(position, result.force) + loop_torque
+        worst_torque = max(worst_torque, np.linalg.norm(total)
+                           / (np.linalg.norm(result.torque) + np.linalg.norm(loop_torque)))
+    rows.append(("G13", "Force on a dipole anywhere near a loop vs minus the force of its field on the loop "
+                        "(I dl × B around the wire; 200 positions and directions)", worst_force))
+    rows.append(("G13", "Torque balance of the same pairs about a common point", worst_torque))
+
+    cases = [((0.0, 0.0, 0.035), (0.0, 0.0, 1.0)), ((0.012, -0.008, 0.03), (0.6, 0.0, 0.8)),
+             ((0.066, 0.01, 0.004), (0.0, 1.0, 0.0)), ((0.012, 0.006, -0.004), (1.0, 2.0, -0.5))]
+    nodes, weights = helpers.sphere_quadrature(0.00635)
+    for label, disc in (("field converged", CONVERGED), ("default settings", None)):
+        kwargs = {} if disc is None else {"disc": disc}
+        worst_force = worst_torque = 0.0
+        for centre, direction in cases:
+            sphere = MagneticSphere("b", np.array(centre), moment_direction=np.array(direction))
+            point = target_force([BENCH], sphere, **kwargs)
+            pts = sphere.position + nodes
+            magnetisation = sphere.moment * sphere.moment_direction / sphere.volume
+            density = np.einsum("i,nij->nj", magnetisation, field_gradient([BENCH], pts, **kwargs))
+            volume_force = (weights[:, None] * density).sum(axis=0)
+            torque_density = np.cross(nodes, density) + np.cross(magnetisation, field_B([BENCH], pts, **kwargs))
+            volume_torque = (weights[:, None] * torque_density).sum(axis=0)
+            worst_force = max(worst_force, np.linalg.norm(volume_force - point.force) / np.linalg.norm(point.force))
+            worst_torque = max(worst_torque, np.linalg.norm(volume_torque - point.torque)
+                               / (sphere.moment * np.linalg.norm(point.B)))
+        rows.append(("G14", f"12.7 mm sphere near the bench coil: volume integral of the force density vs the "
+                            f"point dipole at its centre, {label} (4 positions)", worst_force))
+        rows.append(("G14", f"The same for the torque, {label}", worst_torque))
+    return rows
+
+
+def lift_check():
+    """G15: the single coil above the ball, and what a force map costs."""
+    scene = P.coil_above_ball()
+    (coil,) = scene.coils
+    ball = scene.target
+    assert ball is not None
+    weight = float(np.linalg.norm(ball.weight()))
+    z = float(np.dot(ball.position - coil.pose.position, coil.axis))
+    per_ampere = abs(ref.thick_coil_on_axis_dBz_dz(z, coil.inner_radius, coil.outer_radius, coil.length,
+                                                    coil.turns, 1.0))
+    current = weight / (ball.moment * per_ampere)
+    balanced = target_force([coil.with_drive(current=current)], ball)
+    preset = target_force(scene.coils, ball)
+
+    grid = PlaneGrid.axis_aligned("xz", 0.0, 0.16, 15)
+    cube = P.six_coil_cube()
+
+    def force_map(coils, cache):
+        return target_force(coils, ball, grid.points().reshape(-1, 3), cache, grid.key())
+
+    timings = []
+    for label, coils in (("Single coil above the ball", scene.coils), ("Six-coil cube", cube.coils)):
+        timings.append((f"{label}, force map on a 15 × 15 slice ±160 mm: geometry changed (field and gradient "
+                        "basis computed)", best_of(lambda coils=coils: force_map(coils, BasisCache()))))
+        cache = BasisCache()
+        force_map(coils, cache)
+        timings.append((f"{label}, force map on a 15 × 15 slice ±160 mm: current or ball changed (cached basis)",
+                        best_of(lambda coils=coils, cache=cache: force_map(coils, cache))))
+        timings.append((f"{label}: force on the ball where it is, with per-coil shares",
+                        best_of(lambda coils=coils: target_force(coils, ball))))
+    return {
+        "ball": ball, "weight": weight, "current": current, "gap": abs(z) - coil.length / 2,
+        "net": float(np.linalg.norm(balanced.net_force)) / weight,
+        "field": float(np.linalg.norm(balanced.B)),
+        "gradient": float(abs(balanced.gradient[2, 2])),
+        "preset_current": scene.coils[0].current,
+        "preset_share": float(preset.force[2]) / weight,
+        "timings": timings,
+    }
+
+
 def plots(z, b, exact, bt, thick):
     import matplotlib
 
@@ -339,13 +513,19 @@ def main() -> None:
     timings, mismatch = timing_rows()
     tables = table_rows()
     traced = line_rows()
+    gradients = gradient_rows()
+    gradient_shapes = gradient_shape_rows()
+    forces = force_rows()
+    lift = lift_check()
+    ball = lift["ball"]
     plots(z, b, exact, bt, thick)
 
     lines = [
         "# FluxLab V0.1 validation report",
         "",
         "Generated by `engine/scripts/validation_report.py`; every number below was measured by that run.",
-        "The pass/fail gates are the tests in `engine/tests/gates` (G1–G8 and G11), which CI runs on every change.",
+        "The pass/fail gates are the tests in `engine/tests/gates` (G1–G8 and G11–G15), which CI runs on every "
+        "change.",
         "",
         f"- Engine {fluxlab_engine.__version__}, Magpylib {magpy.__version__}, NumPy {np.__version__}, "
         f"Python {platform.python_version()}",
@@ -467,11 +647,68 @@ def main() -> None:
           f"at the length limit, accumulate error over their whole length: up to {r['cut_off_worst'] * 1e3:.2f} mm."
           for r in traced if r["cut_off"] and r["cut_off_worst"] > 1e-3],
         "",
+        "## Force on a magnetic ball (G12–G15)",
+        "",
+        "The force on the ball is F_j = m_i ∂B_i/∂x_j, with m the dipole moment of the ball, so it rests on the",
+        "gradient of B. The gradient is a sum of closed-form loop derivatives over the same winding quadrature as",
+        "B, at a tighter setting (a hundredth of the tolerance, the next order cap), not a difference of field values.",
+        "",
+        "### Gradient of B (G12)",
+        "",
+        "Errors are relative to the size of the gradient, |G| = (Σ G_ij²)^½.",
+        "",
+        "| Check | Maximum relative error |",
+        "|---|---|",
+        *[f"| {name} | {value:.1e} |" for name, value in gradients],
+        "",
+        "Near the copper, on the points and against the converged reference of the G5 table above:",
+        "",
+        "| Shape (ID/OD × length, mm) | Default, unflagged | Default, flagged |",
+        "|---|---|---|",
+        *[f"| {name} | {ok:.1e} | {bad:.1e} |" for name, ok, bad in gradient_shapes],
+        "",
+        f"Unflagged points meet the {ACCURACY_TARGET:.0e} target for the gradient as they do for B. The flags are "
+        "those of B: the same points are flagged for both.",
+        "",
+        "### Force and torque (G13, G14)",
+        "",
+        "| Gate | Check | Maximum relative error |",
+        "|---|---|---|",
+        *[f"| {gate} | {name} | {value:.1e} |" for gate, name, value in forces],
+        "",
+        "The loop-reaction check uses the field of a dipole and the Lorentz force on the wire only: no loop field and",
+        "no gradient, so it is independent of the kernel under test. The volume integral shows that the point dipole",
+        "is exact for a uniformly magnetised sphere clear of the copper, however strongly the field varies across it.",
+        "",
+        "### One coil above the ball (G15)",
+        "",
+        f"The default ball: {ball.diameter * 1e3:.1f} mm, Br {ball.remanence:.2f} T, {ball.density:.0f} kg/m³, so "
+        f"moment {ball.moment:.4f} A·m², mass {ball.mass * 1e3:.3f} g, weight {lift['weight'] * 1e3:.2f} mN. "
+        f"The gradient that carries its weight is {ball.lift_gradient():.4f} T/m, whatever its size.",
+        "",
+        f"Preset “Coil above a ball”: the bench coil with its near face {lift['gap'] * 1e3:.1f} mm above the ball's "
+        "centre, axis down, the ball free to turn.",
+        "",
+        f"- Balance current from the closed-form on-axis gradient, W / (|m| N |∂b_z/∂z|): **{lift['current']:.4f} A**",
+        f"- Net force computed by the engine at that current: {lift['net']:.1e} of the weight",
+        f"- Field at the ball at that current: {lift['field'] * 1e3:.3f} mT; gradient {lift['gradient']:.4f} T/m",
+        f"- At the preset's {lift['preset_current']:.0f} A the coil carries {lift['preset_share']:.4f} of the weight "
+        "and the ball falls.",
+        "",
+        "Zero net force is a balance point, not a stable hold (Earnshaw's theorem): this checks the force, not",
+        "levitation.",
+        "",
+        "| Workload | Time |",
+        "|---|---|",
+        *[f"| {label} | {seconds * 1e3:.2f} ms |" for label, seconds in lift["timings"]],
+        "",
         "## Not yet validated",
         "",
         "- G9, cross-check against an axisymmetric FEM solve (FEMM), has not been run.",
         "- G10, comparison with a Hall-probe measurement of a wound coil, has not been run. Until it is, the",
         "  accuracy statement is about the model, not about a physical coil.",
+        "- No force has been measured. The moment of a real ball differs from Br·V/μ0 by a few percent, and the",
+        "  force with it; a measured moment can be entered in its place.",
         "",
     ]
     (OUT / "report.md").write_text("\n".join(lines))

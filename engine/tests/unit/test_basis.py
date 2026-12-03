@@ -1,7 +1,17 @@
 import numpy as np
 import pytest
 
-from fluxlab_engine import BasisCache, CircularCoil, PlaneGrid, Pose, evaluate, field_B, geometry_key, validity
+from fluxlab_engine import (
+    BasisCache,
+    CircularCoil,
+    PlaneGrid,
+    Pose,
+    evaluate,
+    field_B,
+    field_gradient,
+    geometry_key,
+    validity,
+)
 from fluxlab_engine import presets as P
 from helpers import bench_coil
 
@@ -132,3 +142,32 @@ def test_points_key_must_match_points():
 def test_evaluate_accepts_flat_point_lists(n):
     pts = np.random.default_rng(n).uniform(0.1, 0.2, size=(n, 3))
     np.testing.assert_allclose(evaluate([bench_coil()], pts).B, field_B([bench_coil()], pts), rtol=1e-12)
+
+
+def test_gradient_basis_reproduces_the_direct_gradient_and_serves_field_requests():
+    coils = _mixed_coils()
+    pts = np.random.default_rng(13).uniform(-0.2, 0.2, size=(200, 3))
+    cache = BasisCache()
+    with_gradient = evaluate(coils, pts, cache, gradient=True)
+    assert with_gradient.gradient is not None and with_gradient.gradient.shape == (200, 3, 3)
+    direct = field_gradient(coils, pts)
+    np.testing.assert_allclose(with_gradient.gradient, direct, rtol=1e-12, atol=1e-15 * np.abs(direct).max())
+    np.testing.assert_allclose(with_gradient.B, field_B(coils, pts), rtol=1e-12, atol=1e-18)
+    assert (cache.hits, cache.misses) == (0, 3)
+
+    # A later request for B alone is served by the entry that also holds the gradient.
+    field_only = evaluate(coils, pts, cache)
+    assert field_only.gradient is None
+    assert (cache.hits, cache.misses) == (3, 3)
+    np.testing.assert_array_equal(field_only.B, with_gradient.B)
+
+
+def test_field_only_basis_is_not_mistaken_for_one_with_a_gradient():
+    coil = bench_coil()
+    pts = np.random.default_rng(14).uniform(-0.2, 0.2, size=(50, 3))
+    cache = BasisCache()
+    assert evaluate([coil], pts, cache).gradient is None
+    sample = evaluate([coil], pts, cache, gradient=True)
+    assert sample.gradient is not None
+    assert (cache.hits, cache.misses) == (0, 2)
+    assert evaluate([], pts, gradient=True).gradient.shape == (50, 3, 3)

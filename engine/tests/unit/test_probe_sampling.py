@@ -1,6 +1,7 @@
 import numpy as np
+from pytest import approx
 
-from fluxlab_engine import CircularCoil, field_B, field_B_per_coil, probe, validity
+from fluxlab_engine import CircularCoil, field_B, field_B_per_coil, field_gradient, probe, validity
 from fluxlab_engine import presets as P
 from helpers import R1, R2, bench_coil
 
@@ -19,6 +20,20 @@ def test_probe_returns_combined_per_coil_and_magnitude():
 
 def test_probe_accepts_a_single_point():
     assert probe([bench_coil()], [0, 0, 0]).B.shape == (1, 3)
+
+
+def test_probe_returns_the_gradient_of_the_combined_field():
+    scene = P.anti_helmholtz()
+    pts = np.array([[0.0, 0.0, 0.0], [0.01, -0.02, 0.03]])
+    result = probe(scene.coils, pts)
+    assert result.gradient.shape == (2, 3, 3)
+    np.testing.assert_array_equal(result.gradient, field_gradient(scene.coils, pts))
+    # An opposed pair: the centre is a field null with a gradient along the pair's axis.
+    assert np.abs(result.B[0]).max() < 1e-15
+    g = result.gradient[0]
+    axial = np.abs(np.diag(g)).argmax()
+    assert abs(g[axial, axial]) > 1e-2
+    assert np.trace(g) == approx(0, abs=1e-14 * abs(g[axial, axial]))
 
 
 def test_validity_inside_near_and_clear():

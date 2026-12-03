@@ -1,7 +1,7 @@
 import { useApp } from "../state/store";
 import { formatSignificant } from "../units/units";
 
-/** What a displayed field value means: the model's assumptions and accuracy, as stated by the engine. */
+/** What a displayed field value or force means: the model's assumptions and accuracy, as stated by the engine. */
 export function AssumptionsDialog({ onClose }: { onClose: () => void }) {
   const model = useApp((s) => s.model);
   return (
@@ -56,6 +56,26 @@ export function AssumptionsDialog({ onClose }: { onClose: () => void }) {
                 follows their start points, not the field strength.
               </li>
             </ul>
+            <h3>Force on the ball</h3>
+            <p data-testid="force-statement">{model.force_statement}</p>
+            <table className="assumptions" data-testid="target-assumptions">
+              <thead>
+                <tr>
+                  <th />
+                  <th>Assumption</th>
+                  <th>Stops holding when</th>
+                </tr>
+              </thead>
+              <tbody>
+                {model.target_assumptions.map((a) => (
+                  <tr key={a.id}>
+                    <th>{a.id}</th>
+                    <td>{a.statement}</td>
+                    <td>{a.breaks_when}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </>
         ) : (
           <p>Model information is not available.</p>
