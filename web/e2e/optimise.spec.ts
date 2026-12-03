@@ -107,7 +107,7 @@ test("a search runs in the background with a live best-so-far, and its layouts o
   await expect(id(page, "optimise-conditions")).toContainText("Scored on 3 × 3 × 3 positions");
   await expect(id(page, "optimise-conditions")).toContainText("at 5 A and 0.5 mT");
   await expect(id(page, "optimise-row-reference")).toContainText("Six-coil cube");
-  await expect(id(page, "optimise-row-reference-held")).toHaveText("23 of 27");
+  await expect(id(page, "optimise-row-reference-held")).toHaveText("23/27");
   expect(await number(page, "optimise-row-reference-power")).toBeCloseTo(76.9, 0);
   const power = await number(page, "optimise-row-0-power");
   // The cube is one of the layouts the search starts from: the best layout found is at least as good.

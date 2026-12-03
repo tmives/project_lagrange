@@ -909,19 +909,45 @@ table.readout.compare {
 
 table.readout.compare th,
 table.readout.compare td {
-  padding-right: 6px;
-  white-space: nowrap;
+  padding: 3px 6px 3px 0;
   text-align: left;
+  vertical-align: bottom;
+}
+
+table.readout.compare thead th {
+  white-space: normal;
+  font-family: system-ui, sans-serif;
+}
+
+table.readout.compare th:first-child {
+  max-width: none;
+  white-space: normal;
+  overflow: visible;
+  line-height: 1.25;
+}
+
+table.readout.compare tr.group th {
+  padding-top: 10px;
+  color: var(--text);
+  white-space: nowrap;
 }
 
 table.readout.compare td.over {
   color: var(--warn, #c69026);
 }
 
-table.readout.compare tr.reference td,
-table.readout.compare tr.reference th {
+table.readout.compare td.met {
+  color: var(--ok, #5fbf77);
+}
+
+table.readout.compare td.reference,
+table.readout.compare th.reference {
   color: #8894a4;
   font-style: italic;
+}
+
+table.readout.compare td.reference.over {
+  color: #a08a5c;
 }
 
 button.primary {
@@ -929,6 +955,10 @@ button.primary {
   border-color: var(--accent);
   color: var(--bg);
   font-weight: 600;
+}
+
+.toolbar button {
+  white-space: nowrap;
 }
 
 button.primary:disabled {

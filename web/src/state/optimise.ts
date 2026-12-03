@@ -200,18 +200,25 @@ export interface ComparisonRow {
   key: "reference" | number;
   label: string;
   meets: LayoutMeets;
+  /** Positions held within the current limit, of those scored: "108/125". */
   held: string;
   fullCoverage: boolean;
   /** Worst-case power [W], 3 significant figures; "—" without a balance somewhere. */
   power: string;
+  /** Median power over the positions [W]. */
+  medianPower: string;
   /** Largest coil current over the positions [A]. */
   peak: string;
-  /** Smallest force reserve in multiples of the ball's weight, and how many checked positions are short. */
+  /** Smallest force reserve in multiples of the ball's weight; "—" if it was not evaluated. */
   reserve: string;
+  /** Checked positions short of the reserve asked for, of those checked: "0/23". */
+  reserveShortOf: string;
   reserveShort: boolean;
+  /** Pairs of neighbouring positions between which the hold jumps, of those with a balance. */
   jumps: string;
   /** The same layout on the finer lattice; null if it was not checked. */
   fineHeld: string | null;
+  fineFullCoverage: boolean;
   finePower: string | null;
   beatsReference: boolean | null;
 }
@@ -231,17 +238,17 @@ function comparisonRow(
     key,
     label,
     meets: entry.meets,
-    held: `${card.n_feasible} of ${card.n_positions}`,
+    held: `${card.n_feasible}/${card.n_positions}`,
     fullCoverage: card.full_coverage,
     power: watts(card.objective_W),
+    medianPower: watts(card.power_W.median),
     peak: card.peak_current_A.worst === null ? "—" : formatSignificant(card.peak_current_A.worst, 3),
-    reserve:
-      worstReserve === null || !(weight_N > 0)
-        ? "—"
-        : `${trimNumber(worstReserve / weight_N, 2)} (${card.n_reserve_short} of ${card.reserve_N.count} short)`,
+    reserve: worstReserve === null || !(weight_N > 0) ? "—" : (worstReserve / weight_N).toFixed(2),
+    reserveShortOf: card.reserve_N.count > 0 ? `${card.n_reserve_short}/${card.reserve_N.count}` : "—",
     reserveShort: card.n_reserve_short > 0,
-    jumps: `${card.n_jump_pairs} of ${card.n_pairs}`,
-    fineHeld: fine ? `${fine.n_feasible} of ${fine.n_positions}` : null,
+    jumps: `${card.n_jump_pairs}/${card.n_pairs}`,
+    fineHeld: fine ? `${fine.n_feasible}/${fine.n_positions}` : null,
+    fineFullCoverage: fine ? fine.full_coverage : false,
     finePower: fine ? watts(fine.objective_W) : null,
     beatsReference: "beats_reference" in entry ? entry.beats_reference : null,
   };

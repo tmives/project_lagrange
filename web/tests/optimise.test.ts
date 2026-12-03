@@ -271,32 +271,35 @@ describe("reading a search", () => {
     expect(estimateText({ ...ESTIMATE, meets: "collides" })).toContain("too close");
   });
 
-  it("lays the reference and the layouts out as rows of one table", () => {
+  it("lays the reference and the layouts out side by side in one table", () => {
     const rows = comparisonRows(result());
     expect(rows.map((row) => row.key)).toEqual(["reference", 0, 1]);
     expect(rows[0]).toMatchObject({
       label: "Six-coil cube",
       meets: "not_covered",
-      held: "108 of 125",
+      held: "108/125",
       fullCoverage: false,
       power: "128",
       peak: "11.4",
-      reserve: "0.7 (0 of 23 short)",
+      reserve: "0.70",
+      reserveShortOf: "0/23",
       reserveShort: false,
-      jumps: "136 of 300",
-      fineHeld: "295 of 343",
+      jumps: "136/300",
+      fineHeld: "295/343",
+      fineFullCoverage: false,
       finePower: "296",
       beatsReference: null,
     });
     expect(rows[1]).toMatchObject({
       label: "Layout 1",
-      held: "125 of 125",
+      held: "125/125",
       fullCoverage: true,
       power: "50.4",
       peak: "5.00",
-      reserve: "0.02 (21 of 27 short)",
+      reserve: "0.02",
+      reserveShortOf: "21/27",
       reserveShort: true,
-      fineHeld: "339 of 343",
+      fineHeld: "339/343",
       finePower: "51.2",
       beatsReference: true,
     });
@@ -304,6 +307,7 @@ describe("reading a search", () => {
     // Without a reserve asked for there is no weight to read it in, and nothing to show.
     const unasked = result({ reserve_requirement: 0, reference: null });
     expect(comparisonRows(unasked).map((row) => row.reserve)).toEqual(["—", "—"]);
+    expect(rows.map((row) => typeof row.medianPower)).toEqual(["string", "string", "string"]);
     expect(comparisonRows(result({ layouts: [layout({ scorecard: scorecard(100, 0, { objective_W: null }) })] }))[1]!.power).toBe("—");
   });
 

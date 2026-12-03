@@ -1,6 +1,7 @@
 import { isFinished } from "../api/jobs";
 import type { Effort, Face, JobStatus, OptimiseEstimate, OptimiseResult, Scene, Symmetry } from "../api/types";
 import {
+  type ComparisonRow,
   comparisonRows,
   conditionsText,
   EFFORT_LABELS,
@@ -353,6 +354,8 @@ function Running({ job }: { job: JobStatus }) {
   );
 }
 
+const columnClass = (row: ComparisonRow) => (row.key === "reference" ? "reference" : "");
+
 function Results({ result, job }: { result: OptimiseResult; job: JobStatus }) {
   const scene = useApp((s) => s.scene);
   const rows = comparisonRows(result);
@@ -369,38 +372,126 @@ function Results({ result, job }: { result: OptimiseResult; job: JobStatus }) {
         <thead>
           <tr>
             <th />
-            <th title="Positions at which the ball is held within the current limit">Held</th>
-            <th title="Worst-case hold power over the positions">Power [W]</th>
-            <th title="Largest coil current over the positions">Peak [A]</th>
-            <th title="Smallest force reserve, in multiples of the ball's weight, and the checked positions short of what was asked">
-              Reserve [× weight]
-            </th>
-            {fine && <th title={`Held, and worst-case power [W], on ${fine[0]} × ${fine[1]} × ${fine[2]} positions`}>Finer check</th>}
-            <th />
+            {rows.map((row) => (
+              <th
+                key={row.key}
+                className={columnClass(row)}
+                title={meetsText(row.meets)}
+                data-testid={`optimise-row-${row.key}`}
+                data-meets={row.meets}
+                data-beats={row.beatsReference === null ? "" : String(row.beatsReference)}
+              >
+                {row.label}
+              </th>
+            ))}
           </tr>
         </thead>
         <tbody>
-          {rows.map((row) => (
-            <tr
-              key={row.key}
-              className={row.key === "reference" ? "muted reference" : ""}
-              data-testid={`optimise-row-${row.key}`}
-              data-meets={row.meets}
-              data-beats={row.beatsReference === null ? "" : String(row.beatsReference)}
-            >
-              <th title={meetsText(row.meets)}>{row.label}</th>
-              <td className={row.fullCoverage ? "" : "over"} data-testid={`optimise-row-${row.key}-held`}>
+          <tr>
+            <th title="Positions at which the ball is held within the current limit, of those scored">Held</th>
+            {rows.map((row) => (
+              <td
+                key={row.key}
+                className={`${columnClass(row)} ${row.fullCoverage ? "met" : "over"}`}
+                data-testid={`optimise-row-${row.key}-held`}
+              >
                 {row.held}
               </td>
-              <td data-testid={`optimise-row-${row.key}-power`}>{row.power}</td>
-              <td>{row.peak}</td>
-              <td className={row.reserveShort ? "over" : ""}>{row.reserve}</td>
-              {fine && (
-                <td data-testid={`optimise-row-${row.key}-fine`}>
-                  {row.fineHeld === null ? "—" : `${row.fineHeld}, ${row.finePower} W`}
-                </td>
-              )}
-              <td>
+            ))}
+          </tr>
+          <tr>
+            <th title="Worst-case hold power over the positions: what layouts are ranked on once they meet the same">
+              Worst power [W]
+            </th>
+            {rows.map((row) => (
+              <td key={row.key} className={columnClass(row)} data-testid={`optimise-row-${row.key}-power`}>
+                {row.power}
+              </td>
+            ))}
+          </tr>
+          <tr>
+            <th title="Median hold power over the positions">Median power [W]</th>
+            {rows.map((row) => (
+              <td key={row.key} className={columnClass(row)} data-testid={`optimise-row-${row.key}-median`}>
+                {row.medianPower}
+              </td>
+            ))}
+          </tr>
+          <tr>
+            <th title="Largest coil current over the positions; above the limit, the limit the layout would need">
+              Peak current [A]
+            </th>
+            {rows.map((row) => (
+              <td key={row.key} className={columnClass(row)} data-testid={`optimise-row-${row.key}-peak`}>
+                {row.peak}
+              </td>
+            ))}
+          </tr>
+          <tr>
+            <th title="Smallest force reserve over the held positions where it was checked, in multiples of the ball's weight">
+              Least reserve [× weight]
+            </th>
+            {rows.map((row) => (
+              <td key={row.key} className={columnClass(row)} data-testid={`optimise-row-${row.key}-reserve`}>
+                {row.reserve}
+              </td>
+            ))}
+          </tr>
+          <tr>
+            <th title="Held positions short of the reserve asked for, of those where it was checked">Short of reserve</th>
+            {rows.map((row) => (
+              <td
+                key={row.key}
+                className={`${columnClass(row)} ${row.reserveShort ? "over" : ""}`}
+                data-testid={`optimise-row-${row.key}-short`}
+              >
+                {row.reserveShortOf}
+              </td>
+            ))}
+          </tr>
+          <tr>
+            <th title="Pairs of neighbouring positions between which the least-power hold changes solution branch">
+              Jumps
+            </th>
+            {rows.map((row) => (
+              <td key={row.key} className={columnClass(row)} data-testid={`optimise-row-${row.key}-jumps`}>
+                {row.jumps}
+              </td>
+            ))}
+          </tr>
+          {fine && (
+            <>
+              <tr className="group">
+                <th colSpan={rows.length + 1}>
+                  Checked on {fine[0]} × {fine[1]} × {fine[2]} positions
+                </th>
+              </tr>
+              <tr>
+                <th title="Positions held within the current limit on the finer lattice">Held</th>
+                {rows.map((row) => (
+                  <td
+                    key={row.key}
+                    className={`${columnClass(row)} ${row.fineFullCoverage ? "met" : "over"}`}
+                    data-testid={`optimise-row-${row.key}-fine`}
+                  >
+                    {row.fineHeld ?? "—"}
+                  </td>
+                ))}
+              </tr>
+              <tr>
+                <th title="Worst-case hold power on the finer lattice">Worst power [W]</th>
+                {rows.map((row) => (
+                  <td key={row.key} className={columnClass(row)} data-testid={`optimise-row-${row.key}-fine-power`}>
+                    {row.finePower ?? "—"}
+                  </td>
+                ))}
+              </tr>
+            </>
+          )}
+          <tr>
+            <th />
+            {rows.map((row) => (
+              <td key={row.key} className={columnClass(row)}>
                 <button
                   type="button"
                   className="link"
@@ -415,8 +506,8 @@ function Results({ result, job }: { result: OptimiseResult; job: JobStatus }) {
                   open
                 </button>
               </td>
-            </tr>
-          ))}
+            ))}
+          </tr>
         </tbody>
       </table>
       {result.layouts.map((layout, k) => (
