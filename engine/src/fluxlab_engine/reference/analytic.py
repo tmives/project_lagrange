@@ -6,6 +6,9 @@ Sources:
 - Thin solenoid / thick (uniform-J) coil / flat spiral on axis: standard
   integrations of the loop on-axis field over the winding (e.g. Montgomery,
   Solenoid Magnet Design, 1969).
+- Derivatives of the loop field off axis: the explicit cylindrical
+  expressions of Simpson et al. (same report). They divide by rho and rho^2
+  and cancel near the axis, so they are a check away from it only.
 """
 
 from __future__ import annotations
@@ -53,6 +56,37 @@ def loop_B_cartesian(points, radius, current):
     return np.stack([br * cos, br * sin, bz], axis=-1)
 
 
+def loop_on_axis_dBz_dz(z, radius, current):
+    """dB_z/dz on the axis of a filament loop: -3 mu0 I R^2 z / (2 (R^2 + z^2)^(5/2))."""
+    z = np.asarray(z, dtype=float)
+    return -3.0 * mu_0 * current * radius**2 * z / (2.0 * (radius**2 + z**2) ** 2.5)
+
+
+def loop_jacobian_cylindrical(rho, z, radius, current):
+    """(dB_rho/drho, dB_rho/dz, dB_z/drho, dB_z/dz) of a filament loop, each
+    from its own explicit expression in K and E. Needs rho > 0; singular on the wire."""
+    rho = np.asarray(rho, dtype=float)
+    z = np.asarray(z, dtype=float)
+    a2, r2, z2 = radius**2, rho**2, z**2
+    alpha2 = a2 + r2 + z2 - 2 * radius * rho
+    beta2 = a2 + r2 + z2 + 2 * radius * rho
+    beta = np.sqrt(beta2)
+    m = 1.0 - alpha2 / beta2
+    K = ellipk(m)
+    E = ellipe(m)
+    c = mu_0 * current / np.pi
+    common = 2 * alpha2**2 * beta**3
+    d_rr = -c * z / (r2 * common) * (
+        (a2**3 + (r2 + z2) ** 2 * (2 * r2 + z2) + a2**2 * (3 * z2 - 8 * r2)
+         + a2 * (5 * r2**2 - 4 * r2 * z2 + 3 * z2**2)) * E
+        - alpha2 * (a2**2 - 3 * a2 * r2 + 2 * r2**2 + (2 * a2 + 3 * r2) * z2 + z2**2) * K)
+    d_rz = c / (rho * common) * (
+        ((a2 + r2) * (z2**2 + (a2 - r2) ** 2) + 2 * z2 * (a2**2 - 6 * a2 * r2 + r2**2)) * E
+        - alpha2 * ((a2 - r2) ** 2 + (a2 + r2) * z2) * K)
+    d_zz = c * z / common * ((6 * a2 * (r2 - z2) - 7 * a2**2 + (r2 + z2) ** 2) * E + alpha2 * (a2 - r2 - z2) * K)
+    return d_rr, d_rz, d_rz, d_zz
+
+
 def thin_solenoid_on_axis_Bz(z, radius, length, turns, current):
     """Single-layer solenoid (current sheet) of given length, on axis."""
     z = np.asarray(z, dtype=float)
@@ -79,6 +113,22 @@ def thick_coil_on_axis_Bz(z, r1, r2, length, turns, current):
     return 0.5 * mu_0 * j * (f(z + length / 2) - f(z - length / 2))
 
 
+def thick_coil_on_axis_dBz_dz(z, r1, r2, length, turns, current):
+    """dB_z/dz on the axis of a rectangular-section coil with uniform current density.
+
+    The axial derivative of the winding's field is the difference of the
+    fields of two flat spirals at its end faces.
+    """
+    z = np.asarray(z, dtype=float)
+    j = turns * current / (length * (r2 - r1))
+
+    def df(u):
+        q1, q2 = np.hypot(r1, u), np.hypot(r2, u)
+        return np.log((r2 + q2) / (r1 + q1)) - r2 / q2 + r1 / q1
+
+    return 0.5 * mu_0 * j * (df(z + length / 2) - df(z - length / 2))
+
+
 def coil_on_axis_Bz(z, r1, r2, length, ampere_turns):
     """On-axis B_z of a uniform-current-density coil, choosing the closed form
     that matches the winding shape. Returns (values, name of the closed form)."""
@@ -102,6 +152,12 @@ def opposed_pair_center_gradient(radius, spacing, turns, current):
     The loop at +spacing/2 carries +I, the one at -spacing/2 carries -I.
     """
     return 3 * mu_0 * turns * current * radius**2 * spacing / (2 * (radius**2 + spacing**2 / 4) ** 2.5)
+
+
+def loop_dipole_axial_force(z, radius, current, moment):
+    """Axial force [N] on a point dipole of moment `moment` [A m^2] along +z,
+    on the axis of a filament loop at height z above its plane: m dB_z/dz."""
+    return moment * loop_on_axis_dBz_dz(z, radius, current)
 
 
 def dipole_B(points, moment):

@@ -9,6 +9,10 @@ points
 enable edits are therefore a weighted sum over cached arrays; only geometry
 or grid changes need a field computation.
 
+The gradient of B is linear in the same way, and so is the force on a dipole
+whose moment is held fixed. A basis can carry the gradient of `b_k` next to
+`b_k`; `analysis.force` builds forces from the two.
+
 Cache keys are content hashes (geometry, points, quadrature settings,
 backend name), so the cache holds nothing that cannot be rebuilt and could be
 moved to a shared store.
@@ -27,7 +31,7 @@ import numpy as np
 from fluxlab_engine.analysis.grids import points_key as hash_points
 from fluxlab_engine.analysis.sampling import coil_validity
 from fluxlab_engine.fields.backend import FieldBackend
-from fluxlab_engine.fields.biot_savart import DEFAULT_DISCRETIZATION, field_B
+from fluxlab_engine.fields.biot_savart import DEFAULT_DISCRETIZATION, field_B, field_gradient
 from fluxlab_engine.fields.magpylib_kernel import DEFAULT_BACKEND
 from fluxlab_engine.model.coil import CircularCoil
 from fluxlab_engine.model.discretize import AdaptiveDiscretization
@@ -46,22 +50,27 @@ def geometry_key(coil: CircularCoil) -> str:
 
 @dataclass(frozen=True, eq=False)
 class CoilBasis:
-    """Field of one coil at one effective ampere-turn, on a fixed point set."""
+    """Field of one coil at one effective ampere-turn, on a fixed point set,
+    and its gradient if it was asked for."""
 
     b_unit: np.ndarray  # (n, 3) [T per ampere-turn]
     inside_winding: np.ndarray  # (n,) bool
     reduced_accuracy: np.ndarray  # (n,) bool
+    g_unit: np.ndarray | None = None  # (n, 3, 3) [T/m per ampere-turn], entry [i, j] = dB_i/dx_j
 
     @property
     def nbytes(self) -> int:
-        return self.b_unit.nbytes + self.inside_winding.nbytes + self.reduced_accuracy.nbytes
+        gradient = 0 if self.g_unit is None else self.g_unit.nbytes
+        return self.b_unit.nbytes + self.inside_winding.nbytes + self.reduced_accuracy.nbytes + gradient
 
 
 def compute_basis(coil: CircularCoil, points: np.ndarray, disc: AdaptiveDiscretization = DEFAULT_DISCRETIZATION,
-                  backend: FieldBackend = DEFAULT_BACKEND) -> CoilBasis:
+                  backend: FieldBackend = DEFAULT_BACKEND, gradient: bool = False) -> CoilBasis:
     pts = np.asarray(points, dtype=float).reshape(-1, 3)
     v = coil_validity(coil, pts, disc)
-    return CoilBasis(field_B([coil.unit_drive()], pts, disc, backend), v.inside_winding, v.reduced_accuracy)
+    unit = [coil.unit_drive()]
+    g_unit = field_gradient(unit, pts, disc, backend) if gradient else None
+    return CoilBasis(field_B(unit, pts, disc, backend), v.inside_winding, v.reduced_accuracy, g_unit)
 
 
 class BasisCache:
@@ -89,23 +98,27 @@ class BasisCache:
 
     def get(self, coil: CircularCoil, points: np.ndarray, points_key: str | None = None,
             disc: AdaptiveDiscretization = DEFAULT_DISCRETIZATION,
-            backend: FieldBackend = DEFAULT_BACKEND) -> CoilBasis:
+            backend: FieldBackend = DEFAULT_BACKEND, gradient: bool = False) -> CoilBasis:
         """Basis of `coil` on `points`, computed on a miss.
 
         Pass `points_key` when the caller already has a content hash of the
-        points (e.g. `PlaneGrid.key()`), to avoid hashing them again.
+        points (e.g. `PlaneGrid.key()`), to avoid hashing them again. With
+        `gradient` the basis carries the field gradient as well; a request
+        without it is also served by a cached basis that has one.
         """
-        key = (geometry_key(coil), points_key or hash_points(points), disc, backend.name)
+        base = (geometry_key(coil), points_key or hash_points(points), disc, backend.name)
+        key = (*base, gradient)
         with self._lock:
-            entry = self._entries.get(key)
-            if entry is not None:
-                self._entries.move_to_end(key)
-                self.hits += 1
-                return entry
+            for candidate in ((key,) if gradient else (key, (*base, True))):
+                entry = self._entries.get(candidate)
+                if entry is not None:
+                    self._entries.move_to_end(candidate)
+                    self.hits += 1
+                    return entry
             self.misses += 1
         # Computed outside the lock: concurrent misses on one key may compute
         # twice, which is wasteful but correct.
-        entry = compute_basis(coil, points, disc, backend)
+        entry = compute_basis(coil, points, disc, backend, gradient)
         with self._lock:
             if key not in self._entries:
                 self._entries[key] = entry
@@ -124,6 +137,7 @@ class FieldSample:
     inside_winding: np.ndarray  # (...) bool
     reduced_accuracy: np.ndarray  # (...) bool
     contributing: tuple[int, ...]  # indices into the coil list that were summed
+    gradient: np.ndarray | None = None  # (..., 3, 3) [T/m], entry [i, j] = dB_i/dx_j; None unless asked for
 
     @property
     def magnitude(self) -> np.ndarray:
@@ -133,12 +147,13 @@ class FieldSample:
 def evaluate(coils: Sequence[CircularCoil], points, cache: BasisCache | None = None,
              points_key: str | None = None, include: Sequence[int] | None = None,
              disc: AdaptiveDiscretization = DEFAULT_DISCRETIZATION,
-             backend: FieldBackend = DEFAULT_BACKEND) -> FieldSample:
+             backend: FieldBackend = DEFAULT_BACKEND, gradient: bool = False) -> FieldSample:
     """Superposed B of the enabled coils on `points` via the unit-current basis.
 
     `include` restricts the sum to the given coil indices (for per-coil
     views); disabled coils never contribute. Masks cover contributing coils
-    only. With `cache=None` every basis is computed afresh.
+    only. With `cache=None` every basis is computed afresh. With `gradient`
+    the result also carries the gradient of B.
     """
     pts = np.asarray(points, dtype=float)
     shape = pts.shape[:-1]
@@ -147,16 +162,20 @@ def evaluate(coils: Sequence[CircularCoil], points, cache: BasisCache | None = N
     contributing = tuple(k for k in selected if coils[k].enabled)
 
     b = np.zeros((len(flat), 3))
+    g = np.zeros((len(flat), 3, 3)) if gradient else None
     inside = np.zeros(len(flat), dtype=bool)
     reduced = np.zeros(len(flat), dtype=bool)
     if contributing and cache is not None and points_key is None:
         points_key = hash_points(flat)
     for k in contributing:
         coil = coils[k]
-        basis = cache.get(coil, flat, points_key, disc, backend) if cache is not None \
-            else compute_basis(coil, flat, disc, backend)
+        basis = cache.get(coil, flat, points_key, disc, backend, gradient) if cache is not None \
+            else compute_basis(coil, flat, disc, backend, gradient)
         b += coil.ampere_turns * basis.b_unit
+        if g is not None and basis.g_unit is not None:
+            g += coil.ampere_turns * basis.g_unit
         inside |= basis.inside_winding
         reduced |= basis.reduced_accuracy
     reduced &= ~inside
-    return FieldSample(b.reshape((*shape, 3)), inside.reshape(shape), reduced.reshape(shape), contributing)
+    return FieldSample(b.reshape((*shape, 3)), inside.reshape(shape), reduced.reshape(shape), contributing,
+                       None if g is None else g.reshape((*shape, 3, 3)))

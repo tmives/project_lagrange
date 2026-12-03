@@ -68,6 +68,19 @@ class AdaptiveDiscretization:
         if self.max_order < 2 or self.inside_order < 1:
             raise ValueError("max_order must be >= 2 and inside_order >= 1")
 
+    def for_gradient(self) -> AdaptiveDiscretization:
+        """The rule used for the gradient of B.
+
+        The derivative of the loop kernel is one power more singular at the
+        winding than the kernel, so the same accuracy needs a higher order
+        at the same clearance: a hundredth of the tolerance and the next
+        order cap. Validity flags stay those of this rule, so B and its
+        gradient are flagged at the same points.
+        """
+        higher = _ORDERS[_ORDERS > self.max_order]
+        cap = int(higher[0]) if len(higher) else self.max_order
+        return AdaptiveDiscretization(self.tolerance / 100.0, cap, self.inside_order)
+
     def _required(self, clearance: np.ndarray, size: float) -> np.ndarray:
         with np.errstate(divide="ignore"):
             return 0.5 * np.log(1.0 / self.tolerance) / np.arcsinh(2.0 * clearance / size)

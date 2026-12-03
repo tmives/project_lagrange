@@ -55,3 +55,14 @@ def test_adaptive_inside_and_zero_size():
     assert d.orders(np.array([0.0]), 0.03)[0] == 16
     assert d.orders(np.array([0.0, 0.01]), 0.0).tolist() == [1, 1]
     assert not d.is_capped(np.array([0.0]), 0.0).any()
+
+
+def test_gradient_rule_is_tighter_and_has_the_next_cap():
+    d = AdaptiveDiscretization()
+    g = d.for_gradient()
+    assert g.tolerance == pytest.approx(d.tolerance / 100) and g.max_order == 96
+    assert g.inside_order == d.inside_order
+    clearance = np.geomspace(0.02, 20, 40) * 0.03
+    assert np.all(g.orders(clearance, 0.03) >= d.orders(clearance, 0.03))
+    # At the top of the order table there is nothing higher to move to.
+    assert AdaptiveDiscretization(max_order=256).for_gradient().max_order == 256
