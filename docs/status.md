@@ -2,9 +2,9 @@
 
 What exists in this repository and what is still missing, in two parts: the V0.1 milestones (field
 visualisation), and the stages of holding a magnetic ball in the work area, which
-[ADR 0003](decisions/0003-ball-hold-problem.md) defines. Stage 1 of those, the force on the ball, is done.
-The hold solve, maps, layout and winding searches, electrical and thermal models, dynamics and control are
-not started.
+[ADR 0003](decisions/0003-ball-hold-problem.md) defines. Stages 1 and 2 of those, the force on the ball and
+the hold solve at one position, are done. Maps, layout and winding searches, thermal models, dynamics and
+control are not started.
 
 ## Ball-hold stages
 
@@ -12,7 +12,7 @@ not started.
 |---|---|---|
 | 0 Problem definition | Done | [ADR 0003](decisions/0003-ball-hold-problem.md). |
 | 1 Force on a target | Done | Gradient of B, the magnetic ball, force and torque with the weight, in the engine, the API and the UI; gates G12–G15. Details below. |
-| 2 Hold solve | Not started | The engine already returns the per-ampere field and force matrix it will solve on (`analysis.force.actuation`). |
+| 2 Hold solve at one position | Done | Currents that balance the ball within a current limit and a field floor at the least copper power, free or commanded; copper model; stiffness, unstable direction and time constant; force per ampere; force reserve. In the engine, the API and the UI (drive mode "Hold ball"); gates G16–G19. Details below. |
 | 3 Maps and scorecard | Not started | |
 | 4 Layout search | Not started | |
 | 5 Winding search | Not started | |
@@ -90,10 +90,50 @@ Known limits:
 - The check case needs 5.67 A, above the 5 A default limit of ADR 0003 (T4). It checks the force model; it
   is not a design.
 - A free ball's direction is taken from the coil field alone. Below about 0.5 mT at the ball, Earth's field
-  (not modelled) would steer it.
+  (not modelled) would steer it. The hold solve keeps the field at the ball above that floor.
 - The ball is placed by numbers; it cannot be dragged in the viewport. One ball per scene.
 - No force has been measured. ADR 0003 (T10) asks for a scale test under one wound coil before wire is
   bought; until then the statement is about the model.
+
+## Hold solve (Stage 2)
+
+Choose the preset "Six-coil cube", then "Hold ball (solve currents)" as the drive mode: a ball is added at the
+centre and the coil currents are solved for. Type the ball's position or nudge it; the currents, the slice,
+the arrows and the force readout follow. The model and its assumptions H1–H5 are in
+[em-model.md](em-model.md) §7; measurements are in the [validation report](validation/report.md).
+
+| Check | Result | How it is verified |
+|---|---|---|
+| Solved currents balance the ball | Net force at most 7e-14 of the weight over 125 positions, free and commanded (gate: 1e-6), from the force routine of Stage 1 and not the solver's own | Gate G16, `api/tests/test_hold.py` |
+| Limits are met or the miss is stated | \|B\| at or above the floor at every solved point; `feasible` within the current limit; `over_current` with the least peak current found | Gate G16 |
+| Least power | A second formulation solved from 24 random starts never finds less power; the commanded problem is convex and agrees to 1e-6 | Gate G16 |
+| Stiffness trace is never positive | At every solved point, and equal to its closed form; stiffness against second differences of the energy to 7e-7 | Gate G17 |
+| Power does not depend on the turn count at fixed ampere-turns | 50, 200 and 800 turns give the same power to 1e-8 | Gate G18 |
+| Centre figures as a regression | 2.533 A peak, 5.56 W, 0.5 mT, 57.3 ms; one coil above the ball 5.6706 A, 15.5 W, 50.9 ms | Gate G19 |
+| Exit check: move the ball through the cube and see where the hold stops being feasible at 5 A | Down the vertical axis the hold is within 5 A at −15 mm (a coil at the limit) and not at −20 mm (6.46 A at least power, 5.61 A at the least peak found); raising the limit to 7 A makes it feasible | `web/e2e/hold.spec.ts`, `api/tests/test_hold.py`, gate G19 |
+| Hold panel | Per-coil current, voltage and power, peak current against the limit, \|B\| against the floor, unstable direction and time constant, force per ampere, force reserve; the unstable direction is drawn at the ball | `web/e2e/hold.spec.ts`, `web/tests/hold.test.ts` |
+| Copper figures per coil | Fill factor in the coil's properties; resistance, voltage, power and current density at its current | `api/tests/test_hold.py`, `web/e2e/hold.spec.ts` |
+
+Where the six-coil cube of placeholder coils stops holding the default ball at 5 A (9 × 9 × 9 positions over
+±40 mm; 672 hold, 57 do not): below the centre, on and near the vertical axis around z = −20 mm, in a band at
+z = −10 to −20 mm toward the side faces and vertical edges, at the bottom corners, and at a few points near
+the vertical edges at z = +30 mm. Everywhere else in that region the hold is within 5 A, from 0.64 W near
+the top to 44 W low on the axis.
+
+Known limits:
+
+- A hold is a balance point. With steady currents the ball leaves it with a time constant of 10 ms to 80 ms; nothing here closes
+  a loop.
+- For a ball that is free to turn, the least-power currents and the reserve are the best a deterministic
+  search finds, not proven optima. "Over the limit" means no hold within the limit was found. The least
+  peak current reported can differ slightly between mirror-image positions.
+- The reserve of a commanded ball keeps B strictly along the commanded direction, so it is small or zero
+  sideways with six coils; the reserve of a free ball assumes the ball has had time to turn.
+- Copper is at 20 °C with an assumed fill factor. Heating, supply voltage and the wire gauge that goes
+  with a turn count are not modelled; voltage is reported for steady current only.
+- The limits and the nudge step are view settings: they are not saved in the scene document.
+- A solve takes about 0.02 s to 0.05 s without the reserve and 0.13 s to 0.7 s with it (six to eight
+  coils), so the panel follows typing and nudging, not dragging.
 
 ## Gaps to finish V0.1
 
@@ -126,7 +166,7 @@ Project
 Validation
 
 - G9: cross-check against an axisymmetric FEM solve (FEMM). Not run. (G11, the field table behind field
-  lines, and G12–G15, gradient and force, are in place and run in CI.)
+  lines, G12–G15, gradient and force, and G16–G19, the hold solve, are in place and run in CI.)
 - G10: comparison with a Hall-probe measurement of a wound coil. Not run; until then the accuracy statement
   is about the model, not about a physical coil.
 - The UI has been run in Chromium only: the automated browser tests (software WebGL) and a manual pass in

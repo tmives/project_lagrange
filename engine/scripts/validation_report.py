@@ -1,4 +1,4 @@
-"""Write the V0.1 validation report: docs/validation/report.md and its plots.
+"""Write the validation report: docs/validation/report.md and its plots.
 
 The numbers are measured when the script runs; nothing in the report is typed
 in by hand. The pass/fail gates themselves live in engine/tests/gates and run
@@ -9,6 +9,7 @@ in CI; this report shows the margins behind them and the timings.
 
 from __future__ import annotations
 
+import dataclasses
 import importlib.util
 import math
 import os
@@ -26,6 +27,7 @@ from fluxlab_engine import (
     BasisCache,
     CircularCoil,
     Discretization,
+    HoldLimits,
     LineEnd,
     MagneticSphere,
     PlaneGrid,
@@ -38,6 +40,8 @@ from fluxlab_engine import (
     evaluate,
     field_B,
     field_gradient,
+    field_hessian,
+    hold_solve,
     on_axis_profile,
     probe,
     reduced_accuracy,
@@ -45,6 +49,7 @@ from fluxlab_engine import (
     trace_field_lines,
     validity,
     winding_clearance,
+    winding_copper,
 )
 from fluxlab_engine import presets as P
 from fluxlab_engine.assumptions import ACCURACY_TARGET, FIELD_LINE_ACCURACY_TARGET, reduced_accuracy_fraction
@@ -456,6 +461,135 @@ def lift_check():
     }
 
 
+HOLD_GRID = np.linspace(-0.04, 0.04, 5)
+HOLD_AXIS = np.arange(-40, 41, 5) * 1e-3
+HOLD_MAP = np.linspace(-0.04, 0.04, 17)
+
+
+def _hold_row(result, weight):
+    """What the tables show of one hold result."""
+    return {
+        "status": result.status + (", a coil at the limit" if result.limit_active else ""),
+        "peak": result.max_current,
+        "least_peak": result.least_peak_current,
+        "power": result.total_power,
+        "field": float(np.linalg.norm(result.B)),
+        "tau": result.stiffness.time_constant,
+        "unstable": result.stiffness.n_unstable,
+        "net": float(np.linalg.norm(result.net_force)) / weight,
+    }
+
+
+def hold_check():
+    """G16-G19: hold currents on the six-coil cube and under one coil, and what a hold solve costs."""
+    cube = P.six_coil_cube().coils
+    ball = MagneticSphere("Ball", (0, 0, 0))
+    weight = float(np.linalg.norm(ball.weight()))
+    limits = HoldLimits()
+    cache = BasisCache()
+
+    centre = hold_solve(cube, ball, limits=limits, cache=cache)
+    commanded = hold_solve(cube, dataclasses.replace(ball, moment_direction=(0, 0, 1)), limits=limits, cache=cache)
+    single_scene = P.coil_above_ball()
+    assert single_scene.target is not None
+    single = hold_solve(single_scene.coils, single_scene.target, limits=limits)
+
+    # Net force of the solved currents, from `target_force`: not the routine the solver iterates on.
+    def applied_net(result, position):
+        placed = dataclasses.replace(ball, position=tuple(position))
+        return float(np.linalg.norm(target_force(result.drive(cube), placed).net_force)) / weight
+
+    grid, worst_net, worst_trace = [], 0.0, -np.inf
+    for x in HOLD_GRID:
+        for y in HOLD_GRID:
+            for z in HOLD_GRID:
+                result = hold_solve(cube, ball, (x, y, z), limits, reserve=False, cache=cache)
+                grid.append(((x, y, z), result))
+                if result.solved:
+                    worst_net = max(worst_net, applied_net(result, (x, y, z)))
+                    worst_trace = max(worst_trace, result.stiffness.trace)
+    solved = [r for _, r in grid if r.solved]
+    feasible = [r for r in solved if r.status == "feasible"]
+    over = [(pos, r) for pos, r in grid if r.status == "over_current"]
+    powers = np.array([r.total_power for r in solved])
+    taus = np.array([r.stiffness.time_constant for r in solved if r.stiffness.time_constant is not None])
+
+    axis = [(z, _hold_row(hold_solve(cube, ball, (0, 0, z), limits, reserve=False, cache=cache), weight))
+            for z in HOLD_AXIS]
+
+    peak_map = np.full((HOLD_MAP.size, HOLD_MAP.size), np.nan)
+    over_map = np.zeros(peak_map.shape, dtype=bool)
+    for k, z in enumerate(HOLD_MAP):
+        for j, x in enumerate(HOLD_MAP):
+            result = hold_solve(cube, ball, (x, 0, z), limits, reserve=False, cache=cache)
+            if result.solved:
+                # Where 5 A is not enough, the smallest peak current found that still balances the ball.
+                beyond = result.status == "over_current"
+                peak_map[k, j] = result.least_peak_current if beyond else result.max_current
+                over_map[k, j] = beyond
+
+    # Second derivative of B_z on the axis of a filament loop against its closed form.
+    radius, turns, current = 0.05, N, I
+    z = np.linspace(-0.12, 0.12, 49)
+    hessian = field_hessian([LOOP], axis_points(z))[:, 2, 2, 2]
+    exact = 1.5 * mu_0 * turns * current * radius**2 * (4 * z**2 - radius**2) / (radius**2 + z**2) ** 3.5
+    hessian_err = float(np.max(np.abs(hessian - exact)) / np.max(np.abs(exact)))
+
+    # The same hold wound with other turn counts, at the same ampere-turn limit.
+    by_turns = []
+    for n in (50, 200, 800):
+        coils = P.six_coil_cube(dataclasses.replace(P.DEFAULT_TEMPLATE, turns=n)).coils
+        result = hold_solve(coils, ball, (0.02, 0.01, -0.01), HoldLimits(max_current=1000 / n), reserve=False)
+        by_turns.append((n, result.max_current, result.total_power, coils[0]))
+
+    timings = [
+        ("Six-coil cube, hold at the centre, free ball, with the 26-direction force reserve",
+         best_of(lambda: hold_solve(cube, ball, limits=limits, cache=cache))),
+        ("Six-coil cube, hold at the centre, free ball, without the reserve",
+         best_of(lambda: hold_solve(cube, ball, limits=limits, reserve=False, cache=cache))),
+        ("Six-coil cube, hold at the centre, commanded along Z, with the reserve",
+         best_of(lambda: hold_solve(cube, dataclasses.replace(ball, moment_direction=(0, 0, 1)), limits=limits,
+                                    cache=cache))),
+        ("Six-coil cube, hold at a new position (field, gradient and second-derivative basis computed), "
+         "without the reserve",
+         best_of(lambda: hold_solve(cube, ball, (0.013, -0.021, 0.017), limits, reserve=False))),
+    ]
+    return {
+        "ball": ball, "weight": weight, "limits": limits, "cube": cube, "copper": winding_copper(cube[0], 5.0),
+        "centre": centre, "commanded": commanded, "single": single, "single_coil": single_scene.coils[0],
+        "grid_count": len(grid), "solved": len(solved), "feasible": len(feasible),
+        "limit_active": sum(r.limit_active for r in feasible), "over": over,
+        "worst_net": worst_net, "worst_trace": worst_trace,
+        "power": (float(np.min(powers)), float(np.median(powers)), float(np.max(powers))),
+        "tau": (float(np.min(taus)), float(np.max(taus))),
+        "axis": axis, "peak_map": peak_map, "over_map": over_map,
+        "hessian_err": hessian_err, "by_turns": by_turns, "timings": timings,
+    }
+
+
+def hold_plot(hold):
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    limit = hold["limits"].max_current
+    fig, ax = plt.subplots(figsize=(6.4, 5.4))
+    mesh = ax.pcolormesh(HOLD_MAP * 1e3, HOLD_MAP * 1e3, hold["peak_map"], shading="nearest", cmap="viridis")
+    fig.colorbar(mesh, label="peak coil current of the hold [A]")
+    zz, xx = np.nonzero(hold["over_map"])
+    ax.plot(HOLD_MAP[xx] * 1e3, HOLD_MAP[zz] * 1e3, "x", color="#ff4040", ms=7, mew=2,
+            label=f"no hold found within {limit:g} A")
+    if zz.size:
+        ax.legend(loc="upper right", fontsize=8)
+    ax.set(xlabel="x [mm]", ylabel="z [mm]", aspect="equal",
+           title=f"Six-coil cube, y = 0: peak current to hold the ball\n(least power within {limit:g} A; "
+                 "where marked, the least peak found)")
+    fig.tight_layout()
+    fig.savefig(OUT / "hold_xz.png", dpi=130)
+    plt.close(fig)
+
+
 def plots(z, b, exact, bt, thick):
     import matplotlib
 
@@ -518,13 +652,24 @@ def main() -> None:
     forces = force_rows()
     lift = lift_check()
     ball = lift["ball"]
+    hold = hold_check()
+    held, single = hold["centre"], hold["single"]
+    cube_names = [c.name for c in hold["cube"]]
+    weight = hold["weight"]
     plots(z, b, exact, bt, thick)
+    hold_plot(hold)
+
+    def currents(result):
+        return ", ".join(f"{name} {value:+.4f}" for name, value in zip(cube_names, result.currents, strict=True))
+
+    def eigenvalues(result):
+        return ", ".join(f"{v:+.4f}" for v in result.stiffness.eigenvalues)
 
     lines = [
         "# FluxLab V0.1 validation report",
         "",
         "Generated by `engine/scripts/validation_report.py`; every number below was measured by that run.",
-        "The pass/fail gates are the tests in `engine/tests/gates` (G1–G8 and G11–G15), which CI runs on every "
+        "The pass/fail gates are the tests in `engine/tests/gates` (G1–G8 and G11–G19), which CI runs on every "
         "change.",
         "",
         f"- Engine {fluxlab_engine.__version__}, Magpylib {magpy.__version__}, NumPy {np.__version__}, "
@@ -702,6 +847,100 @@ def main() -> None:
         "|---|---|",
         *[f"| {label} | {seconds * 1e3:.2f} ms |" for label, seconds in lift["timings"]],
         "",
+        "## Holding the ball (G16–G19)",
+        "",
+        "The hold solve finds the coil currents that balance the ball at a position (zero net force), keep |B| at",
+        f"the ball at or above {hold['limits'].min_field * 1e3:g} mT and stay within "
+        f"{hold['limits'].max_current:g} A per coil, at the least copper power found. Six-coil cube of placeholder",
+        f"coils ({hold['cube'][0].turns} turns, fill factor {hold['cube'][0].fill_factor:g}: "
+        f"{hold['copper'].resistance:.4f} Ω, {hold['copper'].power:.2f} W and "
+        f"{hold['copper'].current_density / 1e6:.2f} A/mm² at 5 A), the default ball, free to turn unless stated.",
+        "",
+        "### Centre of the cube (G19)",
+        "",
+        "| Quantity | Free ball | Commanded along +Z |",
+        "|---|---|---|",
+        f"| Status | {held.status} | {hold['commanded'].status} |",
+        f"| Currents [A] | {currents(held)} | {currents(hold['commanded'])} |",
+        f"| Copper power | {held.total_power:.4f} W | {hold['commanded'].total_power:.4f} W |",
+        f"| \\|B\\| at the ball | {np.linalg.norm(held.B) * 1e3:.4f} mT | "
+        f"{np.linalg.norm(hold['commanded'].B) * 1e3:.4f} mT |",
+        f"| Net force with the currents applied | {held.net_force_ratio:.1e} × weight | "
+        f"{hold['commanded'].net_force_ratio:.1e} × weight |",
+        f"| Stiffness eigenvalues [N/m] | {eigenvalues(held)} | {eigenvalues(hold['commanded'])} |",
+        f"| Time constant of the fastest escape | {held.stiffness.time_constant * 1e3:.2f} ms | "
+        f"{hold['commanded'].stiffness.time_constant * 1e3:.2f} ms |",
+        f"| Force per ampere, moment frozen (best, second, third direction) [× weight/A] | "
+        f"{', '.join(f'{v / weight:.4f}' for v in held.authority.direct_principal[0])} | "
+        f"{', '.join(f'{v / weight:.4f}' for v in hold['commanded'].authority.direct_principal[0])} |",
+        f"| Force per ampere, ball turning with the field [× weight/A] | "
+        f"{', '.join(f'{v / weight:.4f}' for v in held.authority.turning_principal[0])} | "
+        f"{', '.join(f'{v / weight:.4f}' for v in hold['commanded'].authority.turning_principal[0])} |",
+        f"| Force reserve over 26 directions | {held.reserve.force / weight:.3f} × weight | "
+        f"{hold['commanded'].reserve.force / weight:.3f} × weight |",
+        f"| Force reserve with the moment frozen | {held.reserve.frozen_force / weight:.3f} × weight | "
+        f"{hold['commanded'].reserve.frozen_force / weight:.3f} × weight |",
+        "",
+        "A negative stiffness eigenvalue pushes the ball away from the hold point; the time constant is",
+        "√(mass / |most negative eigenvalue|). With the moment frozen, the coils at the centre can change the force",
+        "along one direction only, so the frozen reserve is zero: sideways force there comes from tilting the field,",
+        "which the ball follows. The reserve of a free ball counts that, and is the best found (a lower bound).",
+        "A ball commanded along Z keeps the field along Z, so it has no such sideways force at the centre.",
+        "",
+        "### One coil above the ball (G19)",
+        "",
+        f"Preset “Coil above a ball”: status {single.status}, {single.max_current:.4f} A (the closed-form "
+        f"balance current of G15), {single.total_power:.2f} W, {np.linalg.norm(single.B) * 1e3:.3f} mT at the ball. "
+        f"Stiffness eigenvalues {eigenvalues(single)} N/m: unstable along the coil axis, time constant "
+        f"{single.stiffness.time_constant * 1e3:.2f} ms.",
+        "",
+        "### Balance, limits and stiffness on a grid (G16, G17)",
+        "",
+        f"{hold['grid_count']} positions, 5 × 5 × 5 over ±40 mm about the centre of the cube:",
+        "",
+        f"- a balance exists at {hold['solved']}; {hold['feasible']} are within "
+        f"{hold['limits'].max_current:g} A, {hold['limit_active']} of those only with a coil at the limit;",
+        *[f"- at ({pos[0] * 1e3:g}, {pos[1] * 1e3:g}, {pos[2] * 1e3:g}) mm no hold was found within the limit: "
+          f"{r.max_current:.3f} A at least power, {r.least_peak_current:.3f} A at the least peak found;"
+          for pos, r in hold["over"]],
+        f"- net force with the solved currents applied, from the force routine of G12–G15: at most "
+        f"{hold['worst_net']:.1e} of the weight (gate: 1e-6);",
+        f"- trace of the stiffness: at most {hold['worst_trace']:.3f} N/m, never positive (Earnshaw's theorem);",
+        f"- copper power {hold['power'][0]:.2f} W to {hold['power'][2]:.1f} W, median {hold['power'][1]:.2f} W; "
+        f"time constant {hold['tau'][0] * 1e3:.1f} ms to {hold['tau'][1] * 1e3:.1f} ms;",
+        f"- second derivative of B_z on the axis of a filament loop against its closed form: "
+        f"{hold['hessian_err']:.1e} of its peak.",
+        "",
+        "### Where the hold stops being feasible (Stage 2 exit check)",
+        "",
+        "The ball moved along the vertical axis of the cube:",
+        "",
+        "| z [mm] | Status | Peak current [A] | Least peak found [A] | Power [W] | \\|B\\| [mT] | "
+        "Unstable directions | Time constant [ms] |",
+        "|---|---|---|---|---|---|---|---|",
+        *[f"| {z * 1e3:+.0f} | {row['status']} | {row['peak']:.3f} | "
+          f"{'' if row['least_peak'] is None else format(row['least_peak'], '.3f')} | {row['power']:.2f} | "
+          f"{row['field'] * 1e3:.3f} | {row['unstable']} | {row['tau'] * 1e3:.1f} |"
+          for z, row in hold["axis"]],
+        "",
+        "![Peak current to hold the ball over the y = 0 plane of the six-coil cube](hold_xz.png)",
+        "",
+        "For a free ball the search has several local solutions and reports the best it finds: a position marked",
+        "as needing more than the limit is one where no hold within the limit was found, not a proof that none exists.",
+        "",
+        "### Copper power does not depend on the turn count (G18)",
+        "",
+        "The hold at (20, 10, −10) mm with the cube wound with other turn counts, limit 1000 ampere-turns:",
+        "",
+        "| Turns | Coil resistance [Ω] | Peak current [A] | Peak ampere-turns | Copper power [W] |",
+        "|---|---|---|---|---|",
+        *[f"| {n} | {winding_copper(coil).resistance:.5f} | {peak:.4f} | {n * peak:.2f} | {power:.6f} |"
+          for n, peak, power, coil in hold["by_turns"]],
+        "",
+        "| Workload | Time |",
+        "|---|---|",
+        *[f"| {label} | {seconds * 1e3:.1f} ms |" for label, seconds in hold["timings"]],
+        "",
         "## Not yet validated",
         "",
         "- G9, cross-check against an axisymmetric FEM solve (FEMM), has not been run.",
@@ -709,6 +948,10 @@ def main() -> None:
         "  accuracy statement is about the model, not about a physical coil.",
         "- No force has been measured. The moment of a real ball differs from Br·V/μ0 by a few percent, and the",
         "  force with it; a measured moment can be entered in its place.",
+        "- Copper figures are for a homogenised winding at 20 °C with an assumed fill factor. No coil has been",
+        "  wound or measured, and heating is not modelled.",
+        "- Hold results are balance points of the model. No hold has been tried on hardware, and nothing here",
+        "  closes a control loop.",
         "",
     ]
     (OUT / "report.md").write_text("\n".join(lines))

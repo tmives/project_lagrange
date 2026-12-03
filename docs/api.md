@@ -7,7 +7,8 @@ from it with `tools/gen-types.sh`, and an API test fails if the copy is stale).
 ## Conventions
 
 - **SI on the wire.** Every dimensional key carries its unit as a suffix: `position_m`, `current_A`, `B_T`,
-  `force_N`, `torque_N_m`, `grad_B_T_per_m`, `mass_kg`, `elapsed_ms`. Display units (mm, in, mT, G) exist only in the UI.
+  `force_N`, `torque_N_m`, `grad_B_T_per_m`, `mass_kg`, `resistance_ohm`, `power_W`, `voltage_V`,
+  `current_density_A_per_m2`, `eigenvalues_N_per_m`, `direct_N_per_A`, `elapsed_ms`. Display units (mm, in, mT, G) exist only in the UI.
 - **Stateless.** Every compute request carries the whole scene. The server keeps no scene between requests;
   its only state is two caches (per-coil basis arrays, and field tables for field lines), which are keyed by
   content and safe to lose.
@@ -32,7 +33,8 @@ from it with `tools/gen-types.sh`, and an API test fails if the copy is stale).
         "inner_radius_m": 0.03,
         "outer_radius_m": 0.05,
         "length_m": 0.03,
-        "turns": 200
+        "turns": 200,
+        "fill_factor": 0.6
       },
       "drive": { "current_A": 3.0, "polarity": 1, "enabled": true }
     }
@@ -50,7 +52,9 @@ from it with `tools/gen-types.sh`, and an API test fails if the copy is stale).
 }
 ```
 
-`inner_radius_m == outer_radius_m` with `length_m == 0` is a single filament. `drive_mode` is `null`, one of
+`inner_radius_m == outer_radius_m` with `length_m == 0` is a single filament. `fill_factor` (0 to 1, default
+0.6) is the share of the winding section that is copper; it sets resistance and power and does not affect the
+field. `drive_mode` is `null`, one of
 `gradient`, `uniform_x`, `uniform_y`, `uniform_z`, or `custom`.
 
 `target` is the magnetic ball the forces are computed on, or `null` (the default) for a scene without one.
@@ -65,7 +69,7 @@ it is 9.80665 m/s² along −Z, reported by `GET /api/model`.
 | Method and path | Purpose |
 |---|---|
 | `GET /api/health` | Versions, kernel name, schema version. |
-| `GET /api/model` | Assumptions A1–A5, the result statement, accuracy target, reduced-accuracy fraction and the accuracy target of the field table behind field lines; the target assumptions F1–F5, the force statement, gravity and the default ball. As shown in the UI's assumptions dialog. |
+| `GET /api/model` | Assumptions A1–A5, the result statement, accuracy target, reduced-accuracy fraction and the accuracy target of the field table behind field lines; the target assumptions F1–F5, the force statement, gravity and the default ball; the hold assumptions H1–H5, the hold statement, the default hold limits and the copper resistivity. As shown in the UI's assumptions dialog. |
 | `GET /api/presets` | The available presets and their drive modes. |
 | `GET /api/presets/{id}?drive_mode=` | A preset as a scene document. |
 | `POST /api/scene/validate` | Check a scene; returns it normalised or 422 with the reason. |
@@ -76,6 +80,8 @@ it is 9.80665 m/s² along −Z, reported by `GET /api/model`.
 | `POST /api/compute/arrows` | B vectors on a lattice of points, as a binary frame (below): a `plane` as for a slice, or a `box`. At most 32768 samples. |
 | `POST /api/compute/force-arrows` | The force on the ball with its centre at each point of such a lattice, as a binary frame (below). 422 if the scene has no ball. |
 | `POST /api/compute/fieldlines` | Field lines through a set of start points, as a binary frame of polylines (below). At most 512 lines. |
+| `POST /api/copper` | Resistance, voltage, power and current density of every coil at its present current, and the total power. |
+| `POST /api/solve/hold` | The coil currents that hold the scene's ball where it is, with power, stiffness, authority and force reserve (below). 422 if the scene has no ball or an enabled coil has no winding section. |
 
 A probe point inside a winding has `inside_winding: true` and `null` in place of every field value at that
 point (total and per coil). A value with `reduced_accuracy: true` is reported but does not meet the accuracy
@@ -103,6 +109,32 @@ at each probe point (the ball's own position is not used; probe there to get the
 
 With no enabled coil the magnetic force is zero and the net force is the weight; that is a value, not a
 missing one.
+
+### Hold solve
+
+`POST /api/solve/hold` takes `{ "scene": …, "limits": { "max_current_A": 5.0, "min_field_T": 0.0005 },
+"reserve": true, "near_scene_currents": false }`. The scene's enabled coils are used with their polarity; the
+ball's position and `moment_direction` (`null`: free to turn; a vector: B at the ball commanded along it) come
+from the scene's `target`. The scene's currents do not affect the result, except that with
+`near_scene_currents` the solution closer to them is returned where a free ball has two mirror solutions.
+`reserve: false` skips the force reserve, which is most of the time of a solve.
+
+| Key | Meaning |
+|---|---|
+| `status` | `feasible`, `over_current` (balanced, but not within the current limit), `no_balance` or `touches_winding` |
+| `solved` | True for `feasible` and `over_current`: the currents given balance the ball |
+| `coils` | Per coil: `current_A`, `resistance_ohm`, `voltage_V`, `power_W`, `current_density_A_per_m2`, `over_limit`; `used` is false for a disabled coil, whose figures are `null` |
+| `limit_active` | Feasible only with at least one coil at the limit |
+| `max_current_A`, `least_peak_current_A` | Largest \|current\| of the solution; for `over_current`, the smallest peak current found that still balances the ball |
+| `total_power_W`, `B_T`, `B_mag_T`, `moment_A_m2` | Copper power, and the field and the ball's moment at the hold |
+| `net_force_N`, `net_force_per_weight` | The residual of the balance |
+| `stiffness` | `matrix_N_per_m`, `eigenvalues_N_per_m` (ascending; negative is unstable), `eigenvectors` (rows), `trace_N_per_m`, `unstable_count`, `unstable_direction`, `time_constant_ms` |
+| `authority` | Net force per ampere of each coil, `direct_N_per_A` (moment kept as it is) and `turning_N_per_A` (ball following the field), keyed by coil id, with their singular values and directions |
+| `reserve` | `directions` (26 unit vectors), `force_N` and `frozen_force_N` per direction, and the smallest of each with its direction. `null` unless requested and the hold is feasible |
+| `compute` | `elapsed_ms` and the number of starting points the free search refined |
+
+When there is no solution (`no_balance`, `touches_winding`) every current and derived figure is `null`. The
+model behind these numbers is in [em-model.md](em-model.md) §7.
 
 ## Binary frame
 

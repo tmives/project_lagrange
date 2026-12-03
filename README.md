@@ -7,8 +7,8 @@ and computational simulation.
 ## FluxLab
 
 FluxLab is the project's coil simulation and visualisation tool. It shows the static magnetic field of
-circular air-core coils in 3D, and the force that field puts on a magnetic ball, with numbers that can be
-checked.
+circular air-core coils in 3D, the force that field puts on a magnetic ball and the coil currents that
+balance the ball at a position, with numbers that can be checked.
 
 - Place coils (inner and outer diameter, length, turns, current, polarity, position, axis) around a
   workspace, 4 in (101.6 mm) cubic by default.
@@ -19,6 +19,10 @@ checked.
   measured mass, free to turn or held in a direction). Read the magnetic force on it, its weight and the net
   force in mN and in multiples of its weight, and the torque. The probe gives the gradient of B and the
   force on the ball if it were centred there; arrows can show that force over the slice or the workspace.
+- Let FluxLab solve for the currents: with the drive mode "Hold ball", the coil currents are those that
+  balance the ball where it is, within a current limit (5 A) and a floor on the field at the ball (0.5 mT),
+  at the least copper power. Move the ball and read per-coil current and power, whether the limits are met,
+  the direction in which the ball leaves the hold and how fast, and the force left to correct it.
 - Start from a preset: single coil, opposing pair, Helmholtz pair, anti-Helmholtz pair, a six-coil cube
   with selectable drive modes (gradient, or uniform along X, Y or Z), or one coil above a ball.
 - Work in mm or inches, mT or gauss. The model is SI throughout.
@@ -35,7 +39,10 @@ balance point, not a stable hold: with steady currents the ball leaves it in at 
 (Earnshaw's theorem). The assumptions are listed in the app (Assumptions button) and in
 [docs/em-model.md](docs/em-model.md).
 
-FluxLab does not yet compute the currents that hold the ball, stability, heating, electrical behaviour,
+A hold is such a balance point with the least copper power found. It is not stable: the hold panel gives
+the time constant with which the ball leaves it when nothing corrects the currents.
+
+FluxLab does not yet compute maps of the hold over the work area, coil layouts or windings, heating,
 dynamics or control.
 
 ### Run it
@@ -66,6 +73,11 @@ coil's current to 5.6706 A, the value the closed-form on-axis gradient gives, an
 Any scene takes a ball: "Add ball" in the scene tree. Under Arrows, "Quantity" selects the field, the net
 force on the ball or the magnetic force alone.
 
+To see a hold, choose the preset "Six-coil cube" and the drive mode "Hold ball (solve currents)". A ball is
+placed at the centre and held with 2.53 A in the top coil and 5.56 W in all. Nudge it down with "−Z" in the
+Hold panel: 15 mm below the centre the top coil is at the 5 A limit, and 20 mm below the hold needs more than
+5 A.
+
 ### Develop
 
 Run the API and the UI's dev server side by side; the dev server proxies `/api` to port 8000 and reloads on
@@ -93,7 +105,8 @@ pnpm --dir web test:e2e      # after `pnpm --dir web build`: the built UI agains
 After changing the API schema, regenerate the web client's types: `tools/gen-types.sh`.
 
 To use the engine without the server, see [examples/single_coil.py](examples/single_coil.py) and, for the
-force on a ball, [examples/ball_force.py](examples/ball_force.py):
+force on a ball and the currents that hold it, [examples/ball_force.py](examples/ball_force.py) and
+[examples/hold_ball.py](examples/hold_ball.py):
 
 ```python
 from fluxlab_engine import presets, probe
@@ -119,9 +132,9 @@ Field visualisation (V0.1) is in place except for arbitrary slice planes, in-vie
 save/load. [docs/status.md](docs/status.md) has the full list.
 
 The work after it is holding a neodymium ball in the work area, in the stages
-[ADR 0003](docs/decisions/0003-ball-hold-problem.md) defines. Stage 1, the force on the ball, is implemented.
-The coil currents that balance it, maps over the work area, and the search over coil layouts and windings
-are not.
+[ADR 0003](docs/decisions/0003-ball-hold-problem.md) defines. Stages 1 and 2, the force on the ball and the
+coil currents that balance it at one position, are implemented. Maps over the work area and the search over
+coil layouts and windings are not.
 
 ## Licence
 
