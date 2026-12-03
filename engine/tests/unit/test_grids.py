@@ -106,3 +106,31 @@ def test_lattice_samples_in_the_copper_are_masked_and_the_rim_is_flagged():
     assert sample.inside_winding.any() and sample.reduced_accuracy.any()
     assert not (sample.inside_winding & sample.reduced_accuracy).any()
     assert np.isfinite(sample.B[~sample.inside_winding]).all()
+
+
+def test_node_grid_includes_the_faces():
+    from fluxlab_engine import NodeGrid
+
+    grid = NodeGrid((-0.02, 0.0, 0.01), (0.02, 0.03, 0.01), (5, 4, 1))
+    assert grid.shape == (1, 4, 5) and grid.size == 20
+    x, y, z = grid.coordinates()
+    np.testing.assert_allclose(x, [-0.02, -0.01, 0.0, 0.01, 0.02], atol=1e-15)
+    np.testing.assert_allclose(y, [0.0, 0.01, 0.02, 0.03], atol=1e-15)
+    np.testing.assert_allclose(z, [0.01])
+    points = grid.points()
+    assert points.shape == (1, 4, 5, 3)
+    np.testing.assert_allclose(points[0, 3, 1], [-0.01, 0.03, 0.01], atol=1e-15)
+    np.testing.assert_allclose(grid.steps, [0.01, 0.01, 0.0], atol=1e-15)
+    assert grid.key() == NodeGrid((-0.02, 0.0, 0.01), (0.02, 0.03, 0.01), (5, 4, 1)).key()
+    assert grid.key() != NodeGrid((-0.02, 0.0, 0.01), (0.02, 0.03, 0.01), (5, 5, 1)).key()
+
+
+def test_node_grid_rejects_bad_input():
+    from fluxlab_engine import NodeGrid
+
+    with pytest.raises(ValueError):
+        NodeGrid((0, 0, 0), (1, 1, 1), (0, 2, 2))
+    with pytest.raises(ValueError):
+        NodeGrid((0, 0, 0), (1, 1, 0), (2, 2, 2))  # no extent on Z needs a single node there
+    with pytest.raises(ValueError):
+        NodeGrid((0, 0, 0), (-1, 1, 1), (2, 2, 2))

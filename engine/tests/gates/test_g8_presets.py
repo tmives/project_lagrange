@@ -42,7 +42,8 @@ def test_every_preset_uses_the_4_inch_workspace_and_placeholder_coils(preset_id)
 
 def test_preset_ids():
     assert set(P.PRESETS) == {
-        "single", "opposing-pair", "helmholtz", "anti-helmholtz", "six-coil-cube", "coil-above-ball"
+        "single", "opposing-pair", "helmholtz", "anti-helmholtz", "six-coil-cube", "eight-coil-corners",
+        "coil-above-ball"
     }
 
 
@@ -134,6 +135,38 @@ def test_cube_uniform_modes(axis, mode):
 def test_cube_rejects_intersecting_windings():
     with pytest.raises(ValueError, match="intersect"):
         P.six_coil_cube(gap=-0.01)
+
+
+def test_corner_coils_geometry():
+    scene = P.eight_coil_corners()
+    assert [c.name for c in scene.coils] == ["X+Y+Z+", "X-Y+Z+", "X-Y-Z+", "X+Y-Z+",
+                                            "X+Y+Z-", "X-Y+Z-", "X-Y-Z-", "X+Y-Z-"]
+    # The corner of the box that the windings keep clear reaches into the bore until its three edges meet the
+    # inner rim: the near face is sqrt(3) (half + gap) - inner radius / sqrt(2) from the centre.
+    half = DEFAULT_WORKSPACE_SIZE / 2 + P.DEFAULT_GAP
+    d = np.sqrt(3) * half - T.inner_radius / np.sqrt(2) + T.length / 2
+    for coil in scene.coils:
+        assert np.linalg.norm(coil.pose.position) == pytest.approx(d, abs=1e-9)
+        np.testing.assert_allclose(coil.axis, -coil.pose.position / d, atol=1e-9)
+        assert np.all(np.sign(coil.pose.position) == [1 if s == "+" else -1 for s in coil.name[1::2]])
+    assert all(c.enabled and c.polarity == 1 for c in scene.coils)
+    assert scene.target is None
+    # Equal currents toward the centre: a null there.
+    assert np.linalg.norm(field_B(scene.coils, [0, 0, 0])) < 1e-12 * B_SINGLE
+
+
+def test_corner_coils_follow_the_workspace_and_reject_intersecting_windings():
+    from fluxlab_engine import Workspace, winding_box_clearance, winding_gap
+
+    ws = Workspace((-0.07, -0.06, -0.05), (0.07, 0.06, 0.05))
+    scene = P.eight_coil_corners(workspace=ws, gap=0.002)
+    for coil in scene.coils:
+        assert abs(winding_box_clearance(coil, ws.lower - 0.002, ws.upper + 0.002)) < 1e-7
+    assert min(winding_gap(scene.coils[0], other) for other in scene.coils[1:]) > 0
+    with pytest.raises(ValueError, match="intersect"):
+        P.eight_coil_corners(workspace=Workspace.cube(0.04))
+    with pytest.raises(ValueError, match="gap"):
+        P.eight_coil_corners(gap=-0.001)
 
 
 def test_unknown_preset_and_drive_mode():
