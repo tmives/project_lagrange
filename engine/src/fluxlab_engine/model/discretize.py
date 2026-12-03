@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 
 import numpy as np
 
@@ -110,12 +111,17 @@ class AdaptiveDiscretization:
         return self._required(clearance, size) > levels[-1]
 
 
+@lru_cache(maxsize=256)
 def _nodes(n: int, rule: str) -> tuple[np.ndarray, np.ndarray]:
-    """Nodes on [-1, 1] and weights summing to 1."""
+    """Nodes on [-1, 1] and weights summing to 1. Shared between calls: read-only."""
     if rule == "gauss":
         x, w = np.polynomial.legendre.leggauss(n)
-        return x, w / 2
-    return (np.arange(n) + 0.5) * 2 / n - 1, np.full(n, 1.0 / n)
+        w = w / 2
+    else:
+        x, w = (np.arange(n) + 0.5) * 2 / n - 1, np.full(n, 1.0 / n)
+    x.setflags(write=False)
+    w.setflags(write=False)
+    return x, w
 
 
 def filament_loops(coil: CircularCoil, disc: Discretization) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
