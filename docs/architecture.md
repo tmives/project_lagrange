@@ -15,15 +15,17 @@ the physics is in [em-model.md](em-model.md); the wire format is in
 │  viewport/ 3D scene, Z up    │ binary│  cache     basis cache, field-table cache  │
 │  viz/     slice, arrows,     │ frames│  encoding  binary frames                   │
 │           field lines, legend│       │  routes/   presets, probe, slice, arrows,  │
-│  units/   display units      │◀──────│            force arrows, field lines, …    │
+│  units/   display units      │◀──────│            force arrows, field lines, hold │
 └──────────────────────────────┘       ├────────────────────────────────────────────┤
                                        │ engine/  fluxlab_engine (no web, no I/O)   │
                                        │  model/     Pose, CircularCoil, Scene,     │
                                        │             MagneticSphere                 │
                                        │  fields/    Biot–Savart, kernel backend,   │
-                                       │             loop gradient, field tables    │
+                                       │             loop gradient, second          │
+                                       │             derivatives, field tables      │
                                        │  analysis/  grids, basis, probe, validity, │
-                                       │             force, field lines             │
+                                       │             force, field lines, copper,    │
+                                       │             hold                           │
                                        │  presets    six scenes, drive modes        │
                                        │  reference/ closed forms (tests, reports)  │
                                        └────────────────────────────────────────────┘
@@ -53,20 +55,26 @@ the physics is in [em-model.md](em-model.md); the wire format is in
   Gauss–Legendre filament loops, with the order chosen per evaluation point and per winding dimension.
   `target.py` is the ball: a uniformly magnetised sphere with its diameter, remanence or measured moment,
   density or measured mass, and a moment that is free to turn or held in a direction. A scene has at most one.
+  A coil also carries its copper fill factor, which the field does not depend on.
 - `fields/` — `biot_savart.py` sums filament-loop fields in each coil's local frame and rotates the result to
   world. The loop kernel sits behind the `FieldBackend` protocol; `magpylib_kernel.py` is the only module
   that imports Magpylib. The tests run the whole pipeline against a second kernel built on SciPy elliptic
   integrals. `loop_gradient.py` is the closed-form gradient of a loop's field, and `field_gradient` sums it
-  over the same quadrature, one step tighter, behind the same protocol. `tabulated.py` holds an interpolated
+  over the same quadrature, one step tighter, behind the same protocol. `hessian.py` gives the second derivatives of B from
+  differences of that gradient, for the stiffness of a held ball. `tabulated.py` holds an interpolated
   table of each winding shape's field, for field lines only.
 - `analysis/` — what views are made of: plane grids and box lattices, validity masks, probes with per-coil
   breakdown, the on-axis profile with its closed-form comparison, the basis cache, the field-line
   tracer with its start points, and `force.py`: force and torque on the ball anywhere, with the weight, each
-  coil's share, and the per-ampere field and force matrix of a fixed moment (`actuation`).
+  coil's share, and the per-ampere field and force matrix of a fixed moment (`actuation`). `copper.py` gives
+  a winding's resistance, power and current density. `hold.py` solves for the currents that balance the ball
+  at a position within a current limit and a field floor at the least copper power, for a free or a commanded
+  ball, and reports the stiffness, the unstable direction and its time constant, the force per ampere and
+  the force reserve ([em-model.md](em-model.md) §7).
 - `presets.py` — single coil, opposing pair, Helmholtz, anti-Helmholtz and six-coil cube, built around the
   workspace, plus the four drive modes of the cube; and one coil above a ball, the force check case.
-- `assumptions.py` — the field assumptions (A1–A5), the target assumptions (F1–F5) and the two result
-  statements as data, so the UI and the documents show the same text.
+- `assumptions.py` — the field assumptions (A1–A5), the target assumptions (F1–F5), the hold assumptions
+  (H1–H5) and the three result statements as data, so the UI and the documents show the same text.
 
 ### Basis cache
 
@@ -112,16 +120,21 @@ same origin.
 
 ## Web client
 
-- `state/store.ts` — one zustand store: the scene document, selection, display units, view settings and the
-  latest results. Scene edits are pure functions in `state/scene.ts`.
+- `state/store.ts` — one zustand store: the scene document, selection, display units, view settings, hold
+  mode (on or off, its limits, the nudge step) and the latest results. Scene edits are pure functions in
+  `state/scene.ts`.
 - `state/useCompute.ts` — recomputes the slice, the arrow grid (field or force), the field lines, the probe,
-  the force on the ball where it is, and the on-axis profile when their inputs change.
+  the force on the ball where it is, the copper figures, and the on-axis profile when their inputs change.
+  In hold mode it also solves for the currents whenever the ball, the coils' geometry or the limits change,
+  and writes them into the scene document; every other view then redraws from the scene as for a typed
+  current. The solve is keyed on everything but the currents, so writing them back does not start another.
   Requests are debounced and the newest one wins: an older request still in flight is aborted, and a failed
   request clears its result so that a stale picture cannot stay on screen.
 - `viewport/` — the 3D scene: Z-up camera with view presets, workspace box, dimensioned grid, coils as
   translucent annular solids with an arrow for the direction of B at the coil centre, probe marker, and the
   ball to scale with its poles coloured along its moment and an arrow for the net force on it (as long as a
-  quarter of the workspace's half-size for a force equal to the weight, capped at three times that).
+  quarter of the workspace's half-size for a force equal to the weight, capped at three times that). In
+  hold mode a dashed purple line with a head at each end marks the direction in which the ball leaves fastest.
 - `viz/` — the slice texture and its legend, both driven by the same colour-mapping functions, and the arrow
   grid. `arrows.ts` decides which samples get an arrow and how long it is; the instanced arrows in the
   viewport and the arrow legend are both made from it. Arrows are centred on their samples, point along B,
@@ -136,23 +149,25 @@ same origin.
   distances, and counts of loops, line ends by reason and start points that gave no line.
   `FieldLineLayer.tsx` draws them as screen-space lines with a dark halo, so they read over any slice colour.
 - `panels/` — toolbar, scene tree, slice, arrow and field-line controls, coil, ball and workspace editors,
-  the force on the ball (`BallPanel`), the probe table with the gradient of B and the force on a ball
+  the hold (`HoldPanel`: ball position and nudge buttons, free or commanded, limits, per-coil current,
+  voltage and power, feasibility, stability, force per ampere, force reserve), the force on the ball
+  (`BallPanel`), the probe table with the gradient of B and the force on a ball
   centred at the probe (both through `ForceReadout`), on-axis chart, status bar, assumptions dialog.
 
 ## Tests
 
 | Layer | Where | What |
 |---|---|---|
-| Physics gates G1–G8, G11–G15 | `engine/tests/gates` | Closed forms, an independent kernel, field invariants, multi-coil identities, presets; the field table against the quadrature; the gradient of B, the force and torque on a dipole and on a sphere, the single-coil balance current |
+| Physics gates G1–G8, G11–G19 | `engine/tests/gates` | Closed forms, an independent kernel, field invariants, multi-coil identities, presets; the field table against the quadrature; the gradient of B, the force and torque on a dipole and on a sphere, the single-coil balance current; hold currents (balance, limits, least power), second derivatives and stiffness, copper power against turn count, hold figures as a regression |
 | Engine units | `engine/tests/unit` | Poses, coils, the ball, quadrature, grids, basis cache, probe, masks, drive modes, field tables, the field-line tracer on analytic fields and on coils, import isolation |
 | Golden fixtures | `engine/tests/golden`, `api/tests/test_golden_http.py` | Frozen (scene, points, B) values, checked in the engine and again over HTTP |
-| API contract | `api/tests` | Schema strictness, endpoints, binary frames, forces in the probe and force arrows, cache behaviour, OpenAPI copy up to date |
-| Web units | `web/tests` | Unit conversion and formatting, colour mapping and legend ticks, arrow layout for fields and forces, field-line geometry and counts, frame decoding, scene edits including the ball, store |
+| API contract | `api/tests` | Schema strictness, endpoints, binary frames, forces in the probe and force arrows, the hold solve and copper figures, cache behaviour, OpenAPI copy up to date |
+| Web units | `web/tests` | Unit conversion and formatting, colour mapping and legend ticks, arrow layout for fields and forces, field-line geometry and counts, frame decoding, scene edits including the ball, hold mode, store |
 | End to end | `web/e2e` | The built UI against the real server in a headless browser |
 
 ## Not implemented
 
-Force on the ball is the first stage of the work [ADR 0003](decisions/0003-ball-hold-problem.md) defines.
-The stages after it are not implemented: the coil currents that hold the ball (a solve on the per-ampere
-matrix `analysis.force.actuation` returns), stability and control, electrical and thermal models of the
-windings, and optimisation of layouts and windings.
+The force on the ball and the hold solve at one position are the first two stages of the work
+[ADR 0003](decisions/0003-ball-hold-problem.md) defines. The stages after them are not implemented: maps of
+the hold over the work area and a scorecard, the search over coil layouts and windings, thermal and
+voltage-driven electrical models, dynamics and control.

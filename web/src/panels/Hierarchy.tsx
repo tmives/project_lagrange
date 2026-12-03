@@ -85,7 +85,7 @@ function SceneTree() {
             />
             <span className="tree-name">{coil.name || coil.id}</span>
             <span className="tree-meta">
-              {coil.drive.polarity < 0 ? "−" : "+"}
+              {effectiveSign(coil.drive.polarity, coil.drive.current_A)}
               {trimNumber(Math.abs(coil.drive.current_A), 3)} A
             </span>
           </li>
@@ -416,6 +416,12 @@ function SliceControls() {
       </label>
     </section>
   );
+}
+
+/** Sign of polarity × current: the sense in which the coil is driven. A coil at zero shows its polarity. */
+function effectiveSign(polarity: number, current_A: number): string {
+  const signed = polarity * current_A;
+  return signed < 0 || (signed === 0 && polarity < 0) ? "−" : "+";
 }
 
 export function Hierarchy() {

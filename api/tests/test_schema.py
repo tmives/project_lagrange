@@ -11,10 +11,14 @@ from fluxlab_api import schema as S
 from fluxlab_api.convert import SceneError, scene_from_engine, scene_to_engine
 from fluxlab_engine import presets as P
 
-UNIT_SUFFIXES = ("_m", "_A", "_T", "_ms", "_kg", "_kg_m3", "_A_m2", "_N", "_N_m", "_T_per_m", "_m_s2")
+UNIT_SUFFIXES = ("_m", "_A", "_T", "_ms", "_kg", "_kg_m3", "_A_m2", "_N", "_N_m", "_T_per_m", "_m_s2",
+                 "_ohm", "_ohm_m", "_V", "_W", "_m2", "_A_per_m2", "_N_per_m", "_N_per_A")
 # Float-valued fields that are genuinely dimensionless.
 DIMENSIONLESS = {"u", "v", "orientation_quat_xyzw", "max_rel_deviation", "accuracy_target",
-                 "reduced_accuracy_fraction", "tolerance", "field_line_accuracy_target", "moment_direction"}
+                 "reduced_accuracy_fraction", "tolerance", "field_line_accuracy_target", "moment_direction",
+                 "fill_factor", "eigenvectors", "unstable_direction", "directions", "reserve_direction",
+                 "frozen_reserve_direction", "direct_principal_directions", "turning_principal_directions",
+                 "net_force_per_weight"}
 
 
 def _models() -> list[type[BaseModel]]:

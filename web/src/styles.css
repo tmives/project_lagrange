@@ -812,3 +812,20 @@ code {
 .statusbar {
   user-select: none;
 }
+
+/* Hold */
+.segmented.nudge button {
+  min-width: 0;
+  padding-left: 6px;
+  padding-right: 6px;
+  flex: 1;
+}
+
+.segmented.nudge {
+  display: flex;
+}
+
+table.readout tr.over td,
+.derived dd.over {
+  color: #e6c35c;
+}

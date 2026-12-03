@@ -7,7 +7,7 @@ import fluxlab_api
 import fluxlab_engine
 from fluxlab_api import schema as S
 from fluxlab_api.convert import target_from_engine
-from fluxlab_engine import DEFAULT_GRAVITY, MagneticSphere
+from fluxlab_engine import COPPER_RESISTIVITY_20C, DEFAULT_GRAVITY, HoldLimits, MagneticSphere
 from fluxlab_engine import assumptions as A
 from fluxlab_engine.fields.biot_savart import DEFAULT_DISCRETIZATION
 from fluxlab_engine.fields.magpylib_kernel import DEFAULT_BACKEND
@@ -23,7 +23,7 @@ def health() -> S.Health:
 
 @router.get("/model")
 def model() -> S.ModelInfo:
-    """Assumptions and accuracy statement behind every field value and every force on the ball."""
+    """Assumptions and accuracy statement behind every field value, every force on the ball and every hold."""
     return S.ModelInfo(
         assumptions=[S.AssumptionInfo(id=a.id, statement=a.statement, breaks_when=a.breaks_when)
                      for a in A.ASSUMPTIONS],
@@ -38,4 +38,9 @@ def model() -> S.ModelInfo:
         quadrature=S.QuadratureInfo(tolerance=DEFAULT_DISCRETIZATION.tolerance,
                                     max_order=DEFAULT_DISCRETIZATION.max_order),
         field_line_accuracy_target=A.FIELD_LINE_ACCURACY_TARGET,
+        hold_assumptions=[S.AssumptionInfo(id=a.id, statement=a.statement, breaks_when=a.breaks_when)
+                          for a in A.HOLD_ASSUMPTIONS],
+        hold_statement=A.HOLD_STATEMENT,
+        default_hold_limits=S.HoldLimits(max_current_A=HoldLimits().max_current, min_field_T=HoldLimits().min_field),
+        copper_resistivity_ohm_m=COPPER_RESISTIVITY_20C,
     )

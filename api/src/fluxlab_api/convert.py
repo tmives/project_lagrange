@@ -21,7 +21,8 @@ def coil_to_engine(doc: S.Coil) -> CircularCoil:
     label = doc.name or doc.id
     try:
         return CircularCoil(label, Pose.from_quat(g.position_m, g.orientation_quat_xyzw), g.inner_radius_m,
-                            g.outer_radius_m, g.length_m, g.turns, d.current_A, d.polarity, d.enabled)
+                            g.outer_radius_m, g.length_m, g.turns, d.current_A, d.polarity, d.enabled,
+                            g.fill_factor)
     except ValueError as e:
         message = str(e)
         raise SceneError(message if message.startswith(label) else f"{label}: {message}") from e
@@ -71,6 +72,7 @@ def coil_from_engine(coil: CircularCoil, coil_id: str) -> S.Coil:
             outer_radius_m=coil.outer_radius,
             length_m=coil.length,
             turns=coil.turns,
+            fill_factor=coil.fill_factor,
         ),
         drive=S.CoilDrive(current_A=coil.current, polarity=cast(Literal[1, -1], coil.polarity),
                           enabled=coil.enabled),

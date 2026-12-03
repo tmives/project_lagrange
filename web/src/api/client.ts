@@ -6,10 +6,13 @@ import type {
   AxisProfileResponse,
   Bounds,
   Box,
+  CopperResponse,
   FieldLinesHeader,
   ForceArrowsHeader,
   ForceQuantity,
   Health,
+  HoldLimits,
+  HoldResponse,
   ModelInfo,
   Plane,
   PresetInfo,
@@ -150,6 +153,20 @@ export const api = {
 
   async setDriveMode(scene: Scene, mode: AppliedDriveMode, signal?: AbortSignal): Promise<Scene> {
     return (await post("/api/scene/drive-mode", { scene, mode }, signal)).json() as Promise<Scene>;
+  },
+
+  /**
+   * The currents that hold the scene's ball where it is. Of a free ball's two
+   * mirror solutions the one closer to the scene's present currents is
+   * returned, so a hold that follows a moving ball does not flip.
+   */
+  async hold(scene: Scene, limits: HoldLimits, signal?: AbortSignal): Promise<HoldResponse> {
+    const body = { scene, limits, reserve: true, near_scene_currents: true };
+    return (await post("/api/solve/hold", body, signal)).json() as Promise<HoldResponse>;
+  },
+
+  async copper(scene: Scene, signal?: AbortSignal): Promise<CopperResponse> {
+    return (await post("/api/copper", { scene }, signal)).json() as Promise<CopperResponse>;
   },
 
   async probe(scene: Scene, points_m: Vec3[], signal?: AbortSignal): Promise<ProbeResponse> {

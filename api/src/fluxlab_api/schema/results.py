@@ -9,7 +9,7 @@ from typing import Literal
 from pydantic import Field
 
 from fluxlab_api.schema.scene import DriveMode, Target, Vec3, WireModel
-from fluxlab_api.schema.views import Bounds, Box, Plane, Seeds
+from fluxlab_api.schema.views import Bounds, Box, HoldLimits, Plane, Seeds
 
 
 class Health(WireModel):
@@ -48,6 +48,11 @@ class ModelInfo(WireModel):
     quadrature: QuadratureInfo
     field_line_accuracy_target: float = Field(
         description="Relative accuracy target of the tabulated field that field lines are traced on")
+    hold_assumptions: list[AssumptionInfo] = Field(
+        description="What is assumed, on top of the above, when a hold solve is shown")
+    hold_statement: str
+    default_hold_limits: HoldLimits
+    copper_resistivity_ohm_m: float = Field(description="Resistivity of the winding copper, at 20 °C")
 
 
 class PresetInfo(WireModel):
@@ -273,3 +278,134 @@ class FieldLinesHeader(WireModel):
     stats: FieldLineStats
     compute: FieldLinesCompute
     arrays: list[ArraySpec]
+
+
+class CoilCopper(WireModel):
+    """Copper figures of one winding at its command current. All null for a
+    winding without a cross-section area (a filament, a single layer, a flat
+    spiral), which has no copper model."""
+
+    coil_id: str
+    enabled: bool
+    resistance_ohm: float | None
+    voltage_V: float | None = Field(description="Current times resistance, signed like the current")
+    power_W: float | None
+    current_density_A_per_m2: float | None = Field(description="In the copper, signed like the current")
+    copper_area_m2: float | None = Field(description="Conductor cross-section of one turn")
+    wire_length_m: float | None = Field(description="All turns")
+
+
+class CopperResponse(WireModel):
+    coils: list[CoilCopper]
+    total_power_W: float = Field(description="Sum over the enabled coils that have a copper model")
+    resistivity_ohm_m: float
+
+
+HoldStatus = Literal["feasible", "over_current", "no_balance", "touches_winding"]
+
+
+class HoldCoil(WireModel):
+    """One coil's part in a hold. The figures are null for a coil the solve did
+    not use (disabled) and when there is no solution."""
+
+    coil_id: str
+    used: bool = Field(description="False: the coil is disabled and was left out")
+    current_A: float | None = Field(description="Solved command current")
+    resistance_ohm: float | None
+    voltage_V: float | None
+    power_W: float | None
+    current_density_A_per_m2: float | None
+    over_limit: bool = Field(description="True: the solved current exceeds the current limit")
+
+
+class HoldStiffness(WireModel):
+    """Second derivative of the ball's potential energy with respect to its
+    position, at the solved currents, the ball staying aligned with the field.
+    A negative eigenvalue pushes the ball away from the hold point."""
+
+    matrix_N_per_m: Mat3
+    eigenvalues_N_per_m: Vec3 = Field(description="Ascending: the most unstable first")
+    eigenvectors: Mat3 = Field(description="Row k is the unit vector of eigenvalue k")
+    trace_N_per_m: float = Field(description="Never positive (Earnshaw's theorem)")
+    unstable_count: int
+    unstable_direction: Vec3 | None = Field(
+        description="Unit vector along which the ball leaves fastest; its sign is arbitrary. Null if none")
+    time_constant_ms: float | None = Field(
+        description="sqrt(mass / |most negative eigenvalue|); null if no direction is unstable")
+
+
+class HoldAuthority(WireModel):
+    """Net force per ampere of command current, at the solved currents.
+
+    `direct`: with the ball's direction held where it is, which is what the
+    coils do faster than the ball can turn. `turning`: with the ball
+    following the field as the current changes.
+    """
+
+    direct_N_per_A: dict[str, Vec3] = Field(description="Keyed by coil id; zero for a coil that was not used")
+    turning_N_per_A: dict[str, Vec3]
+    direct_principal_N_per_A: Vec3 = Field(
+        description="Singular values of the direct matrix, largest first: force per ampere of the best, second "
+                    "and worst current patterns")
+    direct_principal_directions: Mat3 = Field(description="Row k is the force direction of singular value k")
+    turning_principal_N_per_A: Vec3
+    turning_principal_directions: Mat3
+
+
+class HoldReserve(WireModel):
+    """Largest net force the limits allow along each of a set of directions.
+
+    `force_N` is in the solve's orientation mode: for a ball that is free to
+    turn it counts force made by tilting the field and is the best found (a
+    lower bound); for a commanded direction B stays along it. `frozen_force_N`
+    keeps the ball's direction where the hold left it and asks only for
+    currents within the limit.
+    """
+
+    directions: list[Vec3] = Field(description="Unit vectors: the axes, then edge diagonals, then corner diagonals")
+    force_N: list[float]
+    frozen_force_N: list[float]
+    reserve_N: float = Field(description="The smallest entry of `force_N`")
+    reserve_direction: Vec3
+    frozen_reserve_N: float = Field(description="The smallest entry of `frozen_force_N`")
+    frozen_reserve_direction: Vec3
+
+
+class HoldCompute(WireModel):
+    elapsed_ms: float
+    candidates: int = Field(description="Starting points the free search refined; 0 for a commanded direction")
+
+
+class HoldResponse(WireModel):
+    """Outcome of a hold solve for the scene's ball at its position.
+
+    `status`: "feasible": the currents balance the ball within the limits.
+    "over_current": currents that balance exist, but none found is within the
+    current limit; the least-power ones are given and flagged. "no_balance":
+    no currents were found that balance the ball with the field floor met.
+    "touches_winding": the ball would touch a winding; nothing is solved.
+    Without a solution the fields below are null.
+    """
+
+    status: HoldStatus
+    solved: bool = Field(description="True for feasible and over_current: the currents given balance the ball")
+    orientation: Literal["free", "commanded"]
+    position_m: Vec3
+    limits: HoldLimits
+    properties: TargetProperties
+    coils: list[HoldCoil]
+    limit_active: bool = Field(description="Feasible only with at least one coil at the current limit")
+    max_current_A: float | None = Field(description="Largest |current| of the solved currents")
+    least_peak_current_A: float | None = Field(
+        description="For over_current: the smallest peak current found that balances the ball")
+    total_power_W: float | None
+    B_T: Vec3 | None = Field(description="Field at the ball at the solved currents")
+    B_mag_T: float | None
+    moment_A_m2: Vec3 | None
+    net_force_N: Vec3 | None = Field(description="Magnetic force plus weight at the solved currents")
+    net_force_per_weight: float | None
+    reduced_accuracy: bool = Field(description="True: the ball's centre is close to the copper")
+    stiffness: HoldStiffness | None
+    authority: HoldAuthority | None
+    reserve: HoldReserve | None = Field(description="Null unless requested and the hold is feasible")
+    compute: HoldCompute

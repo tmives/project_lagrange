@@ -133,3 +133,18 @@ export function massFromSI(kilograms: number): number {
 export function massToSI(grams: number): number {
   return clean(grams / 1000);
 }
+
+/** Current in amperes to the milliampere (2.533 A). */
+export function formatCurrent(amperes: number): string {
+  return Number.isFinite(amperes) ? amperes.toFixed(3) : "—";
+}
+
+/** Power in watts, 3 significant figures (5.56 W, 0.430 W). */
+export function formatPower(watts: number): string {
+  return formatSignificant(watts, 3);
+}
+
+/** Current density: A/m^2 inside, A/mm^2 shown. */
+export function formatCurrentDensity(amperesPerSquareMetre: number): string {
+  return formatSignificant(amperesPerSquareMetre / 1e6, 3);
+}

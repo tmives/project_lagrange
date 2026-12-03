@@ -8,6 +8,9 @@ import type {
   Coil,
   CoilDrive,
   CoilGeometry,
+  CopperResponse,
+  HoldLimits,
+  HoldResponse,
   ModelInfo,
   PresetInfo,
   ProbeResponse,
@@ -29,6 +32,7 @@ import {
   withCoilDrive,
   withCoilGeometry,
   withCoilName,
+  withHoldCurrents,
   withoutCoil,
   withoutTarget,
   withTarget,
@@ -138,6 +142,23 @@ export const DEFAULT_VIEW: ViewSettings = {
   showWorkspace: true,
 };
 
+/**
+ * Hold mode: the coil currents are not entered but solved for, so that the
+ * ball is balanced where it is. View state, not part of the scene document.
+ */
+export interface HoldMode {
+  active: boolean;
+  limits: HoldLimits;
+  /** Distance the nudge buttons move the ball [m]. */
+  step_m: number;
+}
+
+export const DEFAULT_HOLD: HoldMode = {
+  active: false,
+  limits: { max_current_A: 5, min_field_T: 5e-4 },
+  step_m: 0.005,
+};
+
 export type Status = "idle" | "loading" | "ready" | "error";
 
 /** A server-computed result. `data` is null while unknown or after an error, never stale-after-error. */
@@ -156,6 +177,10 @@ export interface Results {
   /** The probe response at the centre of the scene's ball: the force on it where it is. */
   ball: Async<ProbeResponse>;
   profile: Async<AxisProfileResponse>;
+  /** Resistance, power and current density of every coil at its present current. */
+  copper: Async<CopperResponse>;
+  /** The hold solve for the ball where it is; idle unless hold mode is on. */
+  hold: Async<HoldResponse>;
 }
 
 const IDLE = { data: null, status: "idle", error: null } as const;
@@ -167,6 +192,8 @@ const EMPTY_RESULTS: Results = {
   probe: IDLE,
   ball: IDLE,
   profile: IDLE,
+  copper: IDLE,
+  hold: IDLE,
 };
 
 export interface AppState {
@@ -177,6 +204,7 @@ export interface AppState {
   selection: Selection;
   units: DisplayUnits;
   view: ViewSettings;
+  hold: HoldMode;
   probePosition_m: Vec3;
   camera: { preset: CameraPreset; nonce: number };
   results: Results;
@@ -207,6 +235,12 @@ export interface AppState {
   setArrowView: (patch: Partial<ArrowView>) => void;
   setLineView: (patch: Partial<LineView>) => void;
   setView: (patch: Partial<Omit<ViewSettings, "slice" | "arrows" | "lines">>) => void;
+  /** Switch hold mode on (adding the default ball if the scene has none) or off (the currents stay as solved). */
+  setHoldActive: (active: boolean) => void;
+  setHoldLimits: (patch: Partial<HoldLimits>) => void;
+  setHoldStep: (step_m: number) => void;
+  /** Write the currents of a hold solve into the scene, if hold mode is still on. */
+  applyHold: (hold: HoldResponse) => void;
   setProbePosition: (position: Vec3) => void;
   setCamera: (preset: CameraPreset) => void;
   setResult: <K extends keyof Results>(kind: K, patch: Partial<Results[K]>) => void;
@@ -224,6 +258,7 @@ export const useApp = create<AppState>()((set) => ({
   selection: null,
   units: DEFAULT_UNITS,
   view: DEFAULT_VIEW,
+  hold: DEFAULT_HOLD,
   probePosition_m: [0, 0, 0],
   camera: { preset: "iso", nonce: 0 },
   results: EMPTY_RESULTS,
@@ -241,6 +276,8 @@ export const useApp = create<AppState>()((set) => ({
         presetId,
         selection: scene.coils[0] ? { kind: "coil", id: scene.coils[0].id } : { kind: "workspace" },
         view: { ...s.view, slice: { ...s.view.slice, source: "combined", offset_m: 0, halfExtent_m: null } },
+        // A loaded arrangement comes with its own currents: hold mode starts off.
+        hold: { ...s.hold, active: false },
         probePosition_m: [0, 0, 0],
         camera: { preset: "iso", nonce: s.camera.nonce + 1 },
         results: EMPTY_RESULTS,
@@ -249,7 +286,7 @@ export const useApp = create<AppState>()((set) => ({
     }),
   replaceScene: (scene) => set({ scene, notice: null }),
   setPresets: (presets) => set({ presets }),
-  setModel: (model) => set({ model }),
+  setModel: (model) => set((s) => ({ model, hold: { ...s.hold, limits: model.default_hold_limits } })),
   setFatal: (fatal) => set({ fatal }),
   setNotice: (notice) => set({ notice }),
   select: (selection) => set({ selection }),
@@ -304,9 +341,33 @@ export const useApp = create<AppState>()((set) => ({
             ? { kind: "coil", id: scene.coils[0].id }
             : { kind: "workspace" }
           : s.selection;
-      // Without a ball there is no force to draw: the arrows go back to the field.
-      return { scene, selection, view: { ...s.view, arrows: { ...s.view.arrows, quantity: "field" } } };
+      // Without a ball there is no force to draw and nothing to hold: the
+      // arrows go back to the field, and the coils keep their currents.
+      return {
+        scene,
+        selection,
+        view: { ...s.view, arrows: { ...s.view.arrows, quantity: "field" } },
+        hold: { ...s.hold, active: false },
+      };
     }),
+
+  setHoldActive: (active) =>
+    set((s) => {
+      if (!s.scene || active === s.hold.active) return {};
+      // The solved currents stay in the coils, to be changed by hand from there.
+      if (!active) return { hold: { ...s.hold, active: false } };
+      let scene = s.scene;
+      let selection = s.selection;
+      if (!scene.target) {
+        if (!s.model) return {};
+        scene = withAddedTarget(scene, defaultTarget(scene, s.model.default_target));
+        selection = { kind: "target" };
+      }
+      return { scene, selection, hold: { ...s.hold, active: true } };
+    }),
+  setHoldLimits: (patch) => set((s) => ({ hold: { ...s.hold, limits: { ...s.hold.limits, ...patch } } })),
+  setHoldStep: (step_m) => set((s) => ({ hold: { ...s.hold, step_m } })),
+  applyHold: (hold) => set((s) => (s.hold.active ? edit(s, (scene) => withHoldCurrents(scene, hold)) : {})),
 
   setUnits: (patch) => set((s) => ({ units: { ...s.units, ...patch } })),
   setSliceView: (patch) => set((s) => ({ view: { ...s.view, slice: { ...s.view.slice, ...patch } } })),

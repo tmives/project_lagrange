@@ -10,6 +10,8 @@ const NORTH = "#d9534f";
 const SOUTH = "#e8eaed";
 const PLAIN = "#aeb4be";
 const SELECTED = "#6cb6ff";
+/** Colour of the line along which the ball leaves a hold. */
+export const UNSTABLE_COLOR = "#c678dd";
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
 /** Longest net-force arrow drawn, in multiples of the ball's weight. */
 export const NET_FORCE_ARROW_CAP = 3;
@@ -26,11 +28,15 @@ function circle(radius: number): [number, number, number][] {
  * is red and its south half white. The orange arrow from its centre is the
  * net force (magnetic force plus weight): `weightLength` long for a force
  * equal to the weight, and no longer than NET_FORCE_ARROW_CAP times that.
+ * In a hold, the purple line with a head at each end is the direction along
+ * which the ball leaves the hold point fastest.
  */
-export function BallMesh({ target, forces, weightLength, selected, onSelect }: {
+export function BallMesh({ target, forces, unstable, weightLength, selected, onSelect }: {
   target: Target;
   /** Forces at the ball's centre (point 0 of the response), once computed. */
   forces: TargetForces | null;
+  /** Unit vector of a hold's most unstable direction (either sign), if there is one. */
+  unstable?: Vec3 | null;
   /** Arrow length [m] that stands for a force equal to the weight. */
   weightLength: number;
   selected: boolean;
@@ -57,6 +63,16 @@ export function BallMesh({ target, forces, weightLength, selected, onSelect }: {
     const direction = new THREE.Vector3(...net).normalize();
     return { length, quaternion: new THREE.Quaternion().setFromUnitVectors(Z_AXIS, direction) };
   }, [net, weight, weightLength]);
+
+  const escape = useMemo(() => {
+    if (!unstable) return null;
+    const direction = new THREE.Vector3(...unstable);
+    if (!(direction.length() > 0)) return null;
+    return new THREE.Quaternion().setFromUnitVectors(Z_AXIS, direction.normalize());
+  }, [unstable]);
+  // Long enough to clear the ball, whatever the size of the scene.
+  const reach = Math.max(weightLength * 0.8, radius * 2.4);
+  const tip = Math.min(radius * 0.8, reach * 0.3);
 
   const ring = useMemo(() => circle(radius * 1.25), [radius]);
   // Spheres are built around +Y; turn the hemispheres onto +Z.
@@ -104,6 +120,30 @@ export function BallMesh({ target, forces, weightLength, selected, onSelect }: {
             <coneGeometry args={[head * 0.45, head, 20]} />
             <meshBasicMaterial color={FORCE_COLOR} depthTest={false} transparent toneMapped={false} />
           </mesh>
+        </group>
+      )}
+      {escape && (
+        <group quaternion={escape} renderOrder={3}>
+          <Line
+            points={[[0, 0, -(reach - tip)], [0, 0, reach - tip]]}
+            color={UNSTABLE_COLOR}
+            lineWidth={3}
+            dashed
+            dashSize={radius * 0.5}
+            gapSize={radius * 0.3}
+            depthTest={false}
+            transparent
+          />
+          {([1, -1] as const).map((side) => (
+            <mesh
+              key={side}
+              position={[0, 0, side * (reach - tip / 2)]}
+              rotation={[(side * Math.PI) / 2, 0, 0]}
+            >
+              <coneGeometry args={[tip * 0.45, tip, 20]} />
+              <meshBasicMaterial color={UNSTABLE_COLOR} depthTest={false} transparent toneMapped={false} />
+            </mesh>
+          ))}
         </group>
       )}
       {/* The label sits on the side the net force does not point to, clear of the arrow. */}

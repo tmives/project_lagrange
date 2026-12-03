@@ -88,7 +88,8 @@ def test_presets_are_valid_scenes_in_a_4_inch_workspace(client, preset_id, n_coi
 def test_default_coil_is_the_bench_coil(single):
     coil = single["coils"][0]
     assert coil["geometry"] == {"position_m": [0, 0, 0], "orientation_quat_xyzw": [0, 0, 0, 1],
-                                "inner_radius_m": 0.03, "outer_radius_m": 0.05, "length_m": 0.03, "turns": 200}
+                                "inner_radius_m": 0.03, "outer_radius_m": 0.05, "length_m": 0.03, "turns": 200,
+                                "fill_factor": 0.6}
     assert coil["drive"] == {"current_A": 3.0, "polarity": 1, "enabled": True}
     assert single["drive_mode"] is None
 
