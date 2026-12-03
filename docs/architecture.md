@@ -1,8 +1,9 @@
 # FluxLab architecture
 
 How the code in this repository is put together. The decisions behind it are in
-[ADR 0001](decisions/0001-v0.1-foundation.md), for field lines [ADR 0002](decisions/0002-field-lines.md) and,
-for the ball and the forces on it, [ADR 0003](decisions/0003-ball-hold-problem.md);
+[ADR 0001](decisions/0001-v0.1-foundation.md), for field lines [ADR 0002](decisions/0002-field-lines.md),
+for the ball and the forces on it [ADR 0003](decisions/0003-ball-hold-problem.md) and, for maps of the hold
+and the layout scorecard, [ADR 0004](decisions/0004-maps-and-scorecard.md);
 the physics is in [em-model.md](em-model.md); the wire format is in
 [api.md](api.md).
 
@@ -14,8 +15,9 @@ the physics is in [em-model.md](em-model.md); the wire format is in
 │  panels/  editors, readouts  │ JSON, │  convert   wire  ⇄  engine dataclasses     │
 │  viewport/ 3D scene, Z up    │ binary│  cache     basis cache, field-table cache  │
 │  viz/     slice, arrows,     │ frames│  encoding  binary frames                   │
-│           field lines, legend│       │  routes/   presets, probe, slice, arrows,  │
-│  units/   display units      │◀──────│            force arrows, field lines, hold │
+│           field lines, hold  │       │  routes/   presets, probe, slice, arrows,  │
+│           maps, legend       │       │            force arrows, field lines,      │
+│  units/   display units      │◀──────│            hold, regions, hold maps        │
 └──────────────────────────────┘       ├────────────────────────────────────────────┤
                                        │ engine/  fluxlab_engine (no web, no I/O)   │
                                        │  model/     Pose, CircularCoil, Scene,     │
@@ -25,8 +27,8 @@ the physics is in [em-model.md](em-model.md); the wire format is in
                                        │             derivatives, field tables      │
                                        │  analysis/  grids, basis, probe, validity, │
                                        │             force, field lines, copper,    │
-                                       │             hold                           │
-                                       │  presets    six scenes, drive modes        │
+                                       │             hold, region, hold map         │
+                                       │  presets    seven scenes, drive modes      │
                                        │  reference/ closed forms (tests, reports)  │
                                        └────────────────────────────────────────────┘
 ```
@@ -70,11 +72,19 @@ the physics is in [em-model.md](em-model.md); the wire format is in
   a winding's resistance, power and current density. `hold.py` solves for the currents that balance the ball
   at a position within a current limit and a field floor at the least copper power, for a free or a commanded
   ball, and reports the stiffness, the unstable direction and its time constant, the force per ampere and
-  the force reserve ([em-model.md](em-model.md) §7).
-- `presets.py` — single coil, opposing pair, Helmholtz, anti-Helmholtz and six-coil cube, built around the
-  workspace, plus the four drive modes of the cube; and one coil above a ball, the force check case.
+  the force reserve ([em-model.md](em-model.md) §7). `region.py` derives the ball-centre region and the coil
+  keep-out from the workspace and its two margins, lays node lattices in the region, and measures the
+  distance from a winding to a box and between two windings. `holdmap.py` solves the hold at every node of
+  such a lattice, each node continued from a solved neighbour, flags the pairs of neighbours between which
+  the best hold changes solution branch, and reduces the map to a `Scorecard`: worst and median figures,
+  counts, flags and the key layouts are ranked by ([em-model.md](em-model.md) §8). It takes a `should_stop`
+  callback, checked between nodes.
+- `presets.py` — single coil, opposing pair, Helmholtz, anti-Helmholtz, six-coil cube and eight coils on the
+  corners, built around the workspace, plus the four drive modes of the cube; and one coil above a ball,
+  the force check case.
 - `assumptions.py` — the field assumptions (A1–A5), the target assumptions (F1–F5), the hold assumptions
-  (H1–H5) and the three result statements as data, so the UI and the documents show the same text.
+  (H1–H5), the map assumptions (M1–M5) and the four result statements as data, so the UI and the documents
+  show the same text.
 
 ### Basis cache
 
@@ -115,19 +125,30 @@ request, call the engine, and encode the result. Field arrays travel as binary f
 masks, uint32 offsets of field lines); probes and profiles travel as JSON in float64. The OpenAPI document is the contract: the web client's
 types are generated from it, and a test fails when the committed copy is out of date.
 
+A map of the hold is the one computation that takes seconds. Its route runs the engine in a worker thread
+and watches the connection: when the client aborts the request, the engine is told to stop at its next node.
+The UI aborts a map whenever its inputs change, so abandoned maps do not queue up in front of the one that
+is wanted.
+
 `fluxlab serve` runs the API with uvicorn on 127.0.0.1 and, if `web/dist` exists, serves the built UI from the
 same origin.
 
 ## Web client
 
 - `state/store.ts` — one zustand store: the scene document, selection, display units, view settings, hold
-  mode (on or off, its limits, the nudge step) and the latest results. Scene edits are pure functions in
+  mode (on or off, its limits, the nudge step), score mode (on or off, the lattice size, the kept reference
+  scorecard) and the latest results. Scene edits are pure functions in
   `state/scene.ts`.
 - `state/useCompute.ts` — recomputes the slice, the arrow grid (field or force), the field lines, the probe,
   the force on the ball where it is, the copper figures, and the on-axis profile when their inputs change.
   In hold mode it also solves for the currents whenever the ball, the coils' geometry or the limits change,
   and writes them into the scene document; every other view then redraws from the scene as for a typed
   current. The solve is keyed on everything but the currents, so writing them back does not start another.
+  A slice map of the hold is requested when the slice shows a hold quantity, and the layout's scorecard
+  while score mode is on. Both are keyed on the layout: coil geometry, polarity and enable, the ball without
+  its position, the workspace with its margins, and the limits. Editing a coil therefore starts a new
+  score, and writing solved currents or moving the ball does not. The regions are fetched when the
+  workspace, the ball's size or a coil's geometry changes.
   Requests are debounced and the newest one wins: an older request still in flight is aborted, and a failed
   request clears its result so that a stale picture cannot stay on screen.
 - `viewport/` — the 3D scene: Z-up camera with view presets, workspace box, dimensioned grid, coils as
@@ -143,6 +164,11 @@ same origin.
   largest |B| on the grid) gets no arrow because its direction would be rounding noise. The same layout
   draws the force on the ball over the lattice, net of its weight or magnetic only, in its own colour:
   no arrow where the ball would touch a winding or has no defined direction, and the legend counts both.
+- `viz/holdmap.ts` turns a hold-map frame into a picture, one cell per node: a class colour (held, held at
+  the limit, over the limit, no balance, touching a winding) or a value on a colour scale, with nodes over
+  the limit hatched and jumps dotted; and into the counts the legend shows. `HoldMapLayer.tsx` draws the
+  picture on the slice plane and the scored positions as dots; a click on either moves the ball to that
+  node. `state/score.ts` turns a scorecard into the rows, flags and words of the score panel and compares two.
 - `viz/fieldlines.ts` turns the polylines of a field-line result into what is drawn and what the legend
   says: segments coloured per vertex by |B| (on the heatmap's scale while the slice is shown, otherwise on
   their own) or plain, reduced-accuracy stretches in the flag colour, arrowheads along B at regular
@@ -152,22 +178,25 @@ same origin.
   the hold (`HoldPanel`: ball position and nudge buttons, free or commanded, limits, per-coil current,
   voltage and power, feasibility, stability, force per ampere, force reserve), the force on the ball
   (`BallPanel`), the probe table with the gradient of B and the force on a ball
-  centred at the probe (both through `ForceReadout`), on-axis chart, status bar, assumptions dialog.
+  centred at the probe (both through `ForceReadout`), on-axis chart, status bar, assumptions dialog; and `ScorePanel`, the layout's scorecard with its flags, the
+  kept reference beside it and the verdict of the comparison.
+- `viewport/RegionBoxes.tsx` — the ball-centre region and the coil keep-out as dashed boxes, the keep-out in
+  red while a winding is inside it.
 
 ## Tests
 
 | Layer | Where | What |
 |---|---|---|
-| Physics gates G1–G8, G11–G19 | `engine/tests/gates` | Closed forms, an independent kernel, field invariants, multi-coil identities, presets; the field table against the quadrature; the gradient of B, the force and torque on a dipole and on a sphere, the single-coil balance current; hold currents (balance, limits, least power), second derivatives and stiffness, copper power against turn count, hold figures as a regression |
-| Engine units | `engine/tests/unit` | Poses, coils, the ball, quadrature, grids, basis cache, probe, masks, drive modes, field tables, the field-line tracer on analytic fields and on coils, import isolation |
+| Physics gates G1–G8, G11–G21 | `engine/tests/gates` | Closed forms, an independent kernel, field invariants, multi-coil identities, presets; the field table against the quadrature; the gradient of B, the force and torque on a dipole and on a sphere, the single-coil balance current; hold currents (balance, limits, least power), second derivatives and stiffness, copper power against turn count, hold figures as a regression; maps against the single solve and jump flags against their definition, layout scorecards as a regression |
+| Engine units | `engine/tests/unit` | Poses, coils, the ball, quadrature, grids, basis cache, probe, masks, drive modes, field tables, the field-line tracer on analytic fields and on coils, regions and clearances, hold maps and scorecards, import isolation |
 | Golden fixtures | `engine/tests/golden`, `api/tests/test_golden_http.py` | Frozen (scene, points, B) values, checked in the engine and again over HTTP |
-| API contract | `api/tests` | Schema strictness, endpoints, binary frames, forces in the probe and force arrows, the hold solve and copper figures, cache behaviour, OpenAPI copy up to date |
-| Web units | `web/tests` | Unit conversion and formatting, colour mapping and legend ticks, arrow layout for fields and forces, field-line geometry and counts, frame decoding, scene edits including the ball, hold mode, store |
+| API contract | `api/tests` | Schema strictness, endpoints, binary frames, forces in the probe and force arrows, the hold solve and copper figures, regions, hold maps, scorecards and their cancellation, cache behaviour, OpenAPI copy up to date |
+| Web units | `web/tests` | Unit conversion and formatting, colour mapping and legend ticks, arrow layout for fields and forces, field-line geometry and counts, frame decoding, scene edits including the ball, hold mode, hold-map pictures, scorecard rows and comparison, score mode, store |
 | End to end | `web/e2e` | The built UI against the real server in a headless browser |
 
 ## Not implemented
 
-The force on the ball and the hold solve at one position are the first two stages of the work
-[ADR 0003](decisions/0003-ball-hold-problem.md) defines. The stages after them are not implemented: maps of
-the hold over the work area and a scorecard, the search over coil layouts and windings, thermal and
-voltage-driven electrical models, dynamics and control.
+The force on the ball, the hold solve at one position, and maps of the hold with a layout scorecard are the
+first three stages of the work [ADR 0003](decisions/0003-ball-hold-problem.md) defines. The stages after
+them are not implemented: the search over coil layouts and windings, thermal and voltage-driven electrical
+models, dynamics and control.

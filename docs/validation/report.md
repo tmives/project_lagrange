@@ -68,15 +68,15 @@ Measured by this run (x86_64, Linux, 4 CPUs), single process, best of several ru
 
 | Workload | Time |
 |---|---|
-| Single coil, 128 × 128 slice ±80 mm: geometry changed (basis computed) | 335.82 ms |
-| Single coil, 128 × 128 slice ±80 mm: current, polarity or enable changed (cached basis) | 0.04 ms |
-| Single coil, 128 × 128 slice ±80 mm: validity masks | 0.80 ms |
-| Single coil: probe, one point with per-coil breakdown | 0.84 ms |
-| Six-coil cube, 128 × 128 slice ±190 mm: geometry changed (basis computed) | 359.40 ms |
-| Six-coil cube, 128 × 128 slice ±190 mm: current, polarity or enable changed (cached basis) | 0.23 ms |
-| Six-coil cube, 128 × 128 slice ±190 mm: validity masks | 4.84 ms |
-| Six-coil cube: probe, one point with per-coil breakdown | 4.57 ms |
-| Six-coil cube, 128 × 128 slice ±100 mm (a larger share of samples near copper): geometry changed | 911.89 ms |
+| Single coil, 128 × 128 slice ±80 mm: geometry changed (basis computed) | 359.55 ms |
+| Single coil, 128 × 128 slice ±80 mm: current, polarity or enable changed (cached basis) | 0.05 ms |
+| Single coil, 128 × 128 slice ±80 mm: validity masks | 0.85 ms |
+| Single coil: probe, one point with per-coil breakdown | 0.82 ms |
+| Six-coil cube, 128 × 128 slice ±190 mm: geometry changed (basis computed) | 380.54 ms |
+| Six-coil cube, 128 × 128 slice ±190 mm: current, polarity or enable changed (cached basis) | 0.25 ms |
+| Six-coil cube, 128 × 128 slice ±190 mm: validity masks | 5.16 ms |
+| Six-coil cube: probe, one point with per-coil breakdown | 4.48 ms |
+| Six-coil cube, 128 × 128 slice ±100 mm (a larger share of samples near copper): geometry changed | 977.92 ms |
 
 Six-coil slice from the cached basis versus direct summation: maximum difference 2.4e-15 of the peak field.
 
@@ -111,12 +111,12 @@ coils, currents, polarity, other start points).
 
 | Preset | Cube side | Lines | Vertices | Closed loops | Ends: bounds / winding / length limit / null | Tables | Table | Trace |
 |---|---|---|---|---|---|---|---|---|
-| Single coil | 160 mm | 48 | 3456 | 0 | 94 / 2 / 0 / 0 | 1 | 325 ms | 28 ms |
-| Opposing pair | 380 mm | 48 | 5434 | 36 | 20 / 4 / 0 / 0 | 1 | 368 ms | 57 ms |
-| Helmholtz pair | 220 mm | 48 | 3556 | 0 | 88 / 8 / 0 / 0 | 1 | 331 ms | 34 ms |
-| Anti-Helmholtz pair | 220 mm | 48 | 5550 | 8 | 36 / 44 / 0 / 0 | 1 | 332 ms | 60 ms |
-| Six-coil cube, gradient | 380 mm | 48 | 6894 | 36 | 6 / 12 / 6 / 0 | 1 | 377 ms | 124 ms |
-| Six-coil cube, uniform_x | 380 mm | 48 | 5942 | 14 | 64 / 4 / 0 / 0 | 1 | 264 ms | 60 ms |
+| Single coil | 160 mm | 48 | 3456 | 0 | 94 / 2 / 0 / 0 | 1 | 406 ms | 28 ms |
+| Opposing pair | 380 mm | 48 | 5434 | 36 | 20 / 4 / 0 / 0 | 1 | 353 ms | 54 ms |
+| Helmholtz pair | 220 mm | 48 | 3556 | 0 | 88 / 8 / 0 / 0 | 1 | 343 ms | 32 ms |
+| Anti-Helmholtz pair | 220 mm | 48 | 5550 | 8 | 36 / 44 / 0 / 0 | 1 | 344 ms | 59 ms |
+| Six-coil cube, gradient | 380 mm | 48 | 6894 | 36 | 6 / 12 / 6 / 0 | 1 | 351 ms | 120 ms |
+| Six-coil cube, uniform_x | 380 mm | 48 | 5942 | 14 | 64 / 4 / 0 / 0 | 1 | 261 ms | 56 ms |
 
 The plan's budget for field lines is 1 s; the prototype tracer took about 5 s for the six-coil cube.
 
@@ -202,12 +202,12 @@ levitation.
 
 | Workload | Time |
 |---|---|
-| Single coil above the ball, force map on a 15 × 15 slice ±160 mm: geometry changed (field and gradient basis computed) | 8.96 ms |
-| Single coil above the ball, force map on a 15 × 15 slice ±160 mm: current or ball changed (cached basis) | 0.19 ms |
-| Single coil above the ball: force on the ball where it is, with per-coil shares | 1.08 ms |
-| Six-coil cube, force map on a 15 × 15 slice ±160 mm: geometry changed (field and gradient basis computed) | 40.66 ms |
-| Six-coil cube, force map on a 15 × 15 slice ±160 mm: current or ball changed (cached basis) | 0.56 ms |
-| Six-coil cube: force on the ball where it is, with per-coil shares | 5.72 ms |
+| Single coil above the ball, force map on a 15 × 15 slice ±160 mm: geometry changed (field and gradient basis computed) | 7.84 ms |
+| Single coil above the ball, force map on a 15 × 15 slice ±160 mm: current or ball changed (cached basis) | 0.18 ms |
+| Single coil above the ball: force on the ball where it is, with per-coil shares | 0.92 ms |
+| Six-coil cube, force map on a 15 × 15 slice ±160 mm: geometry changed (field and gradient basis computed) | 36.11 ms |
+| Six-coil cube, force map on a 15 × 15 slice ±160 mm: current or ball changed (cached basis) | 0.53 ms |
+| Six-coil cube: force on the ball where it is, with per-coil shares | 5.00 ms |
 
 ## Holding the ball (G16–G19)
 
@@ -295,10 +295,82 @@ The hold at (20, 10, −10) mm with the cube wound with other turn counts, limit
 
 | Workload | Time |
 |---|---|
-| Six-coil cube, hold at the centre, free ball, with the 26-direction force reserve | 128.2 ms |
-| Six-coil cube, hold at the centre, free ball, without the reserve | 17.9 ms |
-| Six-coil cube, hold at the centre, commanded along Z, with the reserve | 54.4 ms |
-| Six-coil cube, hold at a new position (field, gradient and second-derivative basis computed), without the reserve | 20.9 ms |
+| Six-coil cube, hold at the centre, free ball, with the 26-direction force reserve | 125.9 ms |
+| Six-coil cube, hold at the centre, free ball, without the reserve | 17.8 ms |
+| Six-coil cube, hold at the centre, commanded along Z, with the reserve | 53.4 ms |
+| Six-coil cube, hold at a new position (field, gradient and second-derivative basis computed), without the reserve | 21.0 ms |
+
+## Maps and the layout scorecard (G20, G21)
+
+A map is the hold solve with the ball's centre at every node of a lattice in the ball-centre region: the
+workspace less the ball's radius and a clearance, -41.45 mm to +41.45 mm on each axis for the default ball. A scorecard is the worst and the median
+over the nodes. Below: 5 × 5 × 5 nodes, faces included, the default ball free to turn, 5 A and 0.5 mT, the force reserve on 6 directions at every second node (27 nodes).
+
+| | Six-coil cube | | Eight coils on the corners | |
+|---|---|---|---|---|
+| Coils | 6 | | 8 | |
+| Least clearance of a winding to the keep-out [mm] | 0.000 | | 0.000 | |
+| Smallest gap between two windings [mm] | 8.20 | | 5.46 | |
+| Held within the limit | 108 of 125 | | 100 of 125 | |
+| Of those, with a coil at the limit | 12 | | 40 | |
+| Balance only above the limit | 17 | | 25 | |
+| No balance, or the ball touching a winding | 0 | | 0 | |
+| | worst | median | worst | median |
+| Copper power [W] | 127.8 | 10.18 | 84.6 | 33.84 |
+| Peak current [A] | 11.43 | 3.439 | 5.984 | 5 |
+| Fall-away time constant [ms] | 9.206 | 23.99 | 12.06 | 27.85 |
+| \|B\| at the ball [mT] | 0.5 | 1.355 | 0.5 | 0.6056 |
+| Force reserve [× weight] | 0.696 | 1.25 | 0.0185 | 0.701 |
+| Reserve below 0.5 × weight | 0 of 23 | | 8 of 23 | |
+| Jumps of the hold between neighbouring nodes | 23 of 300 pairs | | 10 of 300 pairs | |
+| Flags | over_current | | over_current, reserve_short | |
+
+The worst is the largest power and peak current, the shortest time constant and the smallest field and
+reserve. Power, peak current, time constant and field are over every node with a balance. A node that
+balances only above the current limit is not held; it enters with the least power found ignoring the limit
+and with the least peak current found, so the worst peak current is the limit the layout would need to hold
+everywhere sampled. The reserve is over the held nodes where it was evaluated.
+
+Layouts are ranked on the worst-case power. Neither of these holds everywhere within the limit, so both are
+flagged; ranked all the same, the order is: Eight coils on the corners (84.6 W), Six-coil cube (127.8 W).
+
+![Hold power on the layers of the scorecard lattice](scorecard_power.png)
+
+### The worst case sits on the edge of the region
+
+The cube's worst power is at (-41.45, -41.45, -20.73) mm, on a lower side
+edge of the region next to two windings. Along the line (−s, s, −s/2) through it:
+
+| s [mm] | Status | Power [W] | Peak current [A] | Least peak found [A] |
+|---|---|---|---|---|
+| 30 | over_current | 74.65 | 9.577 | 9.232 |
+| 35 | over_current | 50.51 | 7.921 | 5.932 |
+| 38 | feasible | 16.23 | 3.604 |  |
+| 39.25 | feasible | 2.21 | 1.513 |  |
+| 40 | feasible | 13.61 | 3.457 |  |
+| 40.5 | over_current | 36.38 | 5.971 | 5.971 |
+| 41 | over_current | 75.32 | 8.726 | 8.726 |
+| 41.45 | over_current | 127.84 | 11.433 | 11.433 |
+
+The power is not monotonic along the line, and over the last 2 mm before the face of the region it rises
+from its smallest value on the line to its largest. The worst-case figure of a layout therefore depends on
+how far the region reaches toward the copper (the ball clearance) and on where the lattice has nodes. The
+lattice of gate G19, ±40 mm, has a worst case of 32 W for the same coils.
+
+### Jumps (G20)
+
+For a ball that is free to turn, the least-power hold can change solution branch between two neighbouring
+nodes. A pair is flagged when the hold of neither node, followed to the other without leaving its branch,
+arrives at a hold as good as the one found there. Gate G20 checks the flags against the definition, by
+stepping the hold of one node to the other in 0.5 mm steps. On the cube's 5 × 5 × 5 lattice at 5 A, 23 of 300 pairs are flagged; at 20 A, where the limit shapes almost no hold, 44 of 300.
+
+| Workload | Time |
+|---|---|
+| Six-coil cube, map on a 9 × 9 cut of the region, without the reserve (cached basis) | 4.5 s |
+| Six-coil cube, the same without the jump check | 4.1 s |
+| Six-coil cube, the same with the reserve on 6 directions at every node | 8.2 s |
+| Six-coil cube, scorecard on 5 × 5 × 5 positions with the reserve at 27 of them | 16.5 s |
+| Eight coils on the corners, scorecard on 5 × 5 × 5 positions with the reserve at 27 of them | 16.3 s |
 
 ## Not yet validated
 
@@ -311,3 +383,5 @@ The hold at (20, 10, −10) mm with the cube wound with other turn counts, limit
   wound or measured, and heating is not modelled.
 - Hold results are balance points of the model. No hold has been tried on hardware, and nothing here
   closes a control loop.
+- A scorecard is over the nodes of its lattice. Positions between nodes are not checked, and the worst case
+  is steep near the faces of the region.

@@ -21,7 +21,12 @@ from it with `tools/gen-types.sh`, and an API test fails if the copy is stale).
 ```json
 {
   "schema_version": 1,
-  "workspace": { "bounds_m": [[-0.0508, -0.0508, -0.0508], [0.0508, 0.0508, 0.0508]], "grid_spacing_m": 0.0127 },
+  "workspace": {
+    "bounds_m": [[-0.0508, -0.0508, -0.0508], [0.0508, 0.0508, 0.0508]],
+    "grid_spacing_m": 0.0127,
+    "ball_clearance_m": 0.003,
+    "coil_keepout_m": 0.005
+  },
   "drive_mode": null,
   "coils": [
     {
@@ -57,6 +62,11 @@ from it with `tools/gen-types.sh`, and an API test fails if the copy is stale).
 field. `drive_mode` is `null`, one of
 `gradient`, `uniform_x`, `uniform_y`, `uniform_z`, or `custom`.
 
+The workspace's two margins define the regions that maps of the hold use: the ball's centre may be anywhere
+in the workspace shrunk by the ball's radius plus `ball_clearance_m` (default 3 mm), and no winding should
+enter the workspace grown by `coil_keepout_m` (default 5 mm). Both default when left out, so scene documents
+written before they existed stay valid.
+
 `target` is the magnetic ball the forces are computed on, or `null` (the default) for a scene without one.
 Its dipole moment is `remanence_T` × volume / μ0 and its mass `density_kg_m3` × volume, unless a measured
 `moment_A_m2` or `mass_kg` is given, which then takes precedence. `moment_direction` is `null` for a ball that
@@ -69,7 +79,7 @@ it is 9.80665 m/s² along −Z, reported by `GET /api/model`.
 | Method and path | Purpose |
 |---|---|
 | `GET /api/health` | Versions, kernel name, schema version. |
-| `GET /api/model` | Assumptions A1–A5, the result statement, accuracy target, reduced-accuracy fraction and the accuracy target of the field table behind field lines; the target assumptions F1–F5, the force statement, gravity and the default ball; the hold assumptions H1–H5, the hold statement, the default hold limits and the copper resistivity. As shown in the UI's assumptions dialog. |
+| `GET /api/model` | Assumptions A1–A5, the result statement, accuracy target, reduced-accuracy fraction and the accuracy target of the field table behind field lines; the target assumptions F1–F5, the force statement, gravity and the default ball; the hold assumptions H1–H5, the hold statement, the default hold limits and the copper resistivity; the map assumptions M1–M5, the map statement and the default reserve requirement. As shown in the UI's assumptions dialog. |
 | `GET /api/presets` | The available presets and their drive modes. |
 | `GET /api/presets/{id}?drive_mode=` | A preset as a scene document. |
 | `POST /api/scene/validate` | Check a scene; returns it normalised or 422 with the reason. |
@@ -82,6 +92,8 @@ it is 9.80665 m/s² along −Z, reported by `GET /api/model`.
 | `POST /api/compute/fieldlines` | Field lines through a set of start points, as a binary frame of polylines (below). At most 512 lines. |
 | `POST /api/copper` | Resistance, voltage, power and current density of every coil at its present current, and the total power. |
 | `POST /api/solve/hold` | The coil currents that hold the scene's ball where it is, with power, stiffness, authority and force reserve (below). 422 if the scene has no ball or an enabled coil has no winding section. |
+| `POST /api/workspace/regions` | The ball-centre region and the coil keep-out of the scene's workspace, and each coil's clearance to the keep-out (below). |
+| `POST /api/compute/hold-map` | The hold solve with the ball's centre at every node of a lattice in the ball-centre region, as a binary frame whose header carries the layout's scorecard (below). 422 as for the hold solve, or if the workspace leaves the ball no room. |
 
 A probe point inside a winding has `inside_winding: true` and `null` in place of every field value at that
 point (total and per coil). A value with `reduced_accuracy: true` is reported but does not meet the accuracy
@@ -136,10 +148,24 @@ from the scene's `target`. The scene's currents do not affect the result, except
 When there is no solution (`no_balance`, `touches_winding`) every current and derived figure is `null`. The
 model behind these numbers is in [em-model.md](em-model.md) §7.
 
+### Workspace regions
+
+`POST /api/workspace/regions` takes `{ "scene": … }` and returns
+
+| Key | Meaning |
+|---|---|
+| `ball_centre_region_m` | `{lower_m, upper_m}`: where the ball's centre may be. `null` if the scene has no ball or the workspace leaves it no room; `ball_centre_region_missing` then says which |
+| `keepout_m` | `{lower_m, upper_m}`: the workspace grown by the keep-out margin |
+| `coils` | Per coil: `coil_id`, `clearance_m` (distance from the winding to the keep-out; negative by the depth of a winding inside it) and `inside_keepout` |
+| `inside_keepout_coil_ids` | The coils whose winding is inside the keep-out |
+
+Disabled coils are included: the keep-out is about where copper is. A winding inside the keep-out is
+reported, not rejected.
+
 ## Binary frame
 
-`POST /api/compute/slice`, `POST /api/compute/arrows`, `POST /api/compute/force-arrows` and
-`POST /api/compute/fieldlines` return `application/vnd.fluxlab.frame`:
+`POST /api/compute/slice`, `POST /api/compute/arrows`, `POST /api/compute/force-arrows`,
+`POST /api/compute/fieldlines` and `POST /api/compute/hold-map` return `application/vnd.fluxlab.frame`:
 
 | Bytes | Content |
 |---|---|
@@ -242,6 +268,72 @@ and misses.
 behind the probe, slices and arrows. The header's `accuracy_target` (1e-3) is the relative accuracy of that
 table, and therefore of `B_mag_T` here, where not flagged. Use `POST /api/probe` for values. Tables depend
 only on a winding's shape, so moving coils or changing currents reuses them.
+
+### Hold maps and the scorecard
+
+`POST /api/compute/hold-map` takes
+
+```json
+{
+  "scene": { },
+  "limits": { "max_current_A": 5.0, "min_field_T": 0.0005 },
+  "lattice": { "kind": "volume", "counts": [5, 5, 5] },
+  "reserve": false,
+  "reserve_count": 6,
+  "reserve_stride": 1,
+  "reserve_requirement": 0.5,
+  "detect_jumps": true
+}
+```
+
+- `lattice` is `{"kind": "volume", "counts": [n_x, n_y, n_z]}`, nodes throughout the ball-centre region, or
+  `{"kind": "slice", "normal": "x" | "y" | "z", "offset_m": …, "counts": [n, n]}`, nodes on the region's cut by
+  a plane normal to a world axis, the counts along the two remaining axes in the order X, Y, Z. Nodes include
+  the faces of the region. At most 33 nodes along an axis and 1100 in all.
+- `reserve` evaluates the force reserve at the held nodes, on `reserve_count` directions (6: the axes; 14:
+  plus the corner diagonals; 26: plus the edge diagonals) at every `reserve_stride`-th node along each axis.
+  `reserve_requirement` is the reserve a hold must have, as a multiple of the ball's weight.
+- `detect_jumps: false` skips the check for changes of solution branch between neighbouring nodes.
+
+The scene's enabled coils are used with their polarity. Their currents and the ball's position do not affect
+the result. The arrays have one entry per node, in C order of the header's `shape` `[n_z, n_y, n_x]` (X runs
+fastest; 1 along the normal of a slice):
+
+| Array | dtype | Shape | Meaning |
+|---|---|---|---|
+| `points_m` | float32 | (n, 3) | The ball's centre |
+| `status` | uint8 | (n,) | Index into the header's `status_names`: `feasible`, `over_current`, `no_balance`, `touches_winding` |
+| `flags` | uint8 | (n,) | Bit 0: held only with a coil at the current limit. Bit 1: reduced accuracy. Bit 2: the best hold changes solution branch between this node and a neighbour |
+| `peak_current_A` | float32 | (n,) | Largest \|current\| of the hold; for `over_current`, the least peak current found that balances |
+| `total_power_W` | float32 | (n,) | Copper power; for `over_current`, of the least-power hold with the limit ignored |
+| `time_constant_ms` | float32 | (n,) | Fall-away time constant; infinite where no direction is unstable |
+| `B_mag_T` | float32 | (n,) | \|B\| at the ball |
+| `reserve_N`, `frozen_reserve_N` | float32 | (n,) | Force reserve, and with the ball's direction frozen; NaN where not evaluated or not held |
+
+Values are NaN where a node has no balance. The header has `kind: "hold_map"`, the `lattice` asked for,
+`region_m` (the ball-centre region), `bounds_m` (the box the nodes span), `shape`, `spacing_m`, the `limits`,
+`orientation` (`free` or `commanded`), the ball's `target` properties, `active_coil_ids`, `status_names`,
+`reserve_stride`, `keepout` (per-coil clearance as in the regions endpoint), `compute` and the `scorecard`:
+
+| Key | Meaning |
+|---|---|
+| `n_positions`, `n_feasible`, `n_limit_active`, `n_over_current`, `n_no_balance`, `n_touches_winding`, `n_reduced_accuracy` | Counts of nodes. `n_limit_active` is part of `n_feasible` |
+| `coverage`, `full_coverage` | Share of the nodes held within the limits, and whether that is all of them |
+| `power_W`, `peak_current_A`, `time_constant_ms`, `B_mag_T` | Each `{worst, median, best, worst_position_m, count}` over the nodes with a balance. Worst is the largest power and peak current, the shortest time constant, the smallest field |
+| `reserve_N`, `frozen_reserve_N` | The same over the held nodes where the reserve was evaluated; worst is the smallest. `count` is 0 and the figures `null` if it was not evaluated |
+| `reserve_count`, `reserve_requirement_N`, `n_reserve_short`, `reserve_met` | Directions used, the requirement in newtons, the held nodes below it, and whether none is (`null` if not evaluated) |
+| `n_jump_positions`, `n_jump_pairs`, `n_pairs` | Nodes next to a jump, pairs of neighbours that are a jump, and pairs of neighbours that both have a balance |
+| `objective_W` | What a layout is ranked on, smaller is better: the worst-case power. `null` if some node has no balance |
+| `flags` | Why the layout does not hold everywhere within the limits: `no_balance`, `touches_winding`, `over_current`, `reserve_short`, `inside_keepout`. A flagged layout is still ranked |
+
+A node that balances only above the current limit is not held. It enters `power_W` with the least power
+found ignoring the limit and `peak_current_A` with the least peak current found, so `peak_current_A.worst`
+is the limit the layout would need to hold everywhere sampled. A volume lattice gives the scorecard of a
+layout; a slice lattice gives a map to draw, and its scorecard is about that cut only.
+
+A map takes seconds: about 0.05 s to 0.15 s per node, and about 0.03 s more per node for the reserve on 6
+directions. If the client closes the connection, the computation stops (the response
+nobody reads has status 499). The model is in [em-model.md](em-model.md) §8.
 
 ## Configuration
 

@@ -41,15 +41,20 @@ from fluxlab_engine import (
     field_B,
     field_gradient,
     field_hessian,
+    hold_map,
     hold_solve,
+    keepout_clearance,
     on_axis_profile,
     probe,
     reduced_accuracy,
+    region_grid,
+    region_slice,
     target_force,
     trace_field_lines,
     validity,
     winding_clearance,
     winding_copper,
+    winding_gap,
 )
 from fluxlab_engine import presets as P
 from fluxlab_engine.assumptions import ACCURACY_TARGET, FIELD_LINE_ACCURACY_TARGET, reduced_accuracy_fraction
@@ -567,6 +572,85 @@ def hold_check():
     }
 
 
+MAP_LAYOUTS = (("Six-coil cube", "six-coil-cube"), ("Eight coils on the corners", "eight-coil-corners"))
+# Half-width s of the positions (-s, s, -s/2) along which the cube's worst case is approached [m].
+MAP_EDGE = np.array([30.0, 35.0, 38.0, 39.25, 40.0, 40.5, 41.0, 41.45]) * 1e-3
+
+
+def map_check():
+    """G20, G21: scorecards of two layouts over the ball-centre region, and what a map costs."""
+    ball = MagneticSphere("Ball", (0, 0, 0))
+    weight = float(np.linalg.norm(ball.weight()))
+    limits = HoldLimits()
+    layouts = []
+    for label, preset in MAP_LAYOUTS:
+        scene = P.build_preset(preset)
+        grid = region_grid(scene.workspace, ball.radius, (5, 5, 5))
+        start = time.perf_counter()
+        result = hold_map(scene.coils, ball, grid, limits, reserve=True, reserve_stride=2)
+        elapsed = time.perf_counter() - start
+        layouts.append({
+            "label": label, "scene": scene, "grid": grid, "map": result, "card": result.scorecard(),
+            "elapsed": elapsed, "clearance": float(np.min(keepout_clearance(scene.coils, scene.workspace))),
+            "gap": min(winding_gap(a, b) for k, a in enumerate(scene.coils) for b in scene.coils[k + 1:]),
+        })
+
+    cube = layouts[0]["scene"]
+    edge = [(s, hold_solve(cube.coils, ball, (-s, s, -s / 2), limits, reserve=False)) for s in MAP_EDGE]
+
+    # A looser limit leaves the least-power hold alone almost everywhere, so the jumps are those of the
+    # hold itself and not of the limit.
+    loose = hold_map(cube.coils, ball, layouts[0]["grid"], HoldLimits(max_current=20.0))
+
+    slice_grid = region_slice(cube.workspace, ball.radius, "y", 0.0, (9, 9))
+    cache = BasisCache()
+    hold_map(cube.coils, ball, slice_grid, limits, cache=cache)
+    timings = [
+        ("Six-coil cube, map on a 9 × 9 cut of the region, without the reserve (cached basis)",
+         best_of(lambda: hold_map(cube.coils, ball, slice_grid, limits, cache=cache), repeat=1)),
+        ("Six-coil cube, the same without the jump check",
+         best_of(lambda: hold_map(cube.coils, ball, slice_grid, limits, detect_jumps=False, cache=cache), repeat=1)),
+        ("Six-coil cube, the same with the reserve on 6 directions at every node",
+         best_of(lambda: hold_map(cube.coils, ball, slice_grid, limits, reserve=True, cache=cache), repeat=1)),
+        *[(f"{layout['label']}, scorecard on 5 × 5 × 5 positions with the reserve at 27 of them",
+           layout["elapsed"]) for layout in layouts],
+    ]
+    return {"ball": ball, "weight": weight, "limits": limits, "layouts": layouts, "edge": edge,
+            "loose": loose.scorecard(), "timings": timings}
+
+
+def map_plot(maps):
+    """Hold power on the five horizontal layers of the scorecard lattice, for both layouts."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.colors import LogNorm
+
+    layouts = maps["layouts"]
+    powers = np.concatenate([layout["map"].power.ravel() for layout in layouts])
+    norm = LogNorm(vmin=float(np.nanmin(powers)), vmax=float(np.nanmax(powers)))
+    fig, axes = plt.subplots(len(layouts), 5, figsize=(12.5, 5.4), sharex=True, sharey=True)
+    mesh = None
+    for row, layout in zip(axes, layouts, strict=True):
+        result, grid = layout["map"], layout["grid"]
+        x, y, z = (c * 1e3 for c in grid.coordinates())
+        for k, ax in enumerate(row):
+            mesh = ax.pcolormesh(x, y, result.power[k], shading="nearest", cmap="viridis", norm=norm)
+            jj, ii = np.nonzero(~result.feasible[k])
+            ax.plot(x[ii], y[jj], "x", color="#ff4040", ms=8, mew=2)
+            ax.set(aspect="equal", title=f"z = {z[k]:+.1f} mm")
+            ax.title.set_fontsize(9)
+        row[0].set_ylabel(f"{layout['label']}\ny [mm]", fontsize=9)
+    for ax in axes[-1]:
+        ax.set_xlabel("x [mm]")
+    fig.suptitle(f"Least copper power to hold the ball [W]; ×: not held within {maps['limits'].max_current:g} A "
+                 "(the power is then that of a hold over the limit)", fontsize=10)
+    fig.colorbar(mesh, ax=axes, label="copper power [W]", shrink=0.9)
+    fig.savefig(OUT / "scorecard_power.png", dpi=110)
+    plt.close(fig)
+
+
 def hold_plot(hold):
     import matplotlib
 
@@ -656,8 +740,20 @@ def main() -> None:
     held, single = hold["centre"], hold["single"]
     cube_names = [c.name for c in hold["cube"]]
     weight = hold["weight"]
+    maps = map_check()
+    region_lower, region_upper = maps["layouts"][0]["grid"].lower, maps["layouts"][0]["grid"].upper
     plots(z, b, exact, bt, thick)
     hold_plot(hold)
+    map_plot(maps)
+
+    def statistic(card, name, scale=1.0, digits=4):
+        value = getattr(card, name)
+        if value.count == 0:
+            return "— | —"
+        return f"{value.worst * scale:.{digits}g} | {value.median * scale:.{digits}g}"
+
+    def millimetres(position):
+        return "(" + ", ".join(f"{v * 1e3:+.2f}" for v in position) + ") mm"
 
     def currents(result):
         return ", ".join(f"{name} {value:+.4f}" for name, value in zip(cube_names, result.currents, strict=True))
@@ -943,6 +1039,93 @@ def main() -> None:
         "|---|---|",
         *[f"| {label} | {seconds * 1e3:.1f} ms |" for label, seconds in hold["timings"]],
         "",
+        "## Maps and the layout scorecard (G20, G21)",
+        "",
+        "A map is the hold solve with the ball's centre at every node of a lattice in the ball-centre region: the",
+        f"workspace less the ball's radius and a clearance, {region_lower[0] * 1e3:+.2f} mm to "
+        f"{region_upper[0] * 1e3:+.2f} mm on each axis for the default ball. A scorecard is the worst and the median",
+        "over the nodes. Below: 5 × 5 × 5 nodes, faces included, the default ball free to turn, "
+        f"{maps['limits'].max_current:g} A and {maps['limits'].min_field * 1e3:g} mT, the force reserve on 6 "
+        "directions at every second node (27 nodes).",
+        "",
+        "| | " + " | | ".join(layout["label"] for layout in maps["layouts"]) + " | |",
+        "|---|" + "---|---|" * len(maps["layouts"]),
+        "| Coils | " + " | | ".join(str(len(layout["scene"].coils)) for layout in maps["layouts"]) + " | |",
+        "| Least clearance of a winding to the keep-out [mm] | "
+        + " | | ".join(f"{abs(round(layout['clearance'] * 1e3, 3)):.3f}" for layout in maps["layouts"]) + " | |",
+        "| Smallest gap between two windings [mm] | "
+        + " | | ".join(f"{layout['gap'] * 1e3:.2f}" for layout in maps["layouts"]) + " | |",
+        "| Held within the limit | "
+        + " | | ".join(f"{layout['card'].n_feasible} of {layout['card'].n_positions}" for layout in maps["layouts"])
+        + " | |",
+        "| Of those, with a coil at the limit | "
+        + " | | ".join(str(layout["card"].n_limit_active) for layout in maps["layouts"]) + " | |",
+        "| Balance only above the limit | "
+        + " | | ".join(str(layout["card"].n_over_current) for layout in maps["layouts"]) + " | |",
+        "| No balance, or the ball touching a winding | "
+        + " | | ".join(str(layout["card"].n_no_balance + layout["card"].n_touches_winding)
+                       for layout in maps["layouts"]) + " | |",
+        "| | " + " | ".join("worst | median" for _ in maps["layouts"]) + " |",
+        "| Copper power [W] | " + " | ".join(statistic(layout["card"], "power") for layout in maps["layouts"]) + " |",
+        "| Peak current [A] | " + " | ".join(statistic(layout["card"], "peak_current")
+                                             for layout in maps["layouts"]) + " |",
+        "| Fall-away time constant [ms] | " + " | ".join(statistic(layout["card"], "time_constant", 1e3)
+                                                         for layout in maps["layouts"]) + " |",
+        "| \\|B\\| at the ball [mT] | " + " | ".join(statistic(layout["card"], "field", 1e3)
+                                                    for layout in maps["layouts"]) + " |",
+        "| Force reserve [× weight] | " + " | ".join(statistic(layout["card"], "reserve", 1 / maps["weight"], 3)
+                                                     for layout in maps["layouts"]) + " |",
+        "| Reserve below 0.5 × weight | "
+        + " | | ".join(f"{layout['card'].n_reserve_short} of {layout['card'].reserve.count}"
+                       for layout in maps["layouts"]) + " | |",
+        "| Jumps of the hold between neighbouring nodes | "
+        + " | | ".join(f"{layout['card'].n_jump_pairs} of {layout['card'].n_pairs} pairs"
+                       for layout in maps["layouts"]) + " | |",
+        "| Flags | " + " | | ".join(", ".join(layout["card"].flags) or "none" for layout in maps["layouts"]) + " | |",
+        "",
+        "The worst is the largest power and peak current, the shortest time constant and the smallest field and",
+        "reserve. Power, peak current, time constant and field are over every node with a balance. A node that",
+        "balances only above the current limit is not held; it enters with the least power found ignoring the limit",
+        "and with the least peak current found, so the worst peak current is the limit the layout would need to hold",
+        "everywhere sampled. The reserve is over the held nodes where it was evaluated.",
+        "",
+        "Layouts are ranked on the worst-case power. Neither of these holds everywhere within the limit, so both are",
+        "flagged; ranked all the same, the order is: "
+        + ", ".join(f"{layout['label']} ({layout['card'].objective:.1f} W)"
+                    for layout in sorted(maps["layouts"], key=lambda layout: layout["card"].rank_key())) + ".",
+        "",
+        "![Hold power on the layers of the scorecard lattice](scorecard_power.png)",
+        "",
+        "### The worst case sits on the edge of the region",
+        "",
+        f"The cube's worst power is at {millimetres(maps['layouts'][0]['card'].power.position)}, on a lower side",
+        "edge of the region next to two windings. Along the line (−s, s, −s/2) through it:",
+        "",
+        "| s [mm] | Status | Power [W] | Peak current [A] | Least peak found [A] |",
+        "|---|---|---|---|---|",
+        *[f"| {half * 1e3:g} | {r.status}{', a coil at the limit' if r.limit_active else ''} | {r.total_power:.2f} | "
+          f"{r.max_current:.3f} | {'' if r.least_peak_current is None else format(r.least_peak_current, '.3f')} |"
+          for half, r in maps["edge"]],
+        "",
+        "The power is not monotonic along the line, and over the last 2 mm before the face of the region it rises",
+        "from its smallest value on the line to its largest. The worst-case figure of a layout therefore depends on",
+        "how far the region reaches toward the copper (the ball clearance) and on where the lattice has nodes. The",
+        f"lattice of gate G19, ±40 mm, has a worst case of {hold['power'][2]:.0f} W for the same coils.",
+        "",
+        "### Jumps (G20)",
+        "",
+        "For a ball that is free to turn, the least-power hold can change solution branch between two neighbouring",
+        "nodes. A pair is flagged when the hold of neither node, followed to the other without leaving its branch,",
+        "arrives at a hold as good as the one found there. Gate G20 checks the flags against the definition, by",
+        "stepping the hold of one node to the other in 0.5 mm steps. On the cube's 5 × 5 × 5 lattice at "
+        f"{maps['limits'].max_current:g} A, {maps['layouts'][0]['card'].n_jump_pairs} of "
+        f"{maps['layouts'][0]['card'].n_pairs} pairs are flagged; at 20 A, where the limit shapes almost no hold, "
+        f"{maps['loose'].n_jump_pairs} of {maps['loose'].n_pairs}.",
+        "",
+        "| Workload | Time |",
+        "|---|---|",
+        *[f"| {label} | {seconds:.1f} s |" for label, seconds in maps["timings"]],
+        "",
         "## Not yet validated",
         "",
         "- G9, cross-check against an axisymmetric FEM solve (FEMM), has not been run.",
@@ -954,6 +1137,8 @@ def main() -> None:
         "  wound or measured, and heating is not modelled.",
         "- Hold results are balance points of the model. No hold has been tried on hardware, and nothing here",
         "  closes a control loop.",
+        "- A scorecard is over the nodes of its lattice. Positions between nodes are not checked, and the worst case",
+        "  is steep near the faces of the region.",
         "",
     ]
     (OUT / "report.md").write_text("\n".join(lines))
