@@ -1,5 +1,9 @@
+import { useRef } from "react";
+
 import { api, ApiError } from "../api/client";
+import { isFinished } from "../api/jobs";
 import type { AppliedDriveMode } from "../api/types";
+import { labelFromFileName, parseSceneFile, SCENE_FILE_TYPE, sceneFileName, sceneFileText } from "../state/sceneFile";
 import { type CameraPreset, useApp } from "../state/store";
 import type { FieldUnit, LengthUnit } from "../units/units";
 
@@ -52,7 +56,39 @@ export function Toolbar({ onShowAssumptions }: { onShowAssumptions: () => void }
   const units = useApp((s) => s.units);
   const holding = useApp((s) => s.hold.active);
   const scoring = useApp((s) => s.score.active);
-  const { loadScene, replaceScene, setUnits, setCamera, setNotice, setHoldActive, setScoreActive } = useApp.getState();
+  const sceneLabel = useApp((s) => s.sceneLabel);
+  const optimising = useApp((s) => s.optimise.open);
+  const searchState = useApp((s) => s.optimise.job?.state ?? null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const { loadScene, replaceScene, setUnits, setCamera, setNotice, setHoldActive, setScoreActive, setOptimiseOpen } =
+    useApp.getState();
+
+  const saveScene = () => {
+    if (!scene) return;
+    const preset = presets.find((p) => p.id === presetId);
+    const url = URL.createObjectURL(new Blob([sceneFileText(scene)], { type: SCENE_FILE_TYPE }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = sceneFileName(scene, preset?.name ?? sceneLabel);
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const openScene = async (file: File) => {
+    try {
+      const parsed = parseSceneFile(await file.text());
+      if (!parsed.ok) {
+        setNotice(`Could not open ${file.name}: ${parsed.error}`);
+        return;
+      }
+      // The server checks the scene against the schema and the model, and says what is wrong.
+      loadScene(await api.validateScene(parsed.document), null, labelFromFileName(file.name));
+    } catch (error) {
+      setNotice(`Could not open ${file.name}: ${message(error)}`);
+    }
+  };
 
   const loadPreset = async (id: string) => {
     try {
@@ -96,7 +132,7 @@ export function Toolbar({ onShowAssumptions }: { onShowAssumptions: () => void }
           value={presetId ?? ""}
           onChange={(e) => void loadPreset(e.currentTarget.value)}
         >
-          {presetId === null && <option value="">Custom</option>}
+          {presetId === null && <option value="">{sceneLabel ?? "Custom"}</option>}
           {presets.map((p) => (
             <option key={p.id} value={p.id} title={p.description}>
               {p.name}
@@ -104,6 +140,42 @@ export function Toolbar({ onShowAssumptions }: { onShowAssumptions: () => void }
           ))}
         </select>
       </label>
+
+      <div className="tool">
+        <span>Scene</span>
+        <div className="segmented" role="group" aria-label="Scene file">
+          <button
+            type="button"
+            data-testid="scene-open"
+            title="Open a scene saved as a file. It replaces the scene being edited."
+            onClick={() => fileInput.current?.click()}
+          >
+            Open…
+          </button>
+          <button
+            type="button"
+            data-testid="scene-save"
+            disabled={!scene}
+            title="Save the scene as a file: coils, workspace and ball, as JSON with its schema version"
+            onClick={saveScene}
+          >
+            Save
+          </button>
+        </div>
+        <input
+          ref={fileInput}
+          type="file"
+          accept=".json,application/json"
+          hidden
+          data-testid="scene-file"
+          onChange={(e) => {
+            const file = e.currentTarget.files?.[0];
+            // Reset, so that opening the same file again is a change.
+            e.currentTarget.value = "";
+            if (file) void openScene(file);
+          }}
+        />
+      </div>
 
       {scene && (
         <label
@@ -147,6 +219,21 @@ export function Toolbar({ onShowAssumptions }: { onShowAssumptions: () => void }
           onClick={() => setScoreActive(!scoring)}
         >
           Score layout
+        </button>
+      )}
+
+      {scene && (
+        <button
+          type="button"
+          className={optimising ? "active" : ""}
+          aria-pressed={optimising}
+          data-testid="optimise-toggle"
+          data-search={searchState ?? ""}
+          title="Search for the coil positions and directions that hold the ball over the whole ball-centre region at the least worst-case power"
+          onClick={() => setOptimiseOpen(!optimising)}
+        >
+          Optimise layout
+          {searchState !== null && !isFinished(searchState) ? " · searching" : searchState === "done" ? " · done" : ""}
         </button>
       )}
 

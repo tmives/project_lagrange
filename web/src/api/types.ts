@@ -47,3 +47,17 @@ export type CoilClearance = Schemas["CoilClearance"];
 
 export type Vec3 = [number, number, number];
 export type Quat = [number, number, number, number];
+
+export type OptimiseRequest = Schemas["OptimiseRequest"];
+export type OptimiseEstimate = Schemas["OptimiseEstimate"];
+export type OptimiseProgress = Schemas["OptimiseProgress"];
+export type OptimisedLayout = Schemas["OptimisedLayout"];
+export type OptimiseReference = Schemas["OptimiseReference"];
+export type OptimiseResult = Schemas["OptimiseResult"];
+export type OptimiseOpening = Schemas["OptimiseOpening"];
+export type JobStatus = Schemas["JobStatus"];
+export type JobState = JobStatus["state"];
+export type Symmetry = OptimiseRequest["symmetry"];
+export type Face = OptimiseOpening["face"];
+export type Effort = OptimiseRequest["effort"];
+export type LayoutMeets = OptimisedLayout["meets"];

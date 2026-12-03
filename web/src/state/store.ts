@@ -11,6 +11,7 @@ import type {
   CopperResponse,
   HoldLimits,
   HoldResponse,
+  JobStatus,
   ModelInfo,
   PresetInfo,
   ProbeResponse,
@@ -25,6 +26,7 @@ import { DEFAULT_UNITS, type DisplayUnits } from "../units/units";
 import type { ArrowScale } from "../viz/arrows";
 import type { ColorScale } from "../viz/colormaps";
 import type { MapQuantity } from "../viz/holdmap";
+import { DEFAULT_OPTIMISE, fitShape, type OptimiseSettings } from "./optimise";
 import {
   defaultCoil,
   defaultTarget,
@@ -203,6 +205,31 @@ export interface ScoreMode {
 
 export const DEFAULT_SCORE: ScoreMode = { active: false, nodes: 5, showPositions: true, reference: null };
 
+/**
+ * The layout search: its settings and the job that runs it on the server.
+ * View state, not part of the scene document. The job goes on while the
+ * panel is closed.
+ */
+export interface OptimiseMode {
+  /** Whether the panel is shown. */
+  open: boolean;
+  settings: OptimiseSettings;
+  /** The search that is waiting, running or has ended, as the server last reported it. */
+  job: JobStatus | null;
+  /** True between asking for a search and the server's answer. */
+  starting: boolean;
+  /** Why a search could not be started or followed. */
+  error: string | null;
+}
+
+export const DEFAULT_OPTIMISE_MODE: OptimiseMode = {
+  open: false,
+  settings: DEFAULT_OPTIMISE,
+  job: null,
+  starting: false,
+  error: null,
+};
+
 export type Status = "idle" | "loading" | "ready" | "error";
 
 /** A server-computed result. `data` is null while unknown or after an error, never stale-after-error. */
@@ -257,6 +284,8 @@ function arrangement(scene: Scene): string {
 export interface AppState {
   scene: Scene | null;
   presetId: string | null;
+  /** What a scene that is not a preset is: the file it was opened from, or the search that found it. */
+  sceneLabel: string | null;
   /** The arrangement as it was loaded; null before a scene is loaded. */
   loadedArrangement: string | null;
   presets: PresetInfo[];
@@ -266,6 +295,7 @@ export interface AppState {
   view: ViewSettings;
   hold: HoldMode;
   score: ScoreMode;
+  optimise: OptimiseMode;
   probePosition_m: Vec3;
   camera: { preset: CameraPreset; nonce: number };
   results: Results;
@@ -274,7 +304,8 @@ export interface AppState {
   /** Outcome of the last user action that failed (preset load, drive mode). */
   notice: string | null;
 
-  loadScene: (scene: Scene, presetId: string | null) => void;
+  /** Make `scene` the scene being edited. `label` names one that is not a preset. */
+  loadScene: (scene: Scene, presetId: string | null, label?: string | null) => void;
   replaceScene: (scene: Scene) => void;
   setPresets: (presets: PresetInfo[]) => void;
   setModel: (model: ModelInfo) => void;
@@ -306,6 +337,11 @@ export interface AppState {
   /** Keep the present scorecard as the reference to compare against; nothing happens without one. */
   keepScoreReference: () => void;
   clearScoreReference: () => void;
+  setScoreReference: (reference: ScoreReference) => void;
+  setOptimiseOpen: (open: boolean) => void;
+  /** Change settings of the search; the symmetry and the coils on the axis are fitted to the coil count. */
+  setOptimiseSettings: (patch: Partial<OptimiseSettings>) => void;
+  setOptimise: (patch: Partial<Omit<OptimiseMode, "settings">>) => void;
   /** Write the currents of a hold solve into the scene, if hold mode is still on. */
   applyHold: (hold: HoldResponse) => void;
   setProbePosition: (position: Vec3) => void;
@@ -328,13 +364,15 @@ export const useApp = create<AppState>()((set) => ({
   view: DEFAULT_VIEW,
   hold: DEFAULT_HOLD,
   score: DEFAULT_SCORE,
+  optimise: DEFAULT_OPTIMISE_MODE,
+  sceneLabel: null,
   probePosition_m: [0, 0, 0],
   camera: { preset: "iso", nonce: 0 },
   results: EMPTY_RESULTS,
   fatal: null,
   notice: null,
 
-  loadScene: (loaded, presetId) =>
+  loadScene: (loaded, presetId, label = null) =>
     set((s) => {
       // A preset is a coil arrangement. One that brings no ball of its own
       // keeps the ball being studied, so arrangements can be compared on it.
@@ -343,6 +381,7 @@ export const useApp = create<AppState>()((set) => ({
       return {
         scene,
         presetId,
+        sceneLabel: presetId === null ? label : null,
         loadedArrangement: arrangement(scene),
         selection: scene.coils[0] ? { kind: "coil", id: scene.coils[0].id } : { kind: "workspace" },
         view: {
@@ -470,7 +509,8 @@ export const useApp = create<AppState>()((set) => ({
       const preset = s.presets.find((p) => p.id === s.presetId);
       const edited = s.loadedArrangement !== arrangement(s.scene);
       const count = `${s.scene.coils.length} coil${s.scene.coils.length === 1 ? "" : "s"}`;
-      const label = preset ? `${preset.name}${edited ? ", edited" : ""}` : `Custom layout, ${count}`;
+      const named = preset?.name ?? s.sceneLabel;
+      const label = named ? `${named}${edited ? ", edited" : ""}` : `Custom layout, ${count}`;
       const reference: ScoreReference = {
         label,
         card: result.header.scorecard,
@@ -480,6 +520,16 @@ export const useApp = create<AppState>()((set) => ({
       return { score: { ...s.score, reference } };
     }),
   clearScoreReference: () => set((s) => ({ score: { ...s.score, reference: null } })),
+  setScoreReference: (reference) => set((s) => ({ score: { ...s.score, reference } })),
+  setOptimiseOpen: (open) => set((s) => ({ optimise: { ...s.optimise, open } })),
+  setOptimiseSettings: (patch) =>
+    set((s) => {
+      const settings = { ...s.optimise.settings, ...patch };
+      const reshaped = "coilCount" in patch || "symmetry" in patch || "onAxis" in patch;
+      const shape = reshaped ? fitShape(settings.coilCount, settings.symmetry, settings.onAxis) : {};
+      return { optimise: { ...s.optimise, settings: { ...settings, ...shape } } };
+    }),
+  setOptimise: (patch) => set((s) => ({ optimise: { ...s.optimise, ...patch } })),
   setHoldLimits: (patch) => set((s) => ({ hold: { ...s.hold, limits: { ...s.hold.limits, ...patch } } })),
   setHoldStep: (step_m) => set((s) => ({ hold: { ...s.hold, step_m } })),
   applyHold: (hold) => set((s) => (s.hold.active ? edit(s, (scene) => withHoldCurrents(scene, hold)) : {})),

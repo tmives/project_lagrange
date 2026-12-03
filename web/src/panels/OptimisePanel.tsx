@@ -1,0 +1,521 @@
+import { isFinished } from "../api/jobs";
+import type { Effort, Face, JobStatus, OptimiseEstimate, OptimiseResult, Scene, Symmetry } from "../api/types";
+import {
+  comparisonRows,
+  conditionsText,
+  EFFORT_LABELS,
+  estimateText,
+  FACES,
+  formatDuration,
+  hasAxis,
+  layoutShapeError,
+  layoutVerdict,
+  MAX_OPTIMISE_COILS,
+  meetsText,
+  OPTIMISE_NODES,
+  stageText,
+  SYMMETRY_LABELS,
+} from "../state/optimise";
+import {
+  cancelOptimise,
+  dismissOptimise,
+  openBestSoFar,
+  openLayout,
+  openReference,
+  startOptimise,
+} from "../state/optimiseJob";
+import { useApp } from "../state/store";
+import { LengthInput, lengthLabel, Row } from "../ui/fields";
+import { NumberInput } from "../ui/NumberInput";
+import { formatSignificant, trimNumber } from "../units/units";
+import { LimitsEditor } from "./HoldPanel";
+
+const COUNTS = Array.from({ length: MAX_OPTIMISE_COILS }, (_, k) => k + 1);
+const SYMMETRIES = Object.keys(SYMMETRY_LABELS) as Symmetry[];
+const EFFORTS = Object.keys(EFFORT_LABELS) as Effort[];
+const FACE_LABELS: Record<Face, string> = { "+x": "+X", "-x": "−X", "+y": "+Y", "-y": "−Y", "+z": "+Z", "-z": "−Z" };
+
+const nonNegative = (v: number) => (v >= 0 ? null : "Must not be negative.");
+
+/** What the coils of a layout are wound like: the scene's first coil, or the placeholder. */
+function windingText(scene: Scene, identical: boolean, unit: "mm" | "in"): string {
+  const first = scene.coils[0]?.geometry;
+  if (!first) return "Every coil gets the placeholder winding (the scene has no coil to take one from).";
+  const winding =
+    `${lengthLabel(2 * first.inner_radius_m, unit)} inner and ${lengthLabel(2 * first.outer_radius_m, unit)} outer ` +
+    `diameter, ${lengthLabel(first.length_m, unit)} long, ${first.turns} turns`;
+  if (identical || scene.coils.length === 1) return `Every coil gets the winding of ${scene.coils[0]!.name}: ${winding}.`;
+  return "The coils get the windings of the scene's coils, in their order, repeating if the scene has fewer.";
+}
+
+function Setup({ scene, disabled }: { scene: Scene; disabled: boolean }) {
+  const settings = useApp((s) => s.optimise.settings);
+  const lengthUnit = useApp((s) => s.units.length);
+  const { setOptimiseSettings: set } = useApp.getState();
+  const fits = (symmetry: Symmetry) => [0, 1, 2].some((axis) => layoutShapeError(settings.coilCount, symmetry, axis) === null);
+  const fine = settings.nodes + 2;
+
+  return (
+    <fieldset className="plain" disabled={disabled} data-testid="optimise-setup">
+      <Row label="Coils">
+        <select
+          value={settings.coilCount}
+          onChange={(e) => set({ coilCount: Number(e.currentTarget.value) })}
+          data-testid="optimise-count"
+        >
+          {COUNTS.map((n) => (
+            <option key={n} value={n}>
+              {n}
+            </option>
+          ))}
+        </select>
+      </Row>
+      <Row label="Symmetry">
+        <select
+          value={settings.symmetry}
+          onChange={(e) => set({ symmetry: e.currentTarget.value as Symmetry })}
+          data-testid="optimise-symmetry"
+        >
+          {SYMMETRIES.map((symmetry) => (
+            <option key={symmetry} value={symmetry} disabled={!fits(symmetry)}>
+              {SYMMETRY_LABELS[symmetry]}
+            </option>
+          ))}
+        </select>
+      </Row>
+      <Row label="On the vertical axis">
+        <select
+          value={settings.onAxis}
+          disabled={!hasAxis(settings.symmetry)}
+          onChange={(e) => set({ onAxis: Number(e.currentTarget.value) })}
+          data-testid="optimise-on-axis"
+        >
+          {[0, 1, 2].map((axis) => (
+            <option
+              key={axis}
+              value={axis}
+              disabled={layoutShapeError(settings.coilCount, settings.symmetry, axis) !== null}
+            >
+              {axis === 0 ? "No coil" : axis === 1 ? "One coil, above" : "Two coils, above and below"}
+            </option>
+          ))}
+        </select>
+      </Row>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={settings.identical}
+          onChange={(e) => set({ identical: e.currentTarget.checked })}
+          data-testid="optimise-identical"
+        />
+        Identical coils
+      </label>
+      <p className="hint" data-testid="optimise-winding">
+        {windingText(scene, settings.identical, lengthUnit)} The search moves and turns the coils; it does not change
+        a winding. A symmetry makes the search faster and the result easier to build. Without one, start from a
+        symmetric result: the scene&apos;s coils are among the layouts the search starts from.
+      </p>
+
+      <h3>Objective</h3>
+      <p className="hint">
+        Lowest worst-case hold power over the ball-centre region. A layout that holds the ball at every position within
+        the current limit ranks before one that does not, and among those one with the force reserve ranks first.
+      </p>
+      <LimitsEditor testId="optimise" />
+      <Row label="Force reserve" unit="× weight">
+        <NumberInput
+          label="Force reserve asked for (multiples of the ball's weight; 0: none)"
+          testId="optimise-reserve"
+          value={settings.reserve}
+          format={(v) => trimNumber(v, 3)}
+          step={0.1}
+          validate={nonNegative}
+          onCommit={(reserve) => set({ reserve })}
+        />
+      </Row>
+      <Row label="Positions">
+        <select
+          value={settings.nodes}
+          onChange={(e) => set({ nodes: Number(e.currentTarget.value) })}
+          data-testid="optimise-nodes"
+        >
+          {OPTIMISE_NODES.map((n) => (
+            <option key={n} value={n}>
+              {n} × {n} × {n} ({n ** 3})
+            </option>
+          ))}
+        </select>
+      </Row>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={settings.fineCheck}
+          onChange={(e) => set({ fineCheck: e.currentTarget.checked })}
+          data-testid="optimise-fine"
+        />
+        Check the layouts found on {fine} × {fine} × {fine} positions
+      </label>
+
+      <h3>Placement</h3>
+      <p className="hint">
+        Every winding stays outside the coil keep-out of the workspace and clear of the access openings, and no two
+        windings come closer than the least gap.
+      </p>
+      <Row label="Largest standoff" unit={lengthUnit}>
+        <LengthInput
+          label="Largest gap between a winding and the keep-out"
+          testId="optimise-standoff"
+          value_m={settings.maxStandoff_m}
+          validate_m={nonNegative}
+          onCommit_m={(maxStandoff_m) => set({ maxStandoff_m })}
+        />
+      </Row>
+      <Row label="Least gap" unit={lengthUnit}>
+        <LengthInput
+          label="Least gap between two windings"
+          testId="optimise-gap"
+          value_m={settings.minGap_m}
+          validate_m={nonNegative}
+          onCommit_m={(minGap_m) => set({ minGap_m })}
+        />
+      </Row>
+      <Row label="Largest tilt" unit="°">
+        <NumberInput
+          label="Largest tilt of a coil's axis away from the centre of the workspace (degrees)"
+          testId="optimise-tilt"
+          value={settings.maxTilt_deg}
+          format={(v) => trimNumber(v, 1)}
+          step={5}
+          validate={(v) => (v >= 0 && v <= 90 ? null : "Between 0 and 90 degrees.")}
+          onCommit={(maxTilt_deg) => set({ maxTilt_deg })}
+        />
+      </Row>
+      <div className="row">
+        <span className="row-label" title="A square passage from the middle of a face of the workspace outward, kept free of copper. A coil may surround it.">
+          Access openings
+        </span>
+        <span className="row-control faces" role="group" aria-label="Faces with an access opening">
+          {FACES.map((face) => (
+            <label key={face} className="check inline">
+              <input
+                type="checkbox"
+                checked={settings.openings.includes(face)}
+                onChange={(e) =>
+                  set({
+                    openings: e.currentTarget.checked
+                      ? FACES.filter((f) => f === face || settings.openings.includes(f))
+                      : settings.openings.filter((f) => f !== face),
+                  })
+                }
+                data-testid={`optimise-opening-${face}`}
+              />
+              {FACE_LABELS[face]}
+            </label>
+          ))}
+        </span>
+        <span className="row-unit" />
+      </div>
+      {settings.openings.length > 0 && (
+        <Row label="Opening width" unit={lengthUnit}>
+          <LengthInput
+            label="Side of an access opening"
+            testId="optimise-opening-width"
+            value_m={settings.openingWidth_m}
+            validate_m={(v) => (v > 0 ? null : "Must be greater than zero.")}
+            onCommit_m={(openingWidth_m) => set({ openingWidth_m })}
+          />
+        </Row>
+      )}
+
+      <h3>Search</h3>
+      <Row label="Effort">
+        <select
+          value={settings.effort}
+          onChange={(e) => set({ effort: e.currentTarget.value as Effort })}
+          data-testid="optimise-effort"
+        >
+          {EFFORTS.map((effort) => (
+            <option key={effort} value={effort}>
+              {EFFORT_LABELS[effort]}
+            </option>
+          ))}
+        </select>
+      </Row>
+      <Row label="Layouts to return">
+        <select
+          value={settings.results}
+          onChange={(e) => set({ results: Number(e.currentTarget.value) })}
+          data-testid="optimise-results"
+        >
+          {[1, 2, 3, 4, 5, 6].map((n) => (
+            <option key={n} value={n}>
+              {n}
+            </option>
+          ))}
+        </select>
+      </Row>
+      <Row label="Compare with">
+        <select
+          value={settings.reference}
+          onChange={(e) => set({ reference: e.currentTarget.value as "cube" | "scene" })}
+          data-testid="optimise-reference"
+        >
+          <option value="cube">The six-coil cube</option>
+          <option value="scene" disabled={scene.coils.length === 0}>
+            The scene as it is
+          </option>
+        </select>
+      </Row>
+    </fieldset>
+  );
+}
+
+function Estimate({ estimate, limit_A }: { estimate: OptimiseEstimate; limit_A: number }) {
+  const number = (value: number | null, digits = 3) => (value === null ? "—" : formatSignificant(value, digits));
+  const placed = estimate.meets !== "collides" && estimate.meets !== "not_placed";
+  return (
+    <>
+      <p
+        className={`badge ${estimate.meets === "all" ? "ok" : "warn"}`}
+        data-testid="optimise-best-meets"
+        data-meets={estimate.meets}
+      >
+        {estimateText(estimate)}
+      </p>
+      {placed && (
+        <dl className="derived" data-testid="optimise-best">
+          <dt>Held within {trimNumber(limit_A, 3)} A</dt>
+          <dd data-testid="optimise-best-held" className={estimate.n_held === estimate.n_positions ? "" : "over"}>
+            {estimate.n_held} of {estimate.n_positions} positions
+          </dd>
+          <dt>Worst-case power</dt>
+          <dd data-testid="optimise-best-power">{number(estimate.worst_power_W)} W</dd>
+          <dt>Mean power</dt>
+          <dd>{number(estimate.mean_power_W)} W</dd>
+          <dt title="Over the limit: an estimate of the current limit the layout would need">Peak current</dt>
+          <dd data-testid="optimise-best-peak">{number(estimate.worst_peak_A)} A</dd>
+          <dt>Force reserve</dt>
+          <dd data-testid="optimise-best-reserve" className={estimate.n_reserve_short ? "over" : ""}>
+            {estimate.n_reserve_checked === 0
+              ? "not checked yet"
+              : `short at ${estimate.n_reserve_short} of ${estimate.n_reserve_checked} positions checked`}
+          </dd>
+        </dl>
+      )}
+    </>
+  );
+}
+
+function Running({ job }: { job: JobStatus }) {
+  const limit = useApp((s) => s.hold.limits.max_current_A);
+  const progress = job.progress;
+  const fraction = progress?.fraction ?? 0;
+  const cancelled = job.state === "cancelled";
+  return (
+    <div data-testid="optimise-running">
+      {!cancelled && (
+        <>
+          <div
+            className="progress"
+            role="progressbar"
+            aria-label="Progress of the search"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(fraction * 100)}
+            data-testid="optimise-progress"
+          >
+            <div className="progress-fill" style={{ width: `${Math.round(fraction * 100)}%` }} />
+          </div>
+          <p className="hint" data-testid="optimise-stage">
+            {job.state === "queued" ? "Waiting for another search to end…" : stageText(progress)}
+            {progress ? ` · ${progress.evaluations} layouts tried` : ""} · {formatDuration(job.elapsed_ms)}
+          </p>
+        </>
+      )}
+      {progress?.best && (
+        <>
+          <h3>Best so far</h3>
+          <Estimate estimate={progress.best} limit_A={limit} />
+          <p className="hint">
+            What the search knows while it runs: a quick bound on the hold. A position counted as held is held; the
+            scorecard of a finished layout can only be as good or better.
+          </p>
+          {progress.best_scene && (
+            <div className="button-row">
+              <button type="button" data-testid="optimise-open-best" onClick={openBestSoFar}>
+                Open best so far as the scene
+              </button>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function Results({ result, job }: { result: OptimiseResult; job: JobStatus }) {
+  const scene = useApp((s) => s.scene);
+  const rows = comparisonRows(result);
+  const fine = result.fine_counts;
+  const reference = result.reference;
+  return (
+    <div data-testid="optimise-result">
+      <h3>Layouts found</h3>
+      <p className="hint" data-testid="optimise-conditions">
+        {conditionsText(result, scene?.workspace.ball_clearance_m ?? 0)} {result.evaluations} layouts tried in{" "}
+        {formatDuration(job.elapsed_ms)}.
+      </p>
+      <table className="readout compare" data-testid="optimise-table">
+        <thead>
+          <tr>
+            <th />
+            <th title="Positions at which the ball is held within the current limit">Held</th>
+            <th title="Worst-case hold power over the positions">Power [W]</th>
+            <th title="Largest coil current over the positions">Peak [A]</th>
+            <th title="Smallest force reserve, in multiples of the ball's weight, and the checked positions short of what was asked">
+              Reserve [× weight]
+            </th>
+            {fine && <th title={`Held, and worst-case power [W], on ${fine[0]} × ${fine[1]} × ${fine[2]} positions`}>Finer check</th>}
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr
+              key={row.key}
+              className={row.key === "reference" ? "muted reference" : ""}
+              data-testid={`optimise-row-${row.key}`}
+              data-meets={row.meets}
+              data-beats={row.beatsReference === null ? "" : String(row.beatsReference)}
+            >
+              <th title={meetsText(row.meets)}>{row.label}</th>
+              <td className={row.fullCoverage ? "" : "over"} data-testid={`optimise-row-${row.key}-held`}>
+                {row.held}
+              </td>
+              <td data-testid={`optimise-row-${row.key}-power`}>{row.power}</td>
+              <td>{row.peak}</td>
+              <td className={row.reserveShort ? "over" : ""}>{row.reserve}</td>
+              {fine && (
+                <td data-testid={`optimise-row-${row.key}-fine`}>
+                  {row.fineHeld === null ? "—" : `${row.fineHeld}, ${row.finePower} W`}
+                </td>
+              )}
+              <td>
+                <button
+                  type="button"
+                  className="link"
+                  data-testid={`optimise-open-${row.key}`}
+                  title={
+                    row.key === "reference"
+                      ? "Open the layout the search was compared with as the scene"
+                      : "Open this layout as the scene, scored beside the reference; it can be edited like any scene"
+                  }
+                  onClick={() => (row.key === "reference" ? openReference() : openLayout(row.key))}
+                >
+                  open
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {result.layouts.map((layout, k) => (
+        <p
+          key={k}
+          className={`badge ${layout.beats_reference ? "ok" : layout.beats_reference === null ? "info" : "warn"}`}
+          data-testid={`optimise-verdict-${k}`}
+        >
+          Layout {k + 1}: {layoutVerdict(layout, reference).replace(/^This layout /, "")}
+          {layout.clearance.ok ? "" : " It breaks a placement rule."}
+        </p>
+      ))}
+      <p className="hint">
+        Each layout was scored like a scene, by the hold map; opening one and scoring it gives the same scorecard. The
+        layouts differ from each other by more than 10 mm per coil on average. A layout that holds everywhere on the
+        lattice may still miss positions between its nodes: the finer check shows how much.
+      </p>
+    </div>
+  );
+}
+
+/**
+ * The layout search: where to put a chosen number of coils so that the ball
+ * is held over the whole ball-centre region at the least worst-case power.
+ * It runs on the server in the background; the panel shows the best layout
+ * so far and, at the end, the layouts found beside the reference.
+ */
+export function OptimisePanel() {
+  const scene = useApp((s) => s.scene);
+  const mode = useApp((s) => s.optimise);
+  if (!scene || !mode.open) return null;
+
+  const { setOptimiseOpen } = useApp.getState();
+  const { settings, job } = mode;
+  const live = job !== null && !isFinished(job.state);
+  const problem = layoutShapeError(settings.coilCount, settings.symmetry, settings.onAxis);
+
+  return (
+    <section className="panel-section" aria-label="Optimise layout" data-testid="optimise-panel">
+      <h2>Optimise layout</h2>
+      <p className="hint">
+        Searches where to put the coils around the workspace, for the scene&apos;s ball and workspace. The search runs
+        in the background: the scene stays editable, and each layout found opens as an ordinary scene.
+      </p>
+
+      <Setup scene={scene} disabled={live || mode.starting} />
+
+      {problem && (
+        <p className="badge warn" data-testid="optimise-problem">
+          {problem}
+        </p>
+      )}
+      {mode.error && (
+        <p className="badge error" data-testid="optimise-error">
+          {mode.error}
+        </p>
+      )}
+
+      <div className="button-row">
+        {live ? (
+          <button type="button" data-testid="optimise-cancel" onClick={() => void cancelOptimise()}>
+            Cancel search
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="primary"
+            data-testid="optimise-start"
+            disabled={problem !== null || mode.starting}
+            onClick={() => void startOptimise()}
+          >
+            {job ? "Search again" : "Start search"}
+          </button>
+        )}
+        {job && !live && (
+          <button type="button" data-testid="optimise-dismiss" onClick={dismissOptimise}>
+            Clear result
+          </button>
+        )}
+        <button type="button" data-testid="optimise-close" onClick={() => setOptimiseOpen(false)}>
+          Close
+        </button>
+      </div>
+
+      {job && (
+        <p
+          className={`badge ${job.state === "failed" ? "error" : job.state === "done" ? "ok" : "info"}`}
+          data-testid="optimise-state"
+          data-state={job.state}
+        >
+          {job.state === "queued" && "Waiting to start."}
+          {job.state === "running" && "Searching in the background."}
+          {job.state === "done" && `Search finished: ${job.result?.layouts.length ?? 0} layouts.`}
+          {job.state === "cancelled" && "Search cancelled. The best layout it had found is kept below."}
+          {job.state === "failed" && `Search failed: ${job.error ?? "unknown error"}`}
+        </p>
+      )}
+      {job && (live || job.state === "cancelled") && <Running job={job} />}
+      {job?.state === "done" && job.result && <Results result={job.result} job={job} />}
+    </section>
+  );
+}

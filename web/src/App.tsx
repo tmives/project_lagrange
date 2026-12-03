@@ -6,11 +6,13 @@ import { AxisProfileChart } from "./panels/AxisProfileChart";
 import { BallPanel } from "./panels/BallPanel";
 import { Hierarchy } from "./panels/Hierarchy";
 import { HoldPanel } from "./panels/HoldPanel";
+import { OptimisePanel } from "./panels/OptimisePanel";
 import { ProbePanel } from "./panels/ProbePanel";
 import { Properties } from "./panels/Properties";
 import { ScorePanel } from "./panels/ScorePanel";
 import { StatusBar } from "./panels/StatusBar";
 import { Toolbar } from "./panels/Toolbar";
+import { resumeOptimise } from "./state/optimiseJob";
 import { useApp } from "./state/store";
 import { useCompute } from "./state/useCompute";
 import { Viewport } from "./viewport/Viewport";
@@ -35,6 +37,8 @@ export function App() {
         setPresets(presets);
         setModel(model);
         loadScene(scene, DEFAULT_PRESET);
+        // A search started before a reload is still running on the server, or has finished there.
+        void resumeOptimise(controller.signal);
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
@@ -69,6 +73,7 @@ export function App() {
       <Hierarchy />
       <Viewport />
       <aside className="panel right" aria-label="Properties and measurement">
+        <OptimisePanel />
         <ScorePanel />
         <HoldPanel />
         <Properties />

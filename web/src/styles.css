@@ -865,3 +865,71 @@ button.link {
   font-size: 11px;
   text-decoration: underline;
 }
+
+fieldset.plain {
+  border: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+fieldset.plain:disabled {
+  opacity: 0.6;
+}
+
+.row-control.faces {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+
+.check.inline {
+  margin: 0;
+  gap: 3px;
+}
+
+.progress {
+  height: 6px;
+  margin: 8px 0 4px;
+  border-radius: 3px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.3s ease;
+}
+
+table.readout.compare {
+  width: 100%;
+  font-size: 11px;
+}
+
+table.readout.compare th,
+table.readout.compare td {
+  padding-right: 6px;
+  white-space: nowrap;
+  text-align: left;
+}
+
+table.readout.compare td.over {
+  color: var(--warn, #c69026);
+}
+
+table.readout.compare tr.reference td,
+table.readout.compare tr.reference th {
+  color: #8894a4;
+  font-style: italic;
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+button.primary:disabled {
+  opacity: 0.5;
+}
