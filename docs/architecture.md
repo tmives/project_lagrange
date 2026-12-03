@@ -136,3 +136,5 @@ same origin.
 Forces and torques, electrical and thermal models, dynamics, control and optimisation are not implemented.
 The places they would attach are the `FieldBackend` protocol (field gradients) and the basis cache (forces
 are also linear in the currents), but nothing in the code depends on them.
+[ADR 0003](decisions/0003-ball-hold-problem.md) defines the first problem they will serve: holding a magnetic
+ball in the work area.

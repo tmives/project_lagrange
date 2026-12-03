@@ -91,7 +91,7 @@ print(probe(scene.coils, [[0.0, 0.0, 0.0]]).B)  # tesla
 | `engine/` | `fluxlab_engine`: the physics. NumPy, SciPy and Magpylib; no web code, no I/O. |
 | `api/` | `fluxlab_api`: FastAPI service and the `fluxlab` command. No physics. |
 | `web/` | React + React Three Fiber client. Renders results; computes no physics. |
-| `docs/` | [Architecture](docs/architecture.md), [EM model and validation](docs/em-model.md), [API](docs/api.md), decisions ([foundation](docs/decisions/0001-v0.1-foundation.md), [field lines](docs/decisions/0002-field-lines.md)), [validation report](docs/validation/report.md), [status and gaps](docs/status.md). |
+| `docs/` | [Architecture](docs/architecture.md), [EM model and validation](docs/em-model.md), [API](docs/api.md), decisions ([foundation](docs/decisions/0001-v0.1-foundation.md), [field lines](docs/decisions/0002-field-lines.md), [holding a magnetic ball](docs/decisions/0003-ball-hold-problem.md)), [validation report](docs/validation/report.md), [status and gaps](docs/status.md). |
 | `tools/` | Type generation for the web client. |
 | `examples/` | Engine usage from a script. |
 
@@ -100,6 +100,10 @@ print(probe(scene.coils, [[0.0, 0.0, 0.0]]).B)  # tesla
 V0.1 is in progress. The engine, the API and the single-coil view are in place, along with multi-coil
 editing, the presets, arrow grids and field lines. Arbitrary slice planes, in-viewport handles and project
 save/load are not. [docs/status.md](docs/status.md) has the full list.
+
+The work after field visualisation is holding a neodymium ball in the work area: forces on the ball, the
+coil currents that balance it, then coil layouts and windings. None of it is implemented.
+[ADR 0003](docs/decisions/0003-ball-hold-problem.md) defines the problem and its default limits.
 
 ## Licence
 

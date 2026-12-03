@@ -2,7 +2,8 @@
 
 What exists in this repository against the V0.1 milestones, and what is still missing. V0.1 is field
 visualisation only; forces, electrical and thermal models, dynamics, control and optimisation are later
-versions and none of them is started.
+versions and none of them is started. The problem those versions solve first, holding a magnetic ball in
+the work area, is defined in [ADR 0003](decisions/0003-ball-hold-problem.md).
 
 ## Milestones
 
