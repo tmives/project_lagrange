@@ -182,7 +182,23 @@ a scene, or is of another schema version, is refused with the server's reason.
 
 ## Results
 
-<!--RESULTS-->
+Six and eight placeholder coils, a quarter turn of symmetry, standard effort; the tables are in
+[status.md](../status.md) and the layouts in `examples/layouts/`.
+
+| Layout, scored at 5 A | Held, 5³ | Worst-case power | Short of reserve | Held, 7³ | Held, 9³ |
+|---|---|---|---|---|---|
+| Six-coil cube (preset) | 108/125 | 127.8 W | 0/23 | 295/343 | 660/729 |
+| Six coils, searched at 5 A | 125/125 | 30.5 W | 12/27 | 335/343 | 705/729 |
+| Eight coils, searched at 5 A | 125/125 | 50.4 W | 21/27 | 339/343 | 713/729 |
+| Eight coils, searched at 8 A | 125/125 | 42.1 W | 13/27 | 343/343 | 729/729 |
+
+- Both counts beat the cube on the objective of L6: full coverage on the lattice searched, at a lower
+  worst-case power.
+- No layout has the reserve at 5 A. At 8 A both eight-coil layouts have it at every position checked, and
+  hold everywhere on all three lattices.
+- The six-coil layouts lose positions between the nodes they were searched on (L8).
+- The layout from the 8 A search is ahead of the layout from the 5 A search when both are scored at 5 A:
+  a search does not find the best layout (L7).
 
 ## Consequences
 
@@ -191,7 +207,7 @@ a scene, or is of another schema version, is refused with the server's reason.
 - **The current limit, not the layout, is what binds.** The layouts found hold everywhere at exactly 5 A at
   their worst positions. They cannot also have a reserve there: a reserve is force in hand at the limit.
   With the placeholder winding, coverage with a reserve of 0.5 × weight needs a higher limit or more
-  copper, which is the winding search.
+  copper, which is the winding search: at 8 A the eight-coil layouts have both.
 - **Searched layouts are tuned to their lattice** (L8). Any figure quoted for one needs its lattice beside
   it, and the finer check.
 - **The server holds state** (L9), in memory only.
@@ -202,8 +218,8 @@ a scene, or is of another schema version, is refused with the server's reason.
 
 - **Whether a 5 × 5 × 5 lattice is fine enough to search on.** L8 shows the effect and offers 7 × 7 × 7. A
   lattice that changes during the search, or a penalty on the steepness of the power, are alternatives.
-- **The reserve.** No layout of placeholder coils has it at 5 A. Whether T6's 0.5 × weight stands, and at
-  what current limit, is a question for Stage 5 with the heat limit (T8).
+- **The reserve.** No layout of placeholder coils has it at 5 A; eight coils have it at 8 A. Whether T6's
+  0.5 × weight stands, and at what current limit, is a question for Stage 5 with the heat limit (T8).
 - **Jumps.** The layouts found have about as many jumps between neighbouring positions as the cube. A search
   does not look at them. A controller that moves the ball needs a continuous hold (ADR 0004).
 - **Coils of different sizes, and their number as a variable.** The search takes the windings as given.

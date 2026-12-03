@@ -141,9 +141,10 @@ scored positions; click one to put the ball there.
 
 With the default ball, the placeholder coils and 5 A, the first layout of this search holds the ball at all
 125 positions at a worst-case power of 50.4 W, where the cube holds 108 at 127.8 W. It does not have the
-force reserve of half the weight, and no layout found does: at their worst positions these layouts hold with
-coils at the current limit. [docs/status.md](docs/status.md) has the results for six and eight coils, and
-`examples/layouts/` the layouts as scene files.
+force reserve of half the weight, and no layout found at 5 A does: at their worst positions these layouts
+hold with a coil at the current limit. With the limit at 8 A the same layout has the reserve everywhere it
+is checked. [docs/status.md](docs/status.md) has the results for six and eight coils, and
+`examples/layouts/` the layouts as scene files, which Scene → Open loads.
 
 The same search from a script, with its results written as scene files:
 

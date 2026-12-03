@@ -68,15 +68,15 @@ Measured by this run (x86_64, Linux, 4 CPUs), single process, best of several ru
 
 | Workload | Time |
 |---|---|
-| Single coil, 128 × 128 slice ±80 mm: geometry changed (basis computed) | 347.51 ms |
+| Single coil, 128 × 128 slice ±80 mm: geometry changed (basis computed) | 380.83 ms |
 | Single coil, 128 × 128 slice ±80 mm: current, polarity or enable changed (cached basis) | 0.05 ms |
-| Single coil, 128 × 128 slice ±80 mm: validity masks | 0.85 ms |
-| Single coil: probe, one point with per-coil breakdown | 0.83 ms |
-| Six-coil cube, 128 × 128 slice ±190 mm: geometry changed (basis computed) | 363.85 ms |
-| Six-coil cube, 128 × 128 slice ±190 mm: current, polarity or enable changed (cached basis) | 0.25 ms |
-| Six-coil cube, 128 × 128 slice ±190 mm: validity masks | 5.03 ms |
-| Six-coil cube: probe, one point with per-coil breakdown | 4.38 ms |
-| Six-coil cube, 128 × 128 slice ±100 mm (a larger share of samples near copper): geometry changed | 957.97 ms |
+| Single coil, 128 × 128 slice ±80 mm: validity masks | 0.98 ms |
+| Single coil: probe, one point with per-coil breakdown | 0.56 ms |
+| Six-coil cube, 128 × 128 slice ±190 mm: geometry changed (basis computed) | 374.07 ms |
+| Six-coil cube, 128 × 128 slice ±190 mm: current, polarity or enable changed (cached basis) | 0.28 ms |
+| Six-coil cube, 128 × 128 slice ±190 mm: validity masks | 5.88 ms |
+| Six-coil cube: probe, one point with per-coil breakdown | 2.93 ms |
+| Six-coil cube, 128 × 128 slice ±100 mm (a larger share of samples near copper): geometry changed | 1131.79 ms |
 
 Six-coil slice from the cached basis versus direct summation: maximum difference 2.4e-15 of the peak field.
 
@@ -111,12 +111,12 @@ coils, currents, polarity, other start points).
 
 | Preset | Cube side | Lines | Vertices | Closed loops | Ends: bounds / winding / length limit / null | Tables | Table | Trace |
 |---|---|---|---|---|---|---|---|---|
-| Single coil | 160 mm | 48 | 3456 | 0 | 94 / 2 / 0 / 0 | 1 | 342 ms | 28 ms |
-| Opposing pair | 380 mm | 48 | 5434 | 36 | 20 / 4 / 0 / 0 | 1 | 348 ms | 53 ms |
-| Helmholtz pair | 220 mm | 48 | 3556 | 0 | 88 / 8 / 0 / 0 | 1 | 342 ms | 31 ms |
-| Anti-Helmholtz pair | 220 mm | 48 | 5550 | 8 | 36 / 44 / 0 / 0 | 1 | 341 ms | 58 ms |
-| Six-coil cube, gradient | 380 mm | 48 | 6894 | 36 | 6 / 12 / 6 / 0 | 1 | 344 ms | 117 ms |
-| Six-coil cube, uniform_x | 380 mm | 48 | 5942 | 14 | 64 / 4 / 0 / 0 | 1 | 258 ms | 55 ms |
+| Single coil | 160 mm | 48 | 3456 | 0 | 94 / 2 / 0 / 0 | 1 | 403 ms | 33 ms |
+| Opposing pair | 380 mm | 48 | 5434 | 36 | 20 / 4 / 0 / 0 | 1 | 403 ms | 61 ms |
+| Helmholtz pair | 220 mm | 48 | 3556 | 0 | 88 / 8 / 0 / 0 | 1 | 399 ms | 38 ms |
+| Anti-Helmholtz pair | 220 mm | 48 | 5550 | 8 | 36 / 44 / 0 / 0 | 1 | 394 ms | 71 ms |
+| Six-coil cube, gradient | 380 mm | 48 | 6894 | 36 | 6 / 12 / 6 / 0 | 1 | 405 ms | 168 ms |
+| Six-coil cube, uniform_x | 380 mm | 48 | 5942 | 14 | 64 / 4 / 0 / 0 | 1 | 296 ms | 67 ms |
 
 The plan's budget for field lines is 1 s; the prototype tracer took about 5 s for the six-coil cube.
 
@@ -202,12 +202,12 @@ levitation.
 
 | Workload | Time |
 |---|---|
-| Single coil above the ball, force map on a 15 × 15 slice ±160 mm: geometry changed (field and gradient basis computed) | 7.78 ms |
-| Single coil above the ball, force map on a 15 × 15 slice ±160 mm: current or ball changed (cached basis) | 0.17 ms |
-| Single coil above the ball: force on the ball where it is, with per-coil shares | 0.90 ms |
-| Six-coil cube, force map on a 15 × 15 slice ±160 mm: geometry changed (field and gradient basis computed) | 35.93 ms |
-| Six-coil cube, force map on a 15 × 15 slice ±160 mm: current or ball changed (cached basis) | 0.54 ms |
-| Six-coil cube: force on the ball where it is, with per-coil shares | 4.94 ms |
+| Single coil above the ball, force map on a 15 × 15 slice ±160 mm: geometry changed (field and gradient basis computed) | 5.00 ms |
+| Single coil above the ball, force map on a 15 × 15 slice ±160 mm: current or ball changed (cached basis) | 0.22 ms |
+| Single coil above the ball: force on the ball where it is, with per-coil shares | 0.77 ms |
+| Six-coil cube, force map on a 15 × 15 slice ±160 mm: geometry changed (field and gradient basis computed) | 22.87 ms |
+| Six-coil cube, force map on a 15 × 15 slice ±160 mm: current or ball changed (cached basis) | 0.63 ms |
+| Six-coil cube: force on the ball where it is, with per-coil shares | 3.88 ms |
 
 ## Holding the ball (G16–G19)
 
@@ -295,10 +295,10 @@ The hold at (20, 10, −10) mm with the cube wound with other turn counts, limit
 
 | Workload | Time |
 |---|---|
-| Six-coil cube, hold at the centre, free ball, with the 26-direction force reserve | 123.7 ms |
-| Six-coil cube, hold at the centre, free ball, without the reserve | 17.3 ms |
-| Six-coil cube, hold at the centre, commanded along Z, with the reserve | 52.6 ms |
-| Six-coil cube, hold at a new position (field, gradient and second-derivative basis computed), without the reserve | 20.4 ms |
+| Six-coil cube, hold at the centre, free ball, with the 26-direction force reserve | 142.0 ms |
+| Six-coil cube, hold at the centre, free ball, without the reserve | 18.7 ms |
+| Six-coil cube, hold at the centre, commanded along Z, with the reserve | 58.3 ms |
+| Six-coil cube, hold at a new position (field, gradient and second-derivative basis computed), without the reserve | 19.2 ms |
 
 ## Maps and the layout scorecard (G20, G21)
 
@@ -371,11 +371,66 @@ the 136 flagged at the time were all among them.
 
 | Workload | Time |
 |---|---|
-| Six-coil cube, map on a 9 × 9 cut of the region, without the reserve (cached basis) | 6.2 s |
-| Six-coil cube, the same without the jump check | 4.0 s |
-| Six-coil cube, the same with the reserve on 6 directions at every node | 9.8 s |
-| Six-coil cube, scorecard on 5 × 5 × 5 positions with the reserve at 27 of them | 27.2 s |
-| Eight coils on the corners, scorecard on 5 × 5 × 5 positions with the reserve at 27 of them | 17.8 s |
+| Six-coil cube, map on a 9 × 9 cut of the region, without the reserve (cached basis) | 8.8 s |
+| Six-coil cube, the same without the jump check | 5.1 s |
+| Six-coil cube, the same with the reserve on 6 directions at every node | 12.9 s |
+| Six-coil cube, scorecard on 5 × 5 × 5 positions with the reserve at 27 of them | 32.6 s |
+| Eight coils on the corners, scorecard on 5 × 5 × 5 positions with the reserve at 27 of them | 23.0 s |
+
+## Layout search (G22–G24)
+
+A search over coil layouts cannot be checked against a known best layout of six or eight coils: there is
+none. Three things about it can be checked, and are gated: that it finds the answer where the answer is
+known (G22), that no layout it shows or returns breaks the rules of placement (G23), and that the
+scorecard of a layout it returns is the scorecard of that layout (G24).
+
+### A planted problem (G22)
+
+One thin loop of radius 60 mm on the vertical above the ball, its height the only
+variable. A ball that is free to turn is lifted by m·N·|dBz/dz| per ampere, which on the axis of a loop
+is largest at a height of half the radius, so that is where the least power holds the ball. The search
+may put the loop anywhere from 16.0 mm to 76.0 mm above the ball and starts from random heights.
+
+| | Found | Closed form | Difference |
+|---|---|---|---|
+| Height above the ball [mm] | 30.0006 | 30.0000 | +0.0006 mm |
+| Current [A] | 2.37228 | 2.37206 | +9.3e-05 |
+| Copper power [W] | 609.639 | 609.526 | +1.9e-04 |
+
+The search scored 140 layouts in 1.6 s. The winding is 2 mm by 2 mm, not a line, which accounts for a difference of about (1 mm / 60 mm)². The gate repeats this from
+three seeds, and a second problem with a thick coil and three ball positions, whose answer is at a kink
+of the worst-case power and is found by scanning the height with the hold map.
+
+### The bound a search ranks with (G24)
+
+While it runs, a search does not use the hold solve but a bound on it that solves all positions of a
+layout together (em-model.md §9). Every hold the bound reports is a set of currents that balances the
+ball within the limits, so it can only miss holds, and can only overstate the power. Against the maps of
+the two reference layouts above, at the same 125 nodes:
+
+| | Six-coil cube | Eight coils on the corners |
+|---|---|---|
+| Held, by the map | 108 of 125 | 100 of 125 |
+| Held, by the bound | 108 of 125 | 100 of 125 |
+| Held by the bound and not by the map | 0 | 0 |
+| Power of the bound over the map's, largest, where both hold | -1.2e-13 | +7.8e-03 |
+| The same, smallest | -3.3e-09 | -2.8e-09 |
+| Worst-case power, by the map [W] | 127.84 | 84.60 |
+| Worst-case power, by the bound [W] | 127.84 | 84.60 |
+| Time, map with reserve and jumps [s] | 32.6 | 23.0 |
+| Time, bound [s] | 0.30 | 0.43 |
+
+A negative smallest difference is the bound finding a hold of slightly lower power than the map did: both
+are local searches, and the hold solve's result is the least power *found*.
+
+### What a layout costs to judge
+
+Eight placeholder coils placed with a fourfold symmetry have 10 variables, and of the 125 positions of the scorecard's lattice 35 need solving, the others being their images. Judging one such layout (placing the coils, the gaps
+between windings, the bound at those positions and the reserve) took 81 ms on average over the eight corner coils and 11 layouts of random variables, 7 of which had windings through each other and were not solved. A search of 10 000 layouts is then a matter of minutes on a few processor cores, where 10 000 scorecards at some
+20 s each would take more than two days.
+
+The searches for six and eight coils themselves are not rerun for this report. Their results, and what
+they were run with, are in [status.md](../status.md); `engine/scripts/layout_study.py` reruns them.
 
 ## Not yet validated
 
@@ -390,3 +445,5 @@ the 136 flagged at the time were all among them.
   closes a control loop.
 - A scorecard is over the nodes of its lattice. Positions between nodes are not checked, and the worst case
   is steep near the faces of the region.
+- A layout search is not shown to find the best layout, only good ones: no best layout of six or eight
+  coils is known to compare with. No searched layout has been built.
