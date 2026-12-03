@@ -28,13 +28,17 @@ from fluxlab_engine import (
     CircularCoil,
     Discretization,
     HoldLimits,
+    LayoutSpace,
     LineEnd,
     MagneticSphere,
     PlaneGrid,
     Pose,
+    SearchSettings,
     TableCache,
     TabulatedField,
     TraceSettings,
+    Winding,
+    Workspace,
     bore_seeds,
     default_trace_bounds,
     evaluate,
@@ -45,7 +49,9 @@ from fluxlab_engine import (
     hold_solve,
     keepout_clearance,
     on_axis_profile,
+    optimise_layout,
     probe,
+    quick_hold,
     reduced_accuracy,
     region_grid,
     region_slice,
@@ -57,6 +63,8 @@ from fluxlab_engine import (
     winding_gap,
 )
 from fluxlab_engine import presets as P
+from fluxlab_engine.analysis.optimise import Objective
+from fluxlab_engine.analysis.quickhold import FEASIBLE
 from fluxlab_engine.assumptions import ACCURACY_TARGET, FIELD_LINE_ACCURACY_TARGET, reduced_accuracy_fraction
 from fluxlab_engine.reference import analytic as ref
 
@@ -619,6 +627,66 @@ def map_check():
             "loose": loose.scorecard(), "timings": timings}
 
 
+def search_check(maps):
+    """G22-G24: the planted problem, the quick bound against the hold map, and what one layout costs to judge."""
+    ball = maps["ball"]
+
+    # One thin loop on the vertical above the ball; the closed form puts it at half its radius.
+    radius, turns = 0.060, 200
+    flat = Workspace(np.array([-0.1, -0.1, -0.01]), np.array([0.1, 0.1, 0.01]))
+    loop = Winding(inner_radius=radius - 0.001, outer_radius=radius + 0.001, length=0.002, turns=turns)
+    space = LayoutSpace(flat, (loop,), "rot4", on_axis=1)
+    settings = SearchSettings(counts=(1, 1, 1), reserve_requirement=0.0, fine_counts=None, detect_jumps=False,
+                              islands=1, population=10, generations=12, polish_evaluations=60, results=1)
+    found = optimise_layout(space, MagneticSphere("Ball", flat.center), settings)
+    coil = found.layouts[0].coils[0]
+    height = radius / 2
+    lift = ball.moment * turns * 1.5 * mu_0 * radius**2 * height / (radius**2 + height**2) ** 2.5
+    current = maps["weight"] / lift
+    planted = {
+        "radius": radius, "range": [float(space.decode(np.array([s]), exact=True)[0].pose.position[2])
+                                    for s in space.bounds],
+        "height": (float(coil.pose.position[2]), height),
+        "current": (found.layouts[0].scorecard.peak_current.worst, current),
+        "power": (found.layouts[0].scorecard.objective, current**2 * winding_copper(coil, 0.0).resistance),
+        "evaluations": found.evaluations, "seconds": found.seconds,
+    }
+
+    # The bound of the search against the map, at the same nodes of the two reference layouts.
+    bound = []
+    for layout in maps["layouts"]:
+        coils, card = layout["scene"].coils, layout["card"]
+        points = layout["grid"].points().reshape(-1, 3)
+        start = time.perf_counter()
+        quick = quick_hold(coils, ball, points, maps["limits"])
+        elapsed = time.perf_counter() - start
+        held = quick.status == FEASIBLE
+        exact = layout["map"].feasible.ravel()
+        power = layout["map"].power.ravel()
+        both = held & exact
+        bound.append({
+            "label": layout["label"], "held": int(held.sum()), "exact": int(exact.sum()), "n": len(points),
+            "wrongly_held": int((held & ~exact).sum()),
+            "excess": float(np.max(quick.power[both] / power[both] - 1.0)),
+            "below": float(np.min(quick.power[both] / power[both] - 1.0)),
+            "worst": float(np.nanmax(quick.power[quick.solved])), "objective": card.objective,
+            "seconds": elapsed, "map_seconds": layout["elapsed"],
+        })
+
+    # What the search pays per layout: eight coils with a fourfold symmetry on the scorecard's lattice.
+    scene = maps["layouts"][1]["scene"]
+    ring = LayoutSpace(scene.workspace, (Winding(),) * 8, "rot4")
+    objective = Objective(ring, ball, SearchSettings())
+    rng = np.random.default_rng(0)
+    xs = [ring.encode(scene.coils)] + [rng.uniform(*ring.bounds) for _ in range(11)]
+    start = time.perf_counter()
+    estimates = [objective.evaluate(x) for x in xs]
+    per_layout = (time.perf_counter() - start) / len(xs)
+    cost = {"per_layout": per_layout, "solved": objective.n_hold, "positions": objective.n_positions,
+            "variables": ring.size, "collide": sum(e.violation > 0 for e in estimates), "tried": len(xs)}
+    return {"planted": planted, "bound": bound, "cost": cost}
+
+
 def map_plot(maps):
     """Hold power on the five horizontal layers of the scorecard lattice, for both layouts."""
     import matplotlib
@@ -741,6 +809,8 @@ def main() -> None:
     cube_names = [c.name for c in hold["cube"]]
     weight = hold["weight"]
     maps = map_check()
+    search = search_check(maps)
+    planted = search["planted"]
     region_lower, region_upper = maps["layouts"][0]["grid"].lower, maps["layouts"][0]["grid"].upper
     plots(z, b, exact, bt, thick)
     hold_plot(hold)
@@ -1132,6 +1202,76 @@ def main() -> None:
         "|---|---|",
         *[f"| {label} | {seconds:.1f} s |" for label, seconds in maps["timings"]],
         "",
+        "## Layout search (G22–G24)",
+        "",
+        "A search over coil layouts cannot be checked against a known best layout of six or eight coils: there is",
+        "none. Three things about it can be checked, and are gated: that it finds the answer where the answer is",
+        "known (G22), that no layout it shows or returns breaks the rules of placement (G23), and that the",
+        "scorecard of a layout it returns is the scorecard of that layout (G24).",
+        "",
+        "### A planted problem (G22)",
+        "",
+        f"One thin loop of radius {planted['radius'] * 1e3:g} mm on the vertical above the ball, its height the only",
+        "variable. A ball that is free to turn is lifted by m·N·|dBz/dz| per ampere, which on the axis of a loop",
+        "is largest at a height of half the radius, so that is where the least power holds the ball. The search",
+        f"may put the loop anywhere from {planted['range'][0] * 1e3:.1f} mm to {planted['range'][1] * 1e3:.1f} mm "
+        "above the ball and starts from random heights.",
+        "",
+        "| | Found | Closed form | Difference |",
+        "|---|---|---|---|",
+        f"| Height above the ball [mm] | {planted['height'][0] * 1e3:.4f} | {planted['height'][1] * 1e3:.4f} | "
+        f"{(planted['height'][0] - planted['height'][1]) * 1e3:+.4f} mm |",
+        f"| Current [A] | {planted['current'][0]:.5f} | {planted['current'][1]:.5f} | "
+        f"{planted['current'][0] / planted['current'][1] - 1:+.1e} |",
+        f"| Copper power [W] | {planted['power'][0]:.3f} | {planted['power'][1]:.3f} | "
+        f"{planted['power'][0] / planted['power'][1] - 1:+.1e} |",
+        "",
+        f"The search scored {planted['evaluations']} layouts in {planted['seconds']:.1f} s. The winding is 2 mm by "
+        "2 mm, not a line, which accounts for a difference of about (1 mm / 60 mm)². The gate repeats this from",
+        "three seeds, and a second problem with a thick coil and three ball positions, whose answer is at a kink",
+        "of the worst-case power and is found by scanning the height with the hold map.",
+        "",
+        "### The bound a search ranks with (G24)",
+        "",
+        "While it runs, a search does not use the hold solve but a bound on it that solves all positions of a",
+        "layout together (em-model.md §9). Every hold the bound reports is a set of currents that balances the",
+        "ball within the limits, so it can only miss holds, and can only overstate the power. Against the maps of",
+        "the two reference layouts above, at the same 125 nodes:",
+        "",
+        "| | " + " | ".join(row["label"] for row in search["bound"]) + " |",
+        "|---|" + "---|" * len(search["bound"]),
+        "| Held, by the map | " + " | ".join(f"{row['exact']} of {row['n']}" for row in search["bound"]) + " |",
+        "| Held, by the bound | " + " | ".join(f"{row['held']} of {row['n']}" for row in search["bound"]) + " |",
+        "| Held by the bound and not by the map | "
+        + " | ".join(str(row["wrongly_held"]) for row in search["bound"]) + " |",
+        "| Power of the bound over the map's, largest, where both hold | "
+        + " | ".join(f"{row['excess']:+.1e}" for row in search["bound"]) + " |",
+        "| The same, smallest | " + " | ".join(f"{row['below']:+.1e}" for row in search["bound"]) + " |",
+        "| Worst-case power, by the map [W] | "
+        + " | ".join(f"{row['objective']:.2f}" for row in search["bound"]) + " |",
+        "| Worst-case power, by the bound [W] | " + " | ".join(f"{row['worst']:.2f}" for row in search["bound"]) + " |",
+        "| Time, map with reserve and jumps [s] | "
+        + " | ".join(f"{row['map_seconds']:.1f}" for row in search["bound"]) + " |",
+        "| Time, bound [s] | " + " | ".join(f"{row['seconds']:.2f}" for row in search["bound"]) + " |",
+        "",
+        "A negative smallest difference is the bound finding a hold of slightly lower power than the map did: both",
+        "are local searches, and the hold solve's result is the least power *found*.",
+        "",
+        "### What a layout costs to judge",
+        "",
+        f"Eight placeholder coils placed with a fourfold symmetry have {search['cost']['variables']} variables, and "
+        f"of the {search['cost']['positions']} positions of the scorecard's lattice {search['cost']['solved']} "
+        "need solving, the others being their images. Judging one such layout (placing the coils, the gaps",
+        "between windings, the bound at those positions and the reserve) took "
+        f"{search['cost']['per_layout'] * 1e3:.0f} ms on average over the eight corner coils and "
+        f"{search['cost']['tried'] - 1} layouts of random variables, "
+        f"{search['cost']['collide']} of which had windings through each other and were not solved. A search of "
+        "10 000 layouts is then a matter of minutes on a few processor cores, where 10 000 scorecards at some",
+        "20 s each would take more than two days.",
+        "",
+        "The searches for six and eight coils themselves are not rerun for this report. Their results, and what",
+        "they were run with, are in [status.md](../status.md); `engine/scripts/layout_study.py` reruns them.",
+        "",
         "## Not yet validated",
         "",
         "- G9, cross-check against an axisymmetric FEM solve (FEMM), has not been run.",
@@ -1145,6 +1285,8 @@ def main() -> None:
         "  closes a control loop.",
         "- A scorecard is over the nodes of its lattice. Positions between nodes are not checked, and the worst case",
         "  is steep near the faces of the region.",
+        "- A layout search is not shown to find the best layout, only good ones: no best layout of six or eight",
+        "  coils is known to compare with. No searched layout has been built.",
         "",
     ]
     (OUT / "report.md").write_text("\n".join(lines))

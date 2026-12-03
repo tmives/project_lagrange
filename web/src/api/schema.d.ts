@@ -287,7 +287,7 @@ export interface paths {
         };
         /**
          * Model
-         * @description Assumptions and accuracy statement behind every field value, force on the ball, hold and map of the hold.
+         * @description Assumptions and statements behind field values, forces on the ball, holds, maps of the hold and layout searches.
          */
         get: operations["model_api_model_get"];
         put?: never;
@@ -1716,6 +1716,13 @@ export interface components {
             reduced_accuracy_fraction: number;
             /** Result Statement */
             result_statement: string;
+            /**
+             * Search Assumptions
+             * @description What is assumed, on top of the above, when a search for coil layouts is run
+             */
+            search_assumptions: components["schemas"]["AssumptionInfo"][];
+            /** Search Statement */
+            search_statement: string;
             /**
              * Target Assumptions
              * @description What is assumed, on top of `assumptions`, when a force or torque on the ball is shown

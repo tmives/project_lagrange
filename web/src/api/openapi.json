@@ -2794,6 +2794,18 @@
             "title": "Result Statement",
             "type": "string"
           },
+          "search_assumptions": {
+            "description": "What is assumed, on top of the above, when a search for coil layouts is run",
+            "items": {
+              "$ref": "#/components/schemas/AssumptionInfo"
+            },
+            "title": "Search Assumptions",
+            "type": "array"
+          },
+          "search_statement": {
+            "title": "Search Statement",
+            "type": "string"
+          },
           "target_assumptions": {
             "description": "What is assumed, on top of `assumptions`, when a force or torque on the ball is shown",
             "items": {
@@ -2820,7 +2832,9 @@
           "copper_resistivity_ohm_m",
           "map_assumptions",
           "map_statement",
-          "default_reserve_requirement"
+          "default_reserve_requirement",
+          "search_assumptions",
+          "search_statement"
         ],
         "title": "ModelInfo",
         "type": "object"
@@ -5480,7 +5494,7 @@
     },
     "/api/model": {
       "get": {
-        "description": "Assumptions and accuracy statement behind every field value, force on the ball, hold and map of the hold.",
+        "description": "Assumptions and statements behind field values, forces on the ball, holds, maps of the hold and layout searches.",
         "operationId": "model_api_model_get",
         "responses": {
           "200": {

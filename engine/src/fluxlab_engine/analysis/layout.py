@@ -389,6 +389,7 @@ class LayoutSpace:
         object.__setattr__(self, "_edges", tuple(_box_edges(lo, hi) for lo, hi in boxes))
         object.__setattr__(self, "_invariant", invariant)
         object.__setattr__(self, "_size", variable)
+        object.__setattr__(self, "_last", (None, None))
 
     # The fields set in __post_init__, typed.
     @property
@@ -488,15 +489,22 @@ class LayoutSpace:
             raise ValueError(f"a layout of this space has {self.size} variables, got {len(x)}")
         lower, upper = self.bounds
         x = np.clip(x, lower, upper)
+        # A search asks for the gaps of a layout and then for its coils: the last layout placed is kept.
+        key = (x.tobytes(), exact)
+        if self._last[0] == key:  # type: ignore[attr-defined]
+            return self._last[1]  # type: ignore[attr-defined]
         centre = self.workspace.center
-        out = []
+        out: list[tuple[np.ndarray, np.ndarray, Winding]] | None = []
         for orbit in self.orbits:
             direction, axis, standoff = self._pointing(orbit, x[orbit.start:orbit.start + _VARIABLES[orbit.kind]])
             distance = self._distance(orbit, direction, axis, standoff, exact)
             if distance is None:
-                return None
+                out = None
+                break
             for operation in self.operations[:orbit.size]:
+                assert out is not None
                 out.append((centre + distance * (operation @ direction), operation @ axis, orbit.winding))
+        object.__setattr__(self, "_last", (key, out))
         return out
 
     def decode(self, x, exact: bool = False) -> tuple[CircularCoil, ...] | None:

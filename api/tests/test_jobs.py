@@ -257,3 +257,9 @@ def test_the_scene_gives_the_windings_and_the_openings_are_kept_clear(client, cu
     assert {c["geometry"]["turns"] for c in b["scene"]["coils"]} == {200}
     for layout in (a, b):
         assert layout["clearance"]["ok"] and layout["clearance"]["openings_m"] >= -1e-9
+
+
+def test_model_info_states_what_a_search_assumes(client):
+    model = client.get("/api/model").json()
+    assert [a["id"] for a in model["search_assumptions"]] == ["L1", "L2", "L3", "L4", "L5"]
+    assert "does not show that no better layout exists" in model["search_statement"]
