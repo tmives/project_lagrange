@@ -175,6 +175,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Jobs
+         * @description The jobs the server knows, oldest first: those waiting or running, and the last few that ended.
+         */
+        get: operations["list_jobs_api_jobs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jobs/optimise": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Optimise
+         * @description Start a search for coil layouts; returns at once with the job to follow.
+         *
+         *     Design variables are the position and the axis of every coil. A layout
+         *     keeps every winding outside the coil keep-out and the access openings,
+         *     with at least `min_gap_m` between windings. Layouts are ranked first on
+         *     what they meet (a hold at every position of the lattice within the
+         *     limits, then the force reserve), then on worst-case power. The search
+         *     scores a layout with a bound on its hold; the layouts it returns are
+         *     scored like a scene, by the hold map.
+         *
+         *     The request is checked before the job starts: a scene or a combination
+         *     of coil count and symmetry that cannot be searched is a 422, not a
+         *     failed job. One search runs at a time; another waits as "queued".
+         */
+        post: operations["start_optimise_api_jobs_optimise_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Job
+         * @description Where a job is: its state, its progress, and its result once it is done.
+         */
+        get: operations["get_job_api_jobs__job_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Cancel Job
+         * @description Cancel a job that is waiting or running; forget one that has ended.
+         *
+         *     A running job stops within about a second: the state returned may still
+         *     be "running", and turns "cancelled" when the work has stopped. What a
+         *     cancelled search had found is kept in its last progress.
+         */
+        delete: operations["cancel_job_api_jobs__job_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jobs/{job_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Job Events
+         * @description Follow a job: a stream of server-sent events, one `status` event
+         *     with the job's `JobStatus` now and one at every change, until the job
+         *     has ended. The last event carries the result. A client that cannot
+         *     read the stream can poll `GET /api/jobs/{id}` to the same effect.
+         */
+        get: operations["job_events_api_jobs__job_id__events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/model": {
         parameters: {
             query?: never;
@@ -1505,6 +1608,54 @@ export interface components {
                 number
             ] | null;
         };
+        /** JobStatus */
+        JobStatus: {
+            /** Elapsed Ms */
+            elapsed_ms: number;
+            /** Error */
+            error: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "optimise";
+            progress: components["schemas"]["OptimiseProgress"] | null;
+            result: components["schemas"]["OptimiseResult"] | null;
+            /**
+             * State
+             * @description queued: waiting for a job before it; running; done: `result` is there; failed: `error` says why; cancelled
+             * @enum {string}
+             */
+            state: "queued" | "running" | "done" | "failed" | "cancelled";
+        };
+        /**
+         * LayoutClearance
+         * @description A layout against the placement rules, by the engine's measures of clearance.
+         */
+        LayoutClearance: {
+            /**
+             * Gap M
+             * @description Least gap between two windings; 0: two intersect; null: one coil
+             */
+            gap_m: number | null;
+            /**
+             * Keepout M
+             * @description Least clearance of a winding to the coil keep-out; negative: inside it
+             */
+            keepout_m: number;
+            /**
+             * Ok
+             * @description No winding inside the keep-out or an opening, and no two intersect
+             */
+            ok: boolean;
+            /**
+             * Openings M
+             * @description Least clearance of a winding to an access opening; null: none
+             */
+            openings_m: number | null;
+        };
         /** ModelInfo */
         ModelInfo: {
             /**
@@ -1570,6 +1721,301 @@ export interface components {
              * @description What is assumed, on top of `assumptions`, when a force or torque on the ball is shown
              */
             target_assumptions: components["schemas"]["AssumptionInfo"][];
+        };
+        /**
+         * OptimiseEstimate
+         * @description What the search knows of a layout while it runs: a bound on its hold.
+         *     A position counted as held is held; the power is not below the least
+         *     power of the hold. The scorecard of a finished layout replaces it.
+         */
+        OptimiseEstimate: {
+            /** Mean Power W */
+            mean_power_W: number | null;
+            /**
+             * Meets
+             * @description all: holds at every position with the reserve; otherwise what it misses first
+             * @enum {string}
+             */
+            meets: "all" | "reserve_short" | "over_current" | "no_balance" | "collides" | "not_placed";
+            /** N Held */
+            n_held: number;
+            /** N No Balance */
+            n_no_balance: number;
+            /** N Positions */
+            n_positions: number;
+            /**
+             * N Reserve Checked
+             * @description Positions at which the reserve was checked; 0 if not yet
+             */
+            n_reserve_checked: number;
+            /** N Reserve Short */
+            n_reserve_short: number;
+            /**
+             * Violation M
+             * @description By how much windings miss the least gap between them, summed
+             */
+            violation_m: number;
+            /**
+             * Worst Peak A
+             * @description Largest |current| of a coil; over the limit, an estimate of the limit the layout would need
+             */
+            worst_peak_A: number | null;
+            /** Worst Power W */
+            worst_power_W: number | null;
+        };
+        /**
+         * OptimiseOpening
+         * @description A square passage from the middle of one face of the workspace outward, kept free of copper.
+         *     A coil may surround it: the passage may run through a bore.
+         */
+        OptimiseOpening: {
+            /**
+             * Face
+             * @enum {string}
+             */
+            face: "+x" | "-x" | "+y" | "-y" | "+z" | "-z";
+            /**
+             * Width M
+             * @description Side of the passage
+             */
+            width_m: number;
+        };
+        /** OptimiseProgress */
+        OptimiseProgress: {
+            /** @description The best layout so far */
+            best: components["schemas"]["OptimiseEstimate"] | null;
+            /** @description That layout as a scene */
+            best_scene: components["schemas"]["Scene"] | null;
+            /**
+             * Evaluations
+             * @description Layouts scored so far
+             */
+            evaluations: number;
+            /**
+             * Fraction
+             * @description Share of the whole job that is done, 0 to 1
+             */
+            fraction: number;
+            /** Generation */
+            generation: number;
+            /** Generations */
+            generations: number;
+            /**
+             * Island
+             * @description Start of the search that is running, from 1; 0 after the search
+             */
+            island: number;
+            /** Islands */
+            islands: number;
+            /**
+             * Stage
+             * @description search: the global search; polish: local refinement of the best; score: their scorecards
+             * @enum {string}
+             */
+            stage: "search" | "polish" | "score";
+        };
+        /** OptimiseReference */
+        OptimiseReference: {
+            fine: components["schemas"]["Scorecard"] | null;
+            /**
+             * Meets
+             * @enum {string}
+             */
+            meets: "all" | "reserve_short" | "not_covered";
+            /** Name */
+            name: string;
+            scene: components["schemas"]["Scene"];
+            scorecard: components["schemas"]["Scorecard"];
+        };
+        /**
+         * OptimiseRequest
+         * @description Search for layouts of `coil_count` coils that hold the scene's ball
+         *     over the whole ball-centre region at the least worst-case power.
+         *
+         *     The scene gives the workspace, the ball (the default ball at the centre
+         *     of the workspace if it has none) and the windings: every coil of a
+         *     layout has the winding of the scene's first coil, or with
+         *     `identical_coils` false coil k that of the scene's coil k (repeating if
+         *     the scene has fewer). A scene without coils gives the placeholder
+         *     winding. Where the scene's coils stand does not matter, except that they
+         *     are one of the layouts the search starts from if they fit the symmetry.
+         */
+        OptimiseRequest: {
+            /** Coil Count */
+            coil_count: number;
+            /**
+             * Counts
+             * @description Lattice of ball-centre positions over the region: nodes along X, Y and Z
+             * @default [
+             *       5,
+             *       5,
+             *       5
+             *     ]
+             */
+            counts: [
+                number,
+                number,
+                number
+            ];
+            /**
+             * Detect Jumps
+             * @description In the scorecards of the layouts found
+             * @default true
+             */
+            detect_jumps: boolean;
+            /**
+             * Effort
+             * @description How hard the search looks: starts, layouts per start, generations
+             * @default standard
+             * @enum {string}
+             */
+            effort: "quick" | "standard" | "thorough";
+            /**
+             * Fine Counts
+             * @description Finer lattice on which the layouts found are checked; null: no check
+             * @default [
+             *       7,
+             *       7,
+             *       7
+             *     ]
+             */
+            fine_counts: [
+                number,
+                number,
+                number
+            ] | null;
+            /** Generations */
+            generations?: number | null;
+            /**
+             * Identical Coils
+             * @default true
+             */
+            identical_coils: boolean;
+            /**
+             * Islands
+             * @description Independent starts of the search; null: from `effort`
+             */
+            islands?: number | null;
+            limits?: components["schemas"]["HoldLimits"];
+            /**
+             * Max Standoff M
+             * @description Largest gap between a winding and the coil keep-out
+             * @default 0.06
+             */
+            max_standoff_m: number;
+            /**
+             * Max Tilt Rad
+             * @description Largest tilt of a coil's axis away from the direction to the centre of the workspace
+             * @default 1.0471975511965976
+             */
+            max_tilt_rad: number;
+            /**
+             * Min Gap M
+             * @description Least gap between two windings
+             * @default 0.002
+             */
+            min_gap_m: number;
+            /**
+             * On Axis
+             * @description Coils on the vertical through the centre, above and then below the workspace (mirror2 and the turns only). The rest must divide into the symmetry's sets
+             * @default 0
+             */
+            on_axis: number;
+            /** Openings */
+            openings?: components["schemas"]["OptimiseOpening"][];
+            /** Polish Evaluations */
+            polish_evaluations?: number | null;
+            /** Population */
+            population?: number | null;
+            /**
+             * Reference
+             * @description What the layouts found are compared with: the six-coil cube preset around this workspace with the same winding, or the scene's own coils
+             * @default cube
+             * @enum {string}
+             */
+            reference: "cube" | "scene" | "none";
+            /**
+             * Reserve Requirement
+             * @description Force reserve a hold must have in every direction, as a multiple of the ball's weight; 0: none is asked for
+             * @default 0.5
+             */
+            reserve_requirement: number;
+            /**
+             * Results
+             * @description Distinct layouts to return
+             * @default 3
+             */
+            results: number;
+            scene: components["schemas"]["Scene"];
+            /**
+             * Seed
+             * @default 0
+             */
+            seed: number;
+            /**
+             * Symmetry
+             * @description none; mirror: the plane x = centre; mirror2: the planes x = centre and y = centre; rot2, rot3, rot4: turns about the vertical through the centre
+             * @default none
+             * @enum {string}
+             */
+            symmetry: "none" | "mirror" | "mirror2" | "rot2" | "rot3" | "rot4";
+        };
+        /**
+         * OptimiseResult
+         * @description The layouts found, best first, each scored like a scene.
+         */
+        OptimiseResult: {
+            /** Counts */
+            counts: [
+                number,
+                number,
+                number
+            ];
+            /** Detect Jumps */
+            detect_jumps: boolean;
+            /** Elapsed Ms */
+            elapsed_ms: number;
+            /** Evaluations */
+            evaluations: number;
+            /** Fine Counts */
+            fine_counts: [
+                number,
+                number,
+                number
+            ] | null;
+            /** Layouts */
+            layouts: components["schemas"]["OptimisedLayout"][];
+            limits: components["schemas"]["HoldLimits"];
+            reference: components["schemas"]["OptimiseReference"] | null;
+            /** Reserve Count */
+            reserve_count: number;
+            /** Reserve Requirement */
+            reserve_requirement: number;
+            /** Reserve Stride */
+            reserve_stride: number;
+        };
+        /** OptimisedLayout */
+        OptimisedLayout: {
+            /**
+             * Beats Reference
+             * @description True if it ranks before the reference: on what it meets, then on worst-case power
+             */
+            beats_reference: boolean | null;
+            clearance: components["schemas"]["LayoutClearance"];
+            /** @description What the search knew of it */
+            estimate: components["schemas"]["OptimiseEstimate"];
+            /** @description Of the map on the finer lattice, without reserve and jumps */
+            fine: components["schemas"]["Scorecard"] | null;
+            /**
+             * Meets
+             * @description What the layout is ranked on first: all: holds at every position with the reserve; reserve_short: holds everywhere; not_covered: does not
+             * @enum {string}
+             */
+            meets: "all" | "reserve_short" | "not_covered";
+            /** @description The layout as a scene: the request's workspace and ball, the coils found */
+            scene: components["schemas"]["Scene"];
+            /** @description Of the hold map of `scene` on the request's lattice, with the reserve on every second node and six directions: what `/api/compute/hold-map` returns for it with the same settings */
+            scorecard: components["schemas"]["Scorecard"];
         };
         /**
          * Plane
@@ -2430,6 +2876,152 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Health"];
+                };
+            };
+        };
+    };
+    list_jobs_api_jobs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStatus"][];
+                };
+            };
+        };
+    };
+    start_optimise_api_jobs_optimise_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OptimiseRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_job_api_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_job_api_jobs__job_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    job_events_api_jobs__job_id__events_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Server-sent events: `event: status` with a `JobStatus` as JSON in `data` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

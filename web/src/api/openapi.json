@@ -2579,6 +2579,126 @@
         "title": "HoldStiffness",
         "type": "object"
       },
+      "JobStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "elapsed_ms": {
+            "title": "Elapsed Ms",
+            "type": "number"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "optimise",
+            "title": "Kind",
+            "type": "string"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OptimiseProgress"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OptimiseResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "description": "queued: waiting for a job before it; running; done: `result` is there; failed: `error` says why; cancelled",
+            "enum": [
+              "queued",
+              "running",
+              "done",
+              "failed",
+              "cancelled"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "state",
+          "progress",
+          "result",
+          "error",
+          "elapsed_ms"
+        ],
+        "title": "JobStatus",
+        "type": "object"
+      },
+      "LayoutClearance": {
+        "additionalProperties": false,
+        "description": "A layout against the placement rules, by the engine's measures of clearance.",
+        "properties": {
+          "gap_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Least gap between two windings; 0: two intersect; null: one coil",
+            "title": "Gap M"
+          },
+          "keepout_m": {
+            "description": "Least clearance of a winding to the coil keep-out; negative: inside it",
+            "title": "Keepout M",
+            "type": "number"
+          },
+          "ok": {
+            "description": "No winding inside the keep-out or an opening, and no two intersect",
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "openings_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Least clearance of a winding to an access opening; null: none",
+            "title": "Openings M"
+          }
+        },
+        "required": [
+          "keepout_m",
+          "openings_m",
+          "gap_m",
+          "ok"
+        ],
+        "title": "LayoutClearance",
+        "type": "object"
+      },
       "ModelInfo": {
         "additionalProperties": false,
         "properties": {
@@ -2703,6 +2823,668 @@
           "default_reserve_requirement"
         ],
         "title": "ModelInfo",
+        "type": "object"
+      },
+      "OptimiseEstimate": {
+        "additionalProperties": false,
+        "description": "What the search knows of a layout while it runs: a bound on its hold.\nA position counted as held is held; the power is not below the least\npower of the hold. The scorecard of a finished layout replaces it.",
+        "properties": {
+          "mean_power_W": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Power W"
+          },
+          "meets": {
+            "description": "all: holds at every position with the reserve; otherwise what it misses first",
+            "enum": [
+              "all",
+              "reserve_short",
+              "over_current",
+              "no_balance",
+              "collides",
+              "not_placed"
+            ],
+            "title": "Meets",
+            "type": "string"
+          },
+          "n_held": {
+            "title": "N Held",
+            "type": "integer"
+          },
+          "n_no_balance": {
+            "title": "N No Balance",
+            "type": "integer"
+          },
+          "n_positions": {
+            "title": "N Positions",
+            "type": "integer"
+          },
+          "n_reserve_checked": {
+            "description": "Positions at which the reserve was checked; 0 if not yet",
+            "title": "N Reserve Checked",
+            "type": "integer"
+          },
+          "n_reserve_short": {
+            "title": "N Reserve Short",
+            "type": "integer"
+          },
+          "violation_m": {
+            "description": "By how much windings miss the least gap between them, summed",
+            "title": "Violation M",
+            "type": "number"
+          },
+          "worst_peak_A": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Largest |current| of a coil; over the limit, an estimate of the limit the layout would need",
+            "title": "Worst Peak A"
+          },
+          "worst_power_W": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worst Power W"
+          }
+        },
+        "required": [
+          "meets",
+          "n_positions",
+          "n_held",
+          "n_no_balance",
+          "worst_power_W",
+          "mean_power_W",
+          "worst_peak_A",
+          "n_reserve_checked",
+          "n_reserve_short",
+          "violation_m"
+        ],
+        "title": "OptimiseEstimate",
+        "type": "object"
+      },
+      "OptimiseOpening": {
+        "additionalProperties": false,
+        "description": "A square passage from the middle of one face of the workspace outward, kept free of copper.\nA coil may surround it: the passage may run through a bore.",
+        "properties": {
+          "face": {
+            "enum": [
+              "+x",
+              "-x",
+              "+y",
+              "-y",
+              "+z",
+              "-z"
+            ],
+            "title": "Face",
+            "type": "string"
+          },
+          "width_m": {
+            "description": "Side of the passage",
+            "exclusiveMinimum": 0.0,
+            "title": "Width M",
+            "type": "number"
+          }
+        },
+        "required": [
+          "face",
+          "width_m"
+        ],
+        "title": "OptimiseOpening",
+        "type": "object"
+      },
+      "OptimiseProgress": {
+        "additionalProperties": false,
+        "properties": {
+          "best": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OptimiseEstimate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The best layout so far"
+          },
+          "best_scene": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Scene"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "That layout as a scene"
+          },
+          "evaluations": {
+            "description": "Layouts scored so far",
+            "title": "Evaluations",
+            "type": "integer"
+          },
+          "fraction": {
+            "description": "Share of the whole job that is done, 0 to 1",
+            "title": "Fraction",
+            "type": "number"
+          },
+          "generation": {
+            "title": "Generation",
+            "type": "integer"
+          },
+          "generations": {
+            "title": "Generations",
+            "type": "integer"
+          },
+          "island": {
+            "description": "Start of the search that is running, from 1; 0 after the search",
+            "title": "Island",
+            "type": "integer"
+          },
+          "islands": {
+            "title": "Islands",
+            "type": "integer"
+          },
+          "stage": {
+            "description": "search: the global search; polish: local refinement of the best; score: their scorecards",
+            "enum": [
+              "search",
+              "polish",
+              "score"
+            ],
+            "title": "Stage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage",
+          "fraction",
+          "evaluations",
+          "island",
+          "islands",
+          "generation",
+          "generations",
+          "best",
+          "best_scene"
+        ],
+        "title": "OptimiseProgress",
+        "type": "object"
+      },
+      "OptimiseReference": {
+        "additionalProperties": false,
+        "properties": {
+          "fine": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Scorecard"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meets": {
+            "enum": [
+              "all",
+              "reserve_short",
+              "not_covered"
+            ],
+            "title": "Meets",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/Scene"
+          },
+          "scorecard": {
+            "$ref": "#/components/schemas/Scorecard"
+          }
+        },
+        "required": [
+          "name",
+          "scene",
+          "scorecard",
+          "fine",
+          "meets"
+        ],
+        "title": "OptimiseReference",
+        "type": "object"
+      },
+      "OptimiseRequest": {
+        "additionalProperties": false,
+        "description": "Search for layouts of `coil_count` coils that hold the scene's ball\nover the whole ball-centre region at the least worst-case power.\n\nThe scene gives the workspace, the ball (the default ball at the centre\nof the workspace if it has none) and the windings: every coil of a\nlayout has the winding of the scene's first coil, or with\n`identical_coils` false coil k that of the scene's coil k (repeating if\nthe scene has fewer). A scene without coils gives the placeholder\nwinding. Where the scene's coils stand does not matter, except that they\nare one of the layouts the search starts from if they fit the symmetry.",
+        "properties": {
+          "coil_count": {
+            "maximum": 16.0,
+            "minimum": 1.0,
+            "title": "Coil Count",
+            "type": "integer"
+          },
+          "counts": {
+            "default": [
+              5,
+              5,
+              5
+            ],
+            "description": "Lattice of ball-centre positions over the region: nodes along X, Y and Z",
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "maximum": 33.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "maximum": 33.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "maximum": 33.0,
+                "minimum": 1.0,
+                "type": "integer"
+              }
+            ],
+            "title": "Counts",
+            "type": "array"
+          },
+          "detect_jumps": {
+            "default": true,
+            "description": "In the scorecards of the layouts found",
+            "title": "Detect Jumps",
+            "type": "boolean"
+          },
+          "effort": {
+            "default": "standard",
+            "description": "How hard the search looks: starts, layouts per start, generations",
+            "enum": [
+              "quick",
+              "standard",
+              "thorough"
+            ],
+            "title": "Effort",
+            "type": "string"
+          },
+          "fine_counts": {
+            "anyOf": [
+              {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "maximum": 33.0,
+                    "minimum": 1.0,
+                    "type": "integer"
+                  },
+                  {
+                    "maximum": 33.0,
+                    "minimum": 1.0,
+                    "type": "integer"
+                  },
+                  {
+                    "maximum": 33.0,
+                    "minimum": 1.0,
+                    "type": "integer"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": [
+              7,
+              7,
+              7
+            ],
+            "description": "Finer lattice on which the layouts found are checked; null: no check",
+            "title": "Fine Counts"
+          },
+          "generations": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generations"
+          },
+          "identical_coils": {
+            "default": true,
+            "title": "Identical Coils",
+            "type": "boolean"
+          },
+          "islands": {
+            "anyOf": [
+              {
+                "maximum": 16.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Independent starts of the search; null: from `effort`",
+            "title": "Islands"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/HoldLimits"
+          },
+          "max_standoff_m": {
+            "default": 0.06,
+            "description": "Largest gap between a winding and the coil keep-out",
+            "minimum": 0.0,
+            "title": "Max Standoff M",
+            "type": "number"
+          },
+          "max_tilt_rad": {
+            "default": 1.0471975511965976,
+            "description": "Largest tilt of a coil's axis away from the direction to the centre of the workspace",
+            "maximum": 1.5707963267948966,
+            "minimum": 0.0,
+            "title": "Max Tilt Rad",
+            "type": "number"
+          },
+          "min_gap_m": {
+            "default": 0.002,
+            "description": "Least gap between two windings",
+            "minimum": 0.0,
+            "title": "Min Gap M",
+            "type": "number"
+          },
+          "on_axis": {
+            "default": 0,
+            "description": "Coils on the vertical through the centre, above and then below the workspace (mirror2 and the turns only). The rest must divide into the symmetry's sets",
+            "maximum": 2.0,
+            "minimum": 0.0,
+            "title": "On Axis",
+            "type": "integer"
+          },
+          "openings": {
+            "items": {
+              "$ref": "#/components/schemas/OptimiseOpening"
+            },
+            "maxItems": 6,
+            "title": "Openings",
+            "type": "array"
+          },
+          "polish_evaluations": {
+            "anyOf": [
+              {
+                "maximum": 5000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Polish Evaluations"
+          },
+          "population": {
+            "anyOf": [
+              {
+                "maximum": 200.0,
+                "minimum": 5.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Population"
+          },
+          "reference": {
+            "default": "cube",
+            "description": "What the layouts found are compared with: the six-coil cube preset around this workspace with the same winding, or the scene's own coils",
+            "enum": [
+              "cube",
+              "scene",
+              "none"
+            ],
+            "title": "Reference",
+            "type": "string"
+          },
+          "reserve_requirement": {
+            "default": 0.5,
+            "description": "Force reserve a hold must have in every direction, as a multiple of the ball's weight; 0: none is asked for",
+            "minimum": 0.0,
+            "title": "Reserve Requirement",
+            "type": "number"
+          },
+          "results": {
+            "default": 3,
+            "description": "Distinct layouts to return",
+            "maximum": 6.0,
+            "minimum": 1.0,
+            "title": "Results",
+            "type": "integer"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/Scene"
+          },
+          "seed": {
+            "default": 0,
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Seed",
+            "type": "integer"
+          },
+          "symmetry": {
+            "default": "none",
+            "description": "none; mirror: the plane x = centre; mirror2: the planes x = centre and y = centre; rot2, rot3, rot4: turns about the vertical through the centre",
+            "enum": [
+              "none",
+              "mirror",
+              "mirror2",
+              "rot2",
+              "rot3",
+              "rot4"
+            ],
+            "title": "Symmetry",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scene",
+          "coil_count"
+        ],
+        "title": "OptimiseRequest",
+        "type": "object"
+      },
+      "OptimiseResult": {
+        "additionalProperties": false,
+        "description": "The layouts found, best first, each scored like a scene.",
+        "properties": {
+          "counts": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "title": "Counts",
+            "type": "array"
+          },
+          "detect_jumps": {
+            "title": "Detect Jumps",
+            "type": "boolean"
+          },
+          "elapsed_ms": {
+            "title": "Elapsed Ms",
+            "type": "number"
+          },
+          "evaluations": {
+            "title": "Evaluations",
+            "type": "integer"
+          },
+          "fine_counts": {
+            "anyOf": [
+              {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fine Counts"
+          },
+          "layouts": {
+            "items": {
+              "$ref": "#/components/schemas/OptimisedLayout"
+            },
+            "title": "Layouts",
+            "type": "array"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/HoldLimits"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OptimiseReference"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reserve_count": {
+            "title": "Reserve Count",
+            "type": "integer"
+          },
+          "reserve_requirement": {
+            "title": "Reserve Requirement",
+            "type": "number"
+          },
+          "reserve_stride": {
+            "title": "Reserve Stride",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "layouts",
+          "reference",
+          "limits",
+          "reserve_requirement",
+          "counts",
+          "fine_counts",
+          "reserve_stride",
+          "reserve_count",
+          "detect_jumps",
+          "evaluations",
+          "elapsed_ms"
+        ],
+        "title": "OptimiseResult",
+        "type": "object"
+      },
+      "OptimisedLayout": {
+        "additionalProperties": false,
+        "properties": {
+          "beats_reference": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "True if it ranks before the reference: on what it meets, then on worst-case power",
+            "title": "Beats Reference"
+          },
+          "clearance": {
+            "$ref": "#/components/schemas/LayoutClearance"
+          },
+          "estimate": {
+            "$ref": "#/components/schemas/OptimiseEstimate",
+            "description": "What the search knew of it"
+          },
+          "fine": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Scorecard"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of the map on the finer lattice, without reserve and jumps"
+          },
+          "meets": {
+            "description": "What the layout is ranked on first: all: holds at every position with the reserve; reserve_short: holds everywhere; not_covered: does not",
+            "enum": [
+              "all",
+              "reserve_short",
+              "not_covered"
+            ],
+            "title": "Meets",
+            "type": "string"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/Scene",
+            "description": "The layout as a scene: the request's workspace and ball, the coils found"
+          },
+          "scorecard": {
+            "$ref": "#/components/schemas/Scorecard",
+            "description": "Of the hold map of `scene` on the request's lattice, with the reserve on every second node and six directions: what `/api/compute/hold-map` returns for it with the same settings"
+          }
+        },
+        "required": [
+          "scene",
+          "scorecard",
+          "fine",
+          "estimate",
+          "clearance",
+          "meets",
+          "beats_reference"
+        ],
+        "title": "OptimisedLayout",
         "type": "object"
       },
       "Plane": {
@@ -4498,6 +5280,201 @@
         "summary": "Health",
         "tags": [
           "meta"
+        ]
+      }
+    },
+    "/api/jobs": {
+      "get": {
+        "description": "The jobs the server knows, oldest first: those waiting or running, and the last few that ended.",
+        "operationId": "list_jobs_api_jobs_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/JobStatus"
+                  },
+                  "title": "Response List Jobs Api Jobs Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Jobs",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/api/jobs/optimise": {
+      "post": {
+        "description": "Start a search for coil layouts; returns at once with the job to follow.\n\nDesign variables are the position and the axis of every coil. A layout\nkeeps every winding outside the coil keep-out and the access openings,\nwith at least `min_gap_m` between windings. Layouts are ranked first on\nwhat they meet (a hold at every position of the lattice within the\nlimits, then the force reserve), then on worst-case power. The search\nscores a layout with a bound on its hold; the layouts it returns are\nscored like a scene, by the hold map.\n\nThe request is checked before the job starts: a scene or a combination\nof coil count and symmetry that cannot be searched is a 422, not a\nfailed job. One search runs at a time; another waits as \"queued\".",
+        "operationId": "start_optimise_api_jobs_optimise_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OptimiseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Optimise",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/api/jobs/{job_id}": {
+      "delete": {
+        "description": "Cancel a job that is waiting or running; forget one that has ended.\n\nA running job stops within about a second: the state returned may still\nbe \"running\", and turns \"cancelled\" when the work has stopped. What a\ncancelled search had found is kept in its last progress.",
+        "operationId": "cancel_job_api_jobs__job_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Job",
+        "tags": [
+          "jobs"
+        ]
+      },
+      "get": {
+        "description": "Where a job is: its state, its progress, and its result once it is done.",
+        "operationId": "get_job_api_jobs__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Job",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/api/jobs/{job_id}/events": {
+      "get": {
+        "description": "Follow a job: a stream of server-sent events, one `status` event\nwith the job's `JobStatus` now and one at every change, until the job\nhas ended. The last event carries the result. A client that cannot\nread the stream can poll `GET /api/jobs/{id}` to the same effect.",
+        "operationId": "job_events_api_jobs__job_id__events_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Server-sent events: `event: status` with a `JobStatus` as JSON in `data`"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Job Events",
+        "tags": [
+          "jobs"
         ]
       }
     },
