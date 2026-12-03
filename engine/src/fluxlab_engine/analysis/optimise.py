@@ -86,6 +86,7 @@ _POWER_CAP = 5e4  # [W] the largest worst-case power the score tells apart
 # that holds everywhere without it. They draw the search towards the layouts that meet the limits.
 _OVER_SHARE = 10.0
 _SHORT_SHARE = 100.0
+LEVEL = 1e-3  # two worst-case powers closer than this, relatively, are level
 #: Mean distance [m] between the matched coils of two layouts below which they count as one.
 DISTINCT_DISTANCE = 0.010
 _POLL_SECONDS = 0.1
@@ -135,7 +136,7 @@ class SearchSettings:
 
 
 @dataclass(frozen=True)
-class Estimate:
+class LayoutEstimate:
     """What the search knows of a layout: a bound on its hold (`analysis.quickhold`).
 
     Counts are over all positions of the lattice. A position counted as held
@@ -192,19 +193,19 @@ class Objective:
     def __call__(self, x) -> float:
         return self.evaluate(x).score
 
-    def evaluate(self, x) -> Estimate:
+    def evaluate(self, x) -> LayoutEstimate:
         nan = math.nan
         n = self.n_positions
         coils = self.space.decode(x)
         if coils is None:
-            return Estimate(SCORE_NOT_PLACED, False, 0.0, n, 0, 0, nan, nan, nan, 0, 0)
+            return LayoutEstimate(SCORE_NOT_PLACED, False, 0.0, n, 0, 0, nan, nan, nan, 0, 0)
         violation = self.space.violation(x)
         assert violation is not None
         if violation > 0:
-            return Estimate(SCORE_COLLIDES + 1e5 * violation, True, violation, n, 0, 0, nan, nan, nan, 0, 0)
+            return LayoutEstimate(SCORE_COLLIDES + 1e5 * violation, True, violation, n, 0, 0, nan, nan, nan, 0, 0)
         return self.estimate(coils)
 
-    def estimate(self, coils: Sequence[CircularCoil]) -> Estimate:
+    def estimate(self, coils: Sequence[CircularCoil]) -> LayoutEstimate:
         """The bound for coils that are placed and do not collide."""
         limits = self.settings.limits
         b = np.zeros((len(coils), len(self.points), 3))
@@ -231,8 +232,9 @@ class Objective:
             over = np.nan_to_num(peak / limits.max_current - 1.0, nan=_EXCESS_CAP)
             return np.clip(over, 0.0, _EXCESS_CAP)
 
-        def scored(score: float, checked: int = 0, short: int = 0) -> Estimate:
-            return Estimate(score, True, 0.0, n, n_held, n_none, worst_power, mean_power, worst_peak, checked, short)
+        def scored(score: float, checked: int = 0, short: int = 0) -> LayoutEstimate:
+            return LayoutEstimate(score, True, 0.0, n, n_held, n_none, worst_power, mean_power, worst_peak,
+                                  checked, short)
 
         if n_none:
             return scored(SCORE_NO_BALANCE + 1e5 * n_none / n)
@@ -317,7 +319,7 @@ class OptimisedLayout:
 
     coils: tuple[CircularCoil, ...]
     x: np.ndarray  # its variables in the search's space
-    estimate: Estimate  # what the search knew of it
+    estimate: LayoutEstimate  # what the search knew of it
     scorecard: Scorecard  # of the hold map of `coils` on the search's lattice
     fine: Scorecard | None  # of the map on the finer lattice (no reserve, no jumps); None if not asked for
     check: LayoutCheck
@@ -334,12 +336,19 @@ class OptimiseResult:
     seconds: float
 
     def beats_reference(self, layout: OptimisedLayout) -> bool | None:
-        """True if `layout` ranks before the reference; None without a reference."""
-        return None if self.reference is None else design_key(layout.scorecard) < design_key(self.reference)
+        """True if `layout` ranks before the reference: it meets more, or it
+        meets the same at a worst-case power lower by more than one part in
+        a thousand (the reference found again by the search does not beat
+        itself). None without a reference."""
+        if self.reference is None:
+            return None
+        met, power = design_key(layout.scorecard)
+        reference_met, reference_power = design_key(self.reference)
+        return met < reference_met or (met == reference_met and power < reference_power * (1 - LEVEL))
 
 
 @dataclass(frozen=True, eq=False)
-class Progress:
+class SearchProgress:
     """Where a search is. `fraction` runs from 0 to 1 over the whole of it."""
 
     stage: str  # "search", "polish" or "score"
@@ -347,7 +356,7 @@ class Progress:
     evaluations: int
     island: int  # 1-based, during "search"; 0 otherwise
     generation: int
-    best: Estimate | None  # of the best layout so far
+    best: LayoutEstimate | None  # of the best layout so far
     coils: tuple[CircularCoil, ...] | None  # that layout
     improved: bool  # True if `best` changed since the last report
 
@@ -410,7 +419,7 @@ def _card_task(args: tuple[tuple[CircularCoil, ...], bool]) -> Scorecard:
 
 def optimise_layout(space: LayoutSpace, target: MagneticSphere, settings: SearchSettings | None = None, *,
                     seeds: Sequence[Sequence[CircularCoil]] = (), reference: Sequence[CircularCoil] | None = None,
-                    progress: Callable[[Progress], None] | None = None,
+                    progress: Callable[[SearchProgress], None] | None = None,
                     should_stop: Callable[[], bool] | None = None) -> OptimiseResult:
     """Search `space` for layouts that hold `target` over the ball-centre
     region, as the module docstring describes.
@@ -467,7 +476,7 @@ def optimise_layout(space: LayoutSpace, target: MagneticSphere, settings: Search
     archive: list[tuple[float, np.ndarray]] = []
     best_score = math.inf
     best_x: np.ndarray | None = None
-    best_estimate: Estimate | None = None
+    best_estimate: LayoutEstimate | None = None
     best_coils: tuple[CircularCoil, ...] | None = None
     reported_score = math.inf
     searching = 0.8 if settings.generations else 0.0
@@ -482,8 +491,8 @@ def optimise_layout(space: LayoutSpace, target: MagneticSphere, settings: Search
             assert best_x is not None
             best_estimate, best_coils = objective.evaluate(best_x), space.decode(best_x)
             reported_score = best_score
-        progress(Progress(stage, min(max(fraction, 0.0), 1.0), evaluations, island, generation, best_estimate,
-                          best_coils, improved))
+        progress(SearchProgress(stage, min(max(fraction, 0.0), 1.0), evaluations, island, generation,
+                                best_estimate, best_coils, improved))
 
     def note(xs: list[np.ndarray], scores: list[float]) -> None:
         nonlocal evaluations, best_score, best_x
