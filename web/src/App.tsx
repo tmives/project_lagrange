@@ -68,8 +68,8 @@ export function App() {
       <Hierarchy />
       <Viewport />
       <aside className="panel right" aria-label="Properties and measurement">
-        <Properties />
         <HoldPanel />
+        <Properties />
         <BallPanel />
         <ProbePanel />
         <AxisProfileChart />

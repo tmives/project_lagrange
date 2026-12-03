@@ -228,6 +228,8 @@ describe("hold: what the panel says", () => {
     expect(formatPower(5.5594)).toBe("5.56");
     expect(formatPower(0.6442)).toBe("0.644");
     expect(formatPower(12.04)).toBe("12.0");
+    expect(formatPower(0.43)).toBe("0.430");
+    expect(formatPower(0)).toBe("0");
     expect(formatCurrentDensity(2.7778e6)).toBe("2.78");
   });
 });

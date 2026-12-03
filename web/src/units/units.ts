@@ -139,10 +139,9 @@ export function formatCurrent(amperes: number): string {
   return Number.isFinite(amperes) ? amperes.toFixed(3) : "—";
 }
 
-/** Power in watts, 3 significant figures above 1 W and to the milliwatt below. */
+/** Power in watts, 3 significant figures (5.56 W, 0.430 W). */
 export function formatPower(watts: number): string {
-  if (!Number.isFinite(watts)) return "—";
-  return Math.abs(watts) >= 1 ? formatSignificant(watts, 3) : trimNumber(watts, 3);
+  return formatSignificant(watts, 3);
 }
 
 /** Current density: A/m^2 inside, A/mm^2 shown. */

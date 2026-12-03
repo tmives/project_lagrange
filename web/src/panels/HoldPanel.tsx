@@ -269,8 +269,10 @@ export function HoldPanel() {
         is. Move the ball to see how the hold changes.
       </p>
 
+      <h3>Ball</h3>
+
       <PositionInput
-        label="Ball"
+        label="Position"
         testId="hold-position"
         value_m={target.position_m}
         onCommit_m={(position_m) => updateTarget({ position_m })}
@@ -303,7 +305,7 @@ export function HoldPanel() {
         />
       </Row>
 
-      <Row label="Ball">
+      <Row label="Moment">
         <div className="segmented" role="group" aria-label="Orientation of the ball in the hold">
           <button
             type="button"
@@ -312,7 +314,7 @@ export function HoldPanel() {
             data-testid="hold-orientation-free"
             onClick={() => updateTarget({ moment_direction: null })}
           >
-            Free to turn
+            Free
           </button>
           <button
             type="button"
@@ -330,7 +332,9 @@ export function HoldPanel() {
           </button>
         </div>
       </Row>
-      {direction !== null && (
+      {direction === null ? (
+        <p className="hint">The ball turns to lie along the field, whatever direction the field has in the hold.</p>
+      ) : (
         <>
           <div className="button-row tight" role="group" aria-label="Commanded direction">
             {DIRECTION_PRESETS.map((p) => (
