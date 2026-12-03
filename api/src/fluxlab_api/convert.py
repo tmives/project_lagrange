@@ -54,7 +54,8 @@ def target_from_engine(target: MagneticSphere) -> S.Target:
 def scene_to_engine(doc: S.Scene) -> EngineScene:
     try:
         lower, upper = (np.array(corner, dtype=float) for corner in doc.workspace.bounds_m)
-        workspace = EngineWorkspace(lower, upper, doc.workspace.grid_spacing_m)
+        workspace = EngineWorkspace(lower, upper, doc.workspace.grid_spacing_m, doc.workspace.ball_clearance_m,
+                                    doc.workspace.coil_keepout_m)
     except ValueError as e:
         raise SceneError(str(e)) from e
     target = None if doc.target is None else target_to_engine(doc.target)
@@ -87,6 +88,8 @@ def scene_from_engine(scene: EngineScene, drive_mode: S.DriveMode | None = None,
         workspace=S.Workspace(
             bounds_m=(tuple(scene.workspace.lower.tolist()), tuple(scene.workspace.upper.tolist())),
             grid_spacing_m=scene.workspace.grid_spacing,
+            ball_clearance_m=scene.workspace.ball_clearance,
+            coil_keepout_m=scene.workspace.coil_keepout,
         ),
         coils=[coil_from_engine(c, i) for c, i in zip(scene.coils, ids, strict=True)],
         drive_mode=drive_mode,

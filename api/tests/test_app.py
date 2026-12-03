@@ -33,8 +33,9 @@ def test_openapi_publishes_the_frame_headers(client):
     doc = client.get("/api/openapi.json").json()
     schemas = doc["components"]["schemas"]
     assert {"Scene", "Coil", "Target", "SliceHeader", "ArrowsHeader", "ForceArrowsHeader", "ForceStats",
-            "TargetProperties", "FieldStats", "ArraySpec", "ProbeResponse"} <= set(schemas)
-    for path in ("/api/compute/slice", "/api/compute/arrows", "/api/compute/force-arrows"):
+            "TargetProperties", "FieldStats", "ArraySpec", "ProbeResponse", "HoldMapHeader", "Scorecard",
+            "ScoreStatistic", "CoilClearance", "WorkspaceRegions"} <= set(schemas)
+    for path in ("/api/compute/slice", "/api/compute/arrows", "/api/compute/force-arrows", "/api/compute/hold-map"):
         ok = doc["paths"][path]["post"]["responses"]["200"]
         assert list(ok["content"]) == ["application/vnd.fluxlab.frame"]
 

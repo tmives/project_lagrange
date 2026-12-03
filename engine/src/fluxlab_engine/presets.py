@@ -19,7 +19,7 @@ Placement conventions:
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -217,7 +217,10 @@ def eight_coil_corners(template: CoilTemplate = DEFAULT_TEMPLATE, workspace: Wor
         for sx, sy in ((1, 1), (-1, 1), (-1, -1), (1, -1)):
             offset = distance * diagonal * [sx, sy, sz]
             name = f"{'X+' if sx > 0 else 'X-'}{'Y+' if sy > 0 else 'Y-'}{level}"
-            coils.append(template.coil(name, ws.center + offset, -offset))
+            coil = template.coil(name, ws.center + offset, -offset)
+            # Renormalising the quaternion of a tilted axis moves its last bit once. Take the
+            # pose a saved scene gives back, so that the preset is equal to its own round trip.
+            coils.append(replace(coil, pose=Pose.from_quat(coil.pose.position, coil.pose.quat_xyzw)))
     # By symmetry the closest pairs include the first coil: its neighbours along X, Y and Z.
     for other in (coils[1], coils[3], coils[4]):
         if not winding_gap(coils[0], other) > 0:

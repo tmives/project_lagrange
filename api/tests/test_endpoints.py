@@ -68,7 +68,7 @@ def test_model_info_states_what_a_force_assumes(client):
 def test_presets_listing(client):
     presets = client.get("/api/presets").json()
     assert [p["id"] for p in presets] == ["single", "opposing-pair", "helmholtz", "anti-helmholtz", "six-coil-cube",
-                                          "coil-above-ball"]
+                                          "eight-coil-corners", "coil-above-ball"]
     cube = presets[4]
     assert cube["drive_modes"] == ["gradient", "uniform_x", "uniform_y", "uniform_z"]
     assert cube["default_drive_mode"] == "gradient"
@@ -76,7 +76,8 @@ def test_presets_listing(client):
 
 
 @pytest.mark.parametrize("preset_id,n_coils", [("single", 1), ("opposing-pair", 2), ("helmholtz", 2),
-                                                ("anti-helmholtz", 2), ("six-coil-cube", 6), ("coil-above-ball", 1)])
+                                                ("anti-helmholtz", 2), ("six-coil-cube", 6),
+                                                ("eight-coil-corners", 8), ("coil-above-ball", 1)])
 def test_presets_are_valid_scenes_in_a_4_inch_workspace(client, preset_id, n_coils):
     scene = client.get(f"/api/presets/{preset_id}").json()
     assert scene["schema_version"] == 1

@@ -31,6 +31,11 @@ class Workspace(WireModel):
 
     bounds_m: tuple[Vec3, Vec3] = Field(description="[lower corner, upper corner]")
     grid_spacing_m: Annotated[Finite, Field(gt=0)]
+    ball_clearance_m: Annotated[Finite, Field(ge=0)] = Field(
+        default=0.003, description="Gap kept between the ball's surface and the faces of the workspace: the "
+                                   "ball's centre stays this plus its radius inside every face")
+    coil_keepout_m: Annotated[Finite, Field(ge=0)] = Field(
+        default=0.005, description="Margin around the workspace that no winding should enter")
 
 
 class CoilGeometry(WireModel):

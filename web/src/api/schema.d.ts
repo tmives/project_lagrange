@@ -79,6 +79,39 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/compute/hold-map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Compute Hold Map
+         * @description The hold solve with the ball's centre at every node of a lattice in the ball-centre region, as a binary frame.
+         *
+         *     Per node: whether the ball is held within the limits, the peak current,
+         *     the total copper power, the fall-away time constant, |B| at the ball and,
+         *     if asked for, the force reserve. The header carries the scorecard: the
+         *     worst and the median of each over the nodes, the counts, and the flags of
+         *     a layout that does not hold everywhere. A slice lattice gives a map to
+         *     draw; a volume lattice gives the scorecard of the layout.
+         *
+         *     Each node is the best hold found there, continued from a neighbouring
+         *     node so that the sign of the currents does not flicker, and neighbouring
+         *     nodes between which the best hold changes solution branch are flagged.
+         *     The scene's coil currents and the ball's position do not affect the
+         *     result. If the client closes the connection, the computation stops.
+         */
+        post: operations["compute_hold_map_api_compute_hold_map_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/compute/slice": {
         parameters: {
             query?: never;
@@ -151,7 +184,7 @@ export interface paths {
         };
         /**
          * Model
-         * @description Assumptions and accuracy statement behind every field value, every force on the ball and every hold.
+         * @description Assumptions and accuracy statement behind every field value, force on the ball, hold and map of the hold.
          */
         get: operations["model_api_model_get"];
         put?: never;
@@ -313,6 +346,31 @@ export interface paths {
          *     it to see the field of the hold.
          */
         post: operations["solve_hold_api_solve_hold_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workspace/regions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Workspace Regions
+         * @description The ball-centre region and the coil keep-out of the scene's workspace, and each coil's clearance to the keep-out.
+         *
+         *     The ball-centre region is the workspace shrunk on every face by the
+         *     ball's radius plus the workspace's ball clearance; maps of the hold and
+         *     the scorecard sample it. The keep-out is the workspace grown by its
+         *     keep-out margin. A winding inside the keep-out is reported, not rejected.
+         */
+        post: operations["workspace_regions_api_workspace_regions_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -543,6 +601,18 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+        };
+        /** CoilClearance */
+        CoilClearance: {
+            /**
+             * Clearance M
+             * @description Distance from the winding to the coil keep-out; negative: the winding is that deep inside it
+             */
+            clearance_m: number;
+            /** Coil Id */
+            coil_id: string;
+            /** Inside Keepout */
+            inside_keepout: boolean;
         };
         /**
          * CoilCopper
@@ -1089,6 +1159,113 @@ export interface components {
             min_field_T: number;
         };
         /**
+         * HoldMapHeader
+         * @description JSON header of a binary hold-map frame (see `fluxlab_api.encoding`).
+         *
+         *     Arrays, one entry per node in C order of `shape`: `points_m` float32
+         *     [n, 3], the ball's centre; `status` uint8 [n], an index into
+         *     `status_names`; `flags` uint8 [n] with bit 0 = held only with a coil at
+         *     the current limit, bit 1 = reduced accuracy and bit 2 = the best hold
+         *     changes solution branch between this node and a neighbour; and float32
+         *     [n] each, NaN where there is no value: `peak_current_A` (over the limit:
+         *     the least peak current found that balances), `total_power_W`,
+         *     `time_constant_ms`, `B_mag_T`, `reserve_N` and `frozen_reserve_N` (held
+         *     nodes where the reserve was evaluated).
+         */
+        HoldMapHeader: {
+            /**
+             * Active Coil Ids
+             * @description Coils the solve used
+             */
+            active_coil_ids: string[];
+            /** Arrays */
+            arrays: components["schemas"]["ArraySpec"][];
+            /** @description The box the nodes span: the region, or its cut by the slice plane */
+            bounds_m: components["schemas"]["Bounds"];
+            compute: components["schemas"]["FieldCompute"];
+            /** Keepout */
+            keepout: components["schemas"]["CoilClearance"][];
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "hold_map";
+            /** Lattice */
+            lattice: components["schemas"]["RegionSlice"] | components["schemas"]["RegionVolume"];
+            limits: components["schemas"]["HoldLimits"];
+            /**
+             * Orientation
+             * @enum {string}
+             */
+            orientation: "free" | "commanded";
+            /** @description The ball-centre region */
+            region_m: components["schemas"]["Bounds"];
+            /** Reserve Stride */
+            reserve_stride: number;
+            scorecard: components["schemas"]["Scorecard"];
+            /**
+             * Shape
+             * @description [n_z, n_y, n_x]; 1 along the normal of a slice
+             */
+            shape: number[];
+            /**
+             * Spacing M
+             * @description Distance between neighbouring nodes along X, Y and Z; 0 across a slice
+             */
+            spacing_m: [
+                number,
+                number,
+                number
+            ];
+            /** Status Names */
+            status_names: ("feasible" | "over_current" | "no_balance" | "touches_winding")[];
+            target: components["schemas"]["TargetProperties"];
+        };
+        /**
+         * HoldMapRequest
+         * @description Solve the hold with the ball's centre at every node of a lattice in the ball-centre region.
+         *
+         *     The nodes include the faces of the region. The scene's enabled coils are
+         *     used, with their polarity; their currents and the ball's position are not.
+         */
+        HoldMapRequest: {
+            /**
+             * Detect Jumps
+             * @description Flag neighbouring nodes between which the best hold changes solution branch
+             * @default true
+             */
+            detect_jumps: boolean;
+            /** Lattice */
+            lattice: components["schemas"]["RegionSlice"] | components["schemas"]["RegionVolume"];
+            limits?: components["schemas"]["HoldLimits"];
+            /**
+             * Reserve
+             * @description Also evaluate the force reserve (the slowest part)
+             * @default false
+             */
+            reserve: boolean;
+            /**
+             * Reserve Count
+             * @description Directions the reserve is evaluated on: the axes, plus the corner diagonals, plus the edge diagonals
+             * @default 6
+             * @enum {integer}
+             */
+            reserve_count: 6 | 14 | 26;
+            /**
+             * Reserve Requirement
+             * @description Reserve a hold must have in every direction, as a multiple of the ball's weight
+             * @default 0.5
+             */
+            reserve_requirement: number;
+            /**
+             * Reserve Stride
+             * @description Evaluate the reserve at every n-th node along each axis, counted from the first
+             * @default 1
+             */
+            reserve_stride: number;
+            scene: components["schemas"]["Scene"];
+        };
+        /**
          * HoldRequest
          * @description Solve for the currents that hold the scene's ball where it is.
          *
@@ -1343,6 +1520,11 @@ export interface components {
              */
             copper_resistivity_ohm_m: number;
             default_hold_limits: components["schemas"]["HoldLimits"];
+            /**
+             * Default Reserve Requirement
+             * @description Force reserve a hold should have in every direction, as a multiple of the ball's weight
+             */
+            default_reserve_requirement: number;
             /** @description The default ball, at the origin */
             default_target: components["schemas"]["Target"];
             /**
@@ -1368,6 +1550,13 @@ export interface components {
             hold_assumptions: components["schemas"]["AssumptionInfo"][];
             /** Hold Statement */
             hold_statement: string;
+            /**
+             * Map Assumptions
+             * @description What is assumed, on top of the above, when a map of the hold or a scorecard is shown
+             */
+            map_assumptions: components["schemas"]["AssumptionInfo"][];
+            /** Map Statement */
+            map_statement: string;
             quadrature: components["schemas"]["QuadratureInfo"];
             /**
              * Reduced Accuracy Fraction
@@ -1554,6 +1743,59 @@ export interface components {
              */
             tolerance: number;
         };
+        /**
+         * RegionSlice
+         * @description Nodes on the cut of the ball-centre region by a plane normal to a world axis.
+         */
+        RegionSlice: {
+            /**
+             * Counts
+             * @description Nodes along the two in-plane axes, in the order X, Y, Z with the normal left out
+             */
+            counts: [
+                number,
+                number
+            ];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "slice";
+            /**
+             * Normal
+             * @enum {string}
+             */
+            normal: "x" | "y" | "z";
+            /**
+             * Offset M
+             * @description World coordinate of the plane along its normal
+             */
+            offset_m: number;
+        };
+        /**
+         * RegionVolume
+         * @description Nodes throughout the ball-centre region.
+         */
+        RegionVolume: {
+            /**
+             * Counts
+             * @description Nodes along X, Y and Z
+             */
+            counts: [
+                number,
+                number,
+                number
+            ];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "volume";
+        };
+        /** RegionsRequest */
+        RegionsRequest: {
+            scene: components["schemas"]["Scene"];
+        };
         /** Scene */
         Scene: {
             /** Coils */
@@ -1571,6 +1813,127 @@ export interface components {
             /** @description The magnetic ball the coils act on; null: the scene has none */
             target?: components["schemas"]["Target"] | null;
             workspace: components["schemas"]["Workspace"];
+        };
+        /**
+         * ScoreStatistic
+         * @description Worst and median of one quantity over the positions that have it; null if none has.
+         */
+        ScoreStatistic: {
+            /** Best */
+            best: number | null;
+            /**
+             * Count
+             * @description Positions the figures are taken over
+             */
+            count: number;
+            /** Median */
+            median: number | null;
+            /** Worst */
+            worst: number | null;
+            /**
+             * Worst Position M
+             * @description Ball-centre position of the worst value
+             */
+            worst_position_m: [
+                number,
+                number,
+                number
+            ] | null;
+        };
+        /**
+         * Scorecard
+         * @description A layout's hold over a lattice of ball-centre positions, reduced to a few figures.
+         *
+         *     A position where the ball balances only above the current limit is not
+         *     held. It still enters `power_W`, with the least power found ignoring the
+         *     limit, and `peak_current_A`, with the least peak current found that
+         *     balances there: `peak_current_A.worst` is the limit the layout would need
+         *     to hold everywhere sampled. `time_constant_ms` and `B_mag_T` are over the
+         *     same positions; `reserve_N` and `frozen_reserve_N` over the held
+         *     positions where the reserve was evaluated.
+         */
+        Scorecard: {
+            /** @description |B| at the ball; worst = smallest */
+            B_mag_T: components["schemas"]["ScoreStatistic"];
+            /**
+             * Coverage
+             * @description Share of the positions held within the limits
+             */
+            coverage: number;
+            /**
+             * Flags
+             * @description What keeps the layout from holding everywhere within the limits, with the reserve, clear of the keep-out. A flagged layout is still ranked
+             */
+            flags: ("no_balance" | "touches_winding" | "over_current" | "reserve_short" | "inside_keepout")[];
+            /** @description Force reserve with the ball's direction frozen; worst = smallest */
+            frozen_reserve_N: components["schemas"]["ScoreStatistic"];
+            /** Full Coverage */
+            full_coverage: boolean;
+            /**
+             * N Feasible
+             * @description Held within the limits
+             */
+            n_feasible: number;
+            /** N Jump Pairs */
+            n_jump_pairs: number;
+            /**
+             * N Jump Positions
+             * @description Positions next to which the best hold changes solution branch
+             */
+            n_jump_positions: number;
+            /**
+             * N Limit Active
+             * @description Of those, held only with a coil at the current limit
+             */
+            n_limit_active: number;
+            /** N No Balance */
+            n_no_balance: number;
+            /**
+             * N Over Current
+             * @description A balance exists; none was found within the current limit
+             */
+            n_over_current: number;
+            /**
+             * N Pairs
+             * @description Pairs of neighbouring positions that both have a balance
+             */
+            n_pairs: number;
+            /** N Positions */
+            n_positions: number;
+            /** N Reduced Accuracy */
+            n_reduced_accuracy: number;
+            /**
+             * N Reserve Short
+             * @description Held positions whose reserve is below the requirement
+             */
+            n_reserve_short: number;
+            /** N Touches Winding */
+            n_touches_winding: number;
+            /**
+             * Objective W
+             * @description What a layout is ranked on, smaller is better: the worst-case power. Null if some position has no balance at all
+             */
+            objective_W: number | null;
+            /** @description Largest |current| of a coil; worst = largest */
+            peak_current_A: components["schemas"]["ScoreStatistic"];
+            /** @description Total copper power; worst = largest */
+            power_W: components["schemas"]["ScoreStatistic"];
+            /** @description Force reserve counting the ball's turning; worst = smallest */
+            reserve_N: components["schemas"]["ScoreStatistic"];
+            /**
+             * Reserve Count
+             * @description Directions the reserve was evaluated on; 0 if it was not
+             */
+            reserve_count: number;
+            /**
+             * Reserve Met
+             * @description Null if no reserve was evaluated
+             */
+            reserve_met: boolean | null;
+            /** Reserve Requirement N */
+            reserve_requirement_N: number;
+            /** @description Fall-away time constant; worst = shortest */
+            time_constant_ms: components["schemas"]["ScoreStatistic"];
         };
         /**
          * SliceHeader
@@ -1795,6 +2158,12 @@ export interface components {
          */
         Workspace: {
             /**
+             * Ball Clearance M
+             * @description Gap kept between the ball's surface and the faces of the workspace: the ball's centre stays this plus its radius inside every face
+             * @default 0.003
+             */
+            ball_clearance_m: number;
+            /**
              * Bounds M
              * @description [lower corner, upper corner]
              */
@@ -1810,8 +2179,33 @@ export interface components {
                     number
                 ]
             ];
+            /**
+             * Coil Keepout M
+             * @description Margin around the workspace that no winding should enter
+             * @default 0.005
+             */
+            coil_keepout_m: number;
             /** Grid Spacing M */
             grid_spacing_m: number;
+        };
+        /**
+         * WorkspaceRegions
+         * @description The two regions derived from the workspace, and where the coils stand against the keep-out.
+         */
+        WorkspaceRegions: {
+            /** @description Where the ball's centre may be: the workspace shrunk by the ball's radius plus the ball clearance. Null if the scene has no ball or the workspace leaves no room */
+            ball_centre_region_m: components["schemas"]["Bounds"] | null;
+            /**
+             * Ball Centre Region Missing
+             * @description Why `ball_centre_region_m` is null, if it is
+             */
+            ball_centre_region_missing: string | null;
+            /** Coils */
+            coils: components["schemas"]["CoilClearance"][];
+            /** Inside Keepout Coil Ids */
+            inside_keepout_coil_ids: string[];
+            /** @description The workspace grown by the keep-out margin: no winding should enter */
+            keepout_m: components["schemas"]["Bounds"];
         };
     };
     responses: never;
@@ -1902,6 +2296,39 @@ export interface operations {
         };
         responses: {
             /** @description Binary frame: JSON `ForceArrowsHeader` followed by float32/uint8 arrays (see fluxlab_api.encoding) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.fluxlab.frame": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    compute_hold_map_api_compute_hold_map_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HoldMapRequest"];
+            };
+        };
+        responses: {
+            /** @description Binary frame: JSON `HoldMapHeader` followed by float32/uint8 arrays (see fluxlab_api.encoding) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2232,6 +2659,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HoldResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    workspace_regions_api_workspace_regions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegionsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceRegions"];
                 };
             };
             /** @description Validation Error */

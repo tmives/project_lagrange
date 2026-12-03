@@ -7,7 +7,13 @@ import fluxlab_api
 import fluxlab_engine
 from fluxlab_api import schema as S
 from fluxlab_api.convert import target_from_engine
-from fluxlab_engine import COPPER_RESISTIVITY_20C, DEFAULT_GRAVITY, HoldLimits, MagneticSphere
+from fluxlab_engine import (
+    COPPER_RESISTIVITY_20C,
+    DEFAULT_GRAVITY,
+    DEFAULT_RESERVE_REQUIREMENT,
+    HoldLimits,
+    MagneticSphere,
+)
 from fluxlab_engine import assumptions as A
 from fluxlab_engine.fields.biot_savart import DEFAULT_DISCRETIZATION
 from fluxlab_engine.fields.magpylib_kernel import DEFAULT_BACKEND
@@ -23,7 +29,7 @@ def health() -> S.Health:
 
 @router.get("/model")
 def model() -> S.ModelInfo:
-    """Assumptions and accuracy statement behind every field value, every force on the ball and every hold."""
+    """Assumptions and accuracy statement behind every field value, force on the ball, hold and map of the hold."""
     return S.ModelInfo(
         assumptions=[S.AssumptionInfo(id=a.id, statement=a.statement, breaks_when=a.breaks_when)
                      for a in A.ASSUMPTIONS],
@@ -43,4 +49,8 @@ def model() -> S.ModelInfo:
         hold_statement=A.HOLD_STATEMENT,
         default_hold_limits=S.HoldLimits(max_current_A=HoldLimits().max_current, min_field_T=HoldLimits().min_field),
         copper_resistivity_ohm_m=COPPER_RESISTIVITY_20C,
+        map_assumptions=[S.AssumptionInfo(id=a.id, statement=a.statement, breaks_when=a.breaks_when)
+                         for a in A.MAP_ASSUMPTIONS],
+        map_statement=A.MAP_STATEMENT,
+        default_reserve_requirement=DEFAULT_RESERVE_REQUIREMENT,
     )
