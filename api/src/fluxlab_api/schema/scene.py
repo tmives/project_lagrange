@@ -56,12 +56,39 @@ class Coil(WireModel):
     drive: CoilDrive
 
 
+Positive = Annotated[Finite, Field(gt=0)]
+
+
+class Target(WireModel):
+    """The magnetic ball the coils act on: a uniformly magnetised sphere.
+
+    Its dipole moment is `remanence_T` x volume / mu0 and its mass is
+    `density_kg_m3` x volume, unless a measured value is given.
+    """
+
+    name: Annotated[str, Field(max_length=120)] = "Ball"
+    position_m: Vec3 = Field(description="Centre of the sphere")
+    diameter_m: Positive
+    remanence_T: Positive = Field(description="Remanence Br of the magnet material")
+    density_kg_m3: Positive
+    moment_A_m2: Positive | None = Field(
+        default=None, description="Measured dipole moment; replaces the value from remanence and volume")
+    mass_kg: Positive | None = Field(
+        default=None, description="Measured mass; replaces the value from density and volume")
+    moment_direction: Vec3 | None = Field(
+        default=None,
+        description="Direction of the moment (south to north pole) in the world frame, any length; "
+                    "null: the sphere is free to turn and its moment lies along B")
+
+
 class Scene(WireModel):
     schema_version: Literal[1]
     workspace: Workspace
     coils: Annotated[list[Coil], Field(max_length=MAX_COILS)]
     drive_mode: DriveMode | None = Field(
         default=None, description="Set for arrangements that offer drive modes (the six-coil cube)")
+    target: Target | None = Field(
+        default=None, description="The magnetic ball the coils act on; null: the scene has none")
 
     @model_validator(mode="after")
     def _unique_coil_ids(self) -> Scene:

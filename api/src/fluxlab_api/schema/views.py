@@ -70,6 +70,13 @@ class ArrowsRequest(WireModel):
         return self
 
 
+class ForceArrowsRequest(ArrowsRequest):
+    """Force on the scene's ball, with its centre at each point of a lattice."""
+
+    quantity: Literal["net", "magnetic"] = Field(
+        default="net", description="net: magnetic force plus weight; magnetic: the coils' force alone")
+
+
 class BoreSeeds(WireModel):
     """Seeds spread evenly over the bore mid-planes of the contributing coils:
     the flux each coil links, whatever the arrangement."""

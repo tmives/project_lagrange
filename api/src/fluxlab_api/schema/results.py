@@ -8,7 +8,7 @@ from typing import Literal
 
 from pydantic import Field
 
-from fluxlab_api.schema.scene import DriveMode, Vec3, WireModel
+from fluxlab_api.schema.scene import DriveMode, Target, Vec3, WireModel
 from fluxlab_api.schema.views import Bounds, Box, Plane, Seeds
 
 
@@ -31,9 +31,17 @@ class QuadratureInfo(WireModel):
     max_order: int
 
 
+Mat3 = tuple[Vec3, Vec3, Vec3]
+
+
 class ModelInfo(WireModel):
     assumptions: list[AssumptionInfo]
     result_statement: str
+    target_assumptions: list[AssumptionInfo] = Field(
+        description="What is assumed, on top of `assumptions`, when a force or torque on the ball is shown")
+    force_statement: str
+    gravity_m_s2: Vec3 = Field(description="Gravitational acceleration in the world frame")
+    default_target: Target = Field(description="The default ball, at the origin")
     accuracy_target: float = Field(description="Relative accuracy target for unflagged values")
     reduced_accuracy_fraction: float = Field(
         description="Values within this fraction of a winding dimension of the copper are flagged")
@@ -50,11 +58,51 @@ class PresetInfo(WireModel):
     default_drive_mode: DriveMode | None
 
 
+class TargetProperties(WireModel):
+    """What follows from the ball's description."""
+
+    radius_m: float
+    moment_A_m2: float = Field(description="Magnitude of the dipole moment")
+    mass_kg: float
+    weight_N: Vec3 = Field(description="Weight as a force vector in the world frame")
+    weight_mag_N: float
+    lift_gradient_T_per_m: float = Field(
+        description="Field gradient along the moment whose force equals the weight")
+    orientation: Literal["free", "fixed"] = Field(
+        description="free: the moment lies along B at the ball; fixed: it holds the direction given")
+
+
+class TargetForces(WireModel):
+    """Force and torque on the scene's ball with its centre at each probe point.
+
+    Null where there is no value: at points where the ball would touch a
+    winding, and, for the forces and the moment of a ball that is free to
+    turn, at a field null, where it has no direction.
+    """
+
+    properties: TargetProperties
+    moment_A_m2: list[Vec3 | None] = Field(description="Dipole moment vector of the ball at each point")
+    force_N: list[Vec3 | None] = Field(description="Magnetic force of the active coils")
+    net_force_N: list[Vec3 | None] = Field(description="Magnetic force plus weight")
+    torque_N_m: list[Vec3 | None]
+    per_coil_force_N: dict[str, list[Vec3 | None]] = Field(
+        description="Each coil's share of `force_N`, keyed by coil id, for the moment the ball has in the "
+                    "combined field; the shares add up to `force_N`")
+    touches_winding: list[bool] = Field(description="True: the ball would touch a winding; no value")
+    reduced_accuracy: list[bool] = Field(description="True: close to the copper; below the accuracy target")
+    orientation_undefined: list[bool] = Field(
+        description="True: a ball that is free to turn has no direction here (field null); no force")
+
+
 class ProbeResponse(WireModel):
     units: Literal["T"]
     points_m: list[Vec3]
     B_T: list[Vec3 | None] = Field(description="Total field per point; null where the point is inside a winding")
     B_mag_T: list[float | None]
+    grad_B_T_per_m: list[Mat3 | None] = Field(
+        description="Gradient of the total field per point, entry [i][j] = dB_i/dx_j; symmetric and trace-free; "
+                    "null where the point is inside a winding")
+    target: TargetForces | None = Field(description="Force on the scene's ball; null if the scene has none")
     per_coil_T: dict[str, list[Vec3 | None]] = Field(
         description="Contribution of each coil, keyed by coil id; null where the point is inside a winding")
     active_coil_ids: list[str] = Field(description="Enabled coils; empty means there are no active sources")
@@ -130,6 +178,40 @@ class ArrowsHeader(WireModel):
     spacing_m: float = Field(description="Smallest distance between neighbouring samples")
     active_coil_ids: list[str] = Field(description="Coils summed into this result; empty means no active sources")
     stats: FieldStats
+    compute: FieldCompute
+    arrays: list[ArraySpec]
+
+
+class ForceStats(WireModel):
+    F_mag_min_N: float | None = Field(description="Minimum |F| over valid samples; null if there are none")
+    F_mag_max_N: float | None
+    n_valid: int
+    n_touching_winding: int
+    n_reduced_accuracy: int
+    n_orientation_undefined: int
+
+
+class ForceArrowsHeader(WireModel):
+    """JSON header of a binary force-arrow frame (see `fluxlab_api.encoding`).
+
+    Arrays, one entry per sample in C order of `shape`: `points_m` float32
+    [n, 3], the ball's centre; `F_N` float32 [n, 3] and `F_mag_N` float32
+    [n], the force on the ball there; and `mask` uint8 [n] with bit 0 = the
+    ball would touch a winding (no value), bit 1 = reduced accuracy and bit
+    2 = the ball has no direction there (field null; no value).
+    """
+
+    kind: Literal["force_arrows"]
+    units: Literal["N"]
+    quantity: Literal["net", "magnetic"] = Field(
+        description="net: magnetic force plus weight; magnetic: the coils' force alone")
+    plane: Plane | None = Field(description="The sampled plane, or null for a box")
+    box: Box | None = Field(description="The sampled box, or null for a plane")
+    shape: list[int] = Field(description="[n_v, n_u] on a plane, [n_z, n_y, n_x] in a box")
+    spacing_m: float = Field(description="Smallest distance between neighbouring samples")
+    active_coil_ids: list[str] = Field(description="Coils summed into this result; empty means no active sources")
+    target: TargetProperties
+    stats: ForceStats
     compute: FieldCompute
     arrays: list[ArraySpec]
 

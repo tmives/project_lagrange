@@ -1,7 +1,8 @@
 """Wire-format schema (Pydantic). SI only.
 
 Every key that carries a physical quantity ends in its unit (`_m`, `_A`,
-`_T`, `_ms`), so a unit mistake at the API boundary is visible in review.
+`_T`, `_ms`, `_N`, `_N_m`, `_T_per_m`, `_A_m2`, `_kg`, `_kg_m3`, `_m_s2`),
+so a unit mistake at the API boundary is visible in review.
 """
 
 from fluxlab_api.schema.results import (
@@ -14,6 +15,8 @@ from fluxlab_api.schema.results import (
     FieldLinesHeader,
     FieldLineStats,
     FieldStats,
+    ForceArrowsHeader,
+    ForceStats,
     Health,
     LineEndName,
     ModelInfo,
@@ -22,8 +25,19 @@ from fluxlab_api.schema.results import (
     QuadratureInfo,
     SeedStatusName,
     SliceHeader,
+    TargetForces,
+    TargetProperties,
 )
-from fluxlab_api.schema.scene import SCHEMA_VERSION, Coil, CoilDrive, CoilGeometry, DriveMode, Scene, Workspace
+from fluxlab_api.schema.scene import (
+    SCHEMA_VERSION,
+    Coil,
+    CoilDrive,
+    CoilGeometry,
+    DriveMode,
+    Scene,
+    Target,
+    Workspace,
+)
 from fluxlab_api.schema.views import (
     ArrowsRequest,
     AxisProfileRequest,
@@ -33,6 +47,7 @@ from fluxlab_api.schema.views import (
     BoxSeeds,
     DriveModeRequest,
     FieldLinesRequest,
+    ForceArrowsRequest,
     Plane,
     PlaneSeeds,
     PointSeeds,
@@ -64,6 +79,9 @@ __all__ = [
     "FieldLinesHeader",
     "FieldLinesRequest",
     "FieldStats",
+    "ForceArrowsHeader",
+    "ForceArrowsRequest",
+    "ForceStats",
     "Health",
     "LineEndName",
     "ModelInfo",
@@ -79,5 +97,8 @@ __all__ = [
     "Seeds",
     "SliceHeader",
     "SliceRequest",
+    "Target",
+    "TargetForces",
+    "TargetProperties",
     "Workspace",
 ]

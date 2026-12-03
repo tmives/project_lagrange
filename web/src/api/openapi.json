@@ -1017,6 +1017,221 @@
         "title": "FieldStats",
         "type": "object"
       },
+      "ForceArrowsHeader": {
+        "additionalProperties": false,
+        "description": "JSON header of a binary force-arrow frame (see `fluxlab_api.encoding`).\n\nArrays, one entry per sample in C order of `shape`: `points_m` float32\n[n, 3], the ball's centre; `F_N` float32 [n, 3] and `F_mag_N` float32\n[n], the force on the ball there; and `mask` uint8 [n] with bit 0 = the\nball would touch a winding (no value), bit 1 = reduced accuracy and bit\n2 = the ball has no direction there (field null; no value).",
+        "properties": {
+          "active_coil_ids": {
+            "description": "Coils summed into this result; empty means no active sources",
+            "items": {
+              "type": "string"
+            },
+            "title": "Active Coil Ids",
+            "type": "array"
+          },
+          "arrays": {
+            "items": {
+              "$ref": "#/components/schemas/ArraySpec"
+            },
+            "title": "Arrays",
+            "type": "array"
+          },
+          "box": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Box"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The sampled box, or null for a plane"
+          },
+          "compute": {
+            "$ref": "#/components/schemas/FieldCompute"
+          },
+          "kind": {
+            "const": "force_arrows",
+            "title": "Kind",
+            "type": "string"
+          },
+          "plane": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Plane"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The sampled plane, or null for a box"
+          },
+          "quantity": {
+            "description": "net: magnetic force plus weight; magnetic: the coils' force alone",
+            "enum": [
+              "net",
+              "magnetic"
+            ],
+            "title": "Quantity",
+            "type": "string"
+          },
+          "shape": {
+            "description": "[n_v, n_u] on a plane, [n_z, n_y, n_x] in a box",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Shape",
+            "type": "array"
+          },
+          "spacing_m": {
+            "description": "Smallest distance between neighbouring samples",
+            "title": "Spacing M",
+            "type": "number"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/ForceStats"
+          },
+          "target": {
+            "$ref": "#/components/schemas/TargetProperties"
+          },
+          "units": {
+            "const": "N",
+            "title": "Units",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "units",
+          "quantity",
+          "plane",
+          "box",
+          "shape",
+          "spacing_m",
+          "active_coil_ids",
+          "target",
+          "stats",
+          "compute",
+          "arrays"
+        ],
+        "title": "ForceArrowsHeader",
+        "type": "object"
+      },
+      "ForceArrowsRequest": {
+        "additionalProperties": false,
+        "description": "Force on the scene's ball, with its centre at each point of a lattice.",
+        "properties": {
+          "box": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Box"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Sample a 3D lattice; exclusive with `plane`"
+          },
+          "coil_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Restrict the field to these coils (per-coil view); null means all enabled coils",
+            "title": "Coil Ids"
+          },
+          "plane": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Plane"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Sample a planar grid; exclusive with `box`"
+          },
+          "quantity": {
+            "default": "net",
+            "description": "net: magnetic force plus weight; magnetic: the coils' force alone",
+            "enum": [
+              "net",
+              "magnetic"
+            ],
+            "title": "Quantity",
+            "type": "string"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/Scene"
+          }
+        },
+        "required": [
+          "scene"
+        ],
+        "title": "ForceArrowsRequest",
+        "type": "object"
+      },
+      "ForceStats": {
+        "additionalProperties": false,
+        "properties": {
+          "F_mag_max_N": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "F Mag Max N"
+          },
+          "F_mag_min_N": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Minimum |F| over valid samples; null if there are none",
+            "title": "F Mag Min N"
+          },
+          "n_orientation_undefined": {
+            "title": "N Orientation Undefined",
+            "type": "integer"
+          },
+          "n_reduced_accuracy": {
+            "title": "N Reduced Accuracy",
+            "type": "integer"
+          },
+          "n_touching_winding": {
+            "title": "N Touching Winding",
+            "type": "integer"
+          },
+          "n_valid": {
+            "title": "N Valid",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "F_mag_min_N",
+          "F_mag_max_N",
+          "n_valid",
+          "n_touching_winding",
+          "n_reduced_accuracy",
+          "n_orientation_undefined"
+        ],
+        "title": "ForceStats",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -1080,10 +1295,36 @@
             "title": "Assumptions",
             "type": "array"
           },
+          "default_target": {
+            "$ref": "#/components/schemas/Target",
+            "description": "The default ball, at the origin"
+          },
           "field_line_accuracy_target": {
             "description": "Relative accuracy target of the tabulated field that field lines are traced on",
             "title": "Field Line Accuracy Target",
             "type": "number"
+          },
+          "force_statement": {
+            "title": "Force Statement",
+            "type": "string"
+          },
+          "gravity_m_s2": {
+            "description": "Gravitational acceleration in the world frame",
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Gravity M S2",
+            "type": "array"
           },
           "quadrature": {
             "$ref": "#/components/schemas/QuadratureInfo"
@@ -1096,11 +1337,23 @@
           "result_statement": {
             "title": "Result Statement",
             "type": "string"
+          },
+          "target_assumptions": {
+            "description": "What is assumed, on top of `assumptions`, when a force or torque on the ball is shown",
+            "items": {
+              "$ref": "#/components/schemas/AssumptionInfo"
+            },
+            "title": "Target Assumptions",
+            "type": "array"
           }
         },
         "required": [
           "assumptions",
           "result_statement",
+          "target_assumptions",
+          "force_statement",
+          "gravity_m_s2",
+          "default_target",
           "accuracy_target",
           "reduced_accuracy_fraction",
           "quadrature",
@@ -1406,6 +1659,73 @@
             "title": "Active Coil Ids",
             "type": "array"
           },
+          "grad_B_T_per_m": {
+            "description": "Gradient of the total field per point, entry [i][j] = dB_i/dx_j; symmetric and trace-free; null where the point is inside a winding",
+            "items": {
+              "anyOf": [
+                {
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "prefixItems": [
+                    {
+                      "maxItems": 3,
+                      "minItems": 3,
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "type": "array"
+                    },
+                    {
+                      "maxItems": 3,
+                      "minItems": 3,
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "type": "array"
+                    },
+                    {
+                      "maxItems": 3,
+                      "minItems": 3,
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "type": "array"
+                    }
+                  ],
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Grad B T Per M",
+            "type": "array"
+          },
           "inside_winding": {
             "description": "True: the point is inside a winding and has no value",
             "items": {
@@ -1473,6 +1793,17 @@
             "title": "Reduced Accuracy",
             "type": "array"
           },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TargetForces"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Force on the scene's ball; null if the scene has none"
+          },
           "units": {
             "const": "T",
             "title": "Units",
@@ -1484,6 +1815,8 @@
           "points_m",
           "B_T",
           "B_mag_T",
+          "grad_B_T_per_m",
+          "target",
           "per_coil_T",
           "active_coil_ids",
           "inside_winding",
@@ -1546,6 +1879,17 @@
             "const": 1,
             "title": "Schema Version",
             "type": "integer"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Target"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The magnetic ball the coils act on; null: the scene has none"
           },
           "workspace": {
             "$ref": "#/components/schemas/Workspace"
@@ -1649,6 +1993,365 @@
           "plane"
         ],
         "title": "SliceRequest",
+        "type": "object"
+      },
+      "Target": {
+        "additionalProperties": false,
+        "description": "The magnetic ball the coils act on: a uniformly magnetised sphere.\n\nIts dipole moment is `remanence_T` x volume / mu0 and its mass is\n`density_kg_m3` x volume, unless a measured value is given.",
+        "properties": {
+          "density_kg_m3": {
+            "exclusiveMinimum": 0.0,
+            "title": "Density Kg M3",
+            "type": "number"
+          },
+          "diameter_m": {
+            "exclusiveMinimum": 0.0,
+            "title": "Diameter M",
+            "type": "number"
+          },
+          "mass_kg": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Measured mass; replaces the value from density and volume",
+            "title": "Mass Kg"
+          },
+          "moment_A_m2": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Measured dipole moment; replaces the value from remanence and volume",
+            "title": "Moment A M2"
+          },
+          "moment_direction": {
+            "anyOf": [
+              {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Direction of the moment (south to north pole) in the world frame, any length; null: the sphere is free to turn and its moment lies along B",
+            "title": "Moment Direction"
+          },
+          "name": {
+            "default": "Ball",
+            "maxLength": 120,
+            "title": "Name",
+            "type": "string"
+          },
+          "position_m": {
+            "description": "Centre of the sphere",
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Position M",
+            "type": "array"
+          },
+          "remanence_T": {
+            "description": "Remanence Br of the magnet material",
+            "exclusiveMinimum": 0.0,
+            "title": "Remanence T",
+            "type": "number"
+          }
+        },
+        "required": [
+          "position_m",
+          "diameter_m",
+          "remanence_T",
+          "density_kg_m3"
+        ],
+        "title": "Target",
+        "type": "object"
+      },
+      "TargetForces": {
+        "additionalProperties": false,
+        "description": "Force and torque on the scene's ball with its centre at each probe point.\n\nNull where there is no value: at points where the ball would touch a\nwinding, and, for the forces and the moment of a ball that is free to\nturn, at a field null, where it has no direction.",
+        "properties": {
+          "force_N": {
+            "description": "Magnetic force of the active coils",
+            "items": {
+              "anyOf": [
+                {
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Force N",
+            "type": "array"
+          },
+          "moment_A_m2": {
+            "description": "Dipole moment vector of the ball at each point",
+            "items": {
+              "anyOf": [
+                {
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Moment A M2",
+            "type": "array"
+          },
+          "net_force_N": {
+            "description": "Magnetic force plus weight",
+            "items": {
+              "anyOf": [
+                {
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Net Force N",
+            "type": "array"
+          },
+          "orientation_undefined": {
+            "description": "True: a ball that is free to turn has no direction here (field null); no force",
+            "items": {
+              "type": "boolean"
+            },
+            "title": "Orientation Undefined",
+            "type": "array"
+          },
+          "per_coil_force_N": {
+            "additionalProperties": {
+              "items": {
+                "anyOf": [
+                  {
+                    "maxItems": 3,
+                    "minItems": 3,
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            "description": "Each coil's share of `force_N`, keyed by coil id, for the moment the ball has in the combined field; the shares add up to `force_N`",
+            "title": "Per Coil Force N",
+            "type": "object"
+          },
+          "properties": {
+            "$ref": "#/components/schemas/TargetProperties"
+          },
+          "reduced_accuracy": {
+            "description": "True: close to the copper; below the accuracy target",
+            "items": {
+              "type": "boolean"
+            },
+            "title": "Reduced Accuracy",
+            "type": "array"
+          },
+          "torque_N_m": {
+            "items": {
+              "anyOf": [
+                {
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Torque N M",
+            "type": "array"
+          },
+          "touches_winding": {
+            "description": "True: the ball would touch a winding; no value",
+            "items": {
+              "type": "boolean"
+            },
+            "title": "Touches Winding",
+            "type": "array"
+          }
+        },
+        "required": [
+          "properties",
+          "moment_A_m2",
+          "force_N",
+          "net_force_N",
+          "torque_N_m",
+          "per_coil_force_N",
+          "touches_winding",
+          "reduced_accuracy",
+          "orientation_undefined"
+        ],
+        "title": "TargetForces",
+        "type": "object"
+      },
+      "TargetProperties": {
+        "additionalProperties": false,
+        "description": "What follows from the ball's description.",
+        "properties": {
+          "lift_gradient_T_per_m": {
+            "description": "Field gradient along the moment whose force equals the weight",
+            "title": "Lift Gradient T Per M",
+            "type": "number"
+          },
+          "mass_kg": {
+            "title": "Mass Kg",
+            "type": "number"
+          },
+          "moment_A_m2": {
+            "description": "Magnitude of the dipole moment",
+            "title": "Moment A M2",
+            "type": "number"
+          },
+          "orientation": {
+            "description": "free: the moment lies along B at the ball; fixed: it holds the direction given",
+            "enum": [
+              "free",
+              "fixed"
+            ],
+            "title": "Orientation",
+            "type": "string"
+          },
+          "radius_m": {
+            "title": "Radius M",
+            "type": "number"
+          },
+          "weight_N": {
+            "description": "Weight as a force vector in the world frame",
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Weight N",
+            "type": "array"
+          },
+          "weight_mag_N": {
+            "title": "Weight Mag N",
+            "type": "number"
+          }
+        },
+        "required": [
+          "radius_m",
+          "moment_A_m2",
+          "mass_kg",
+          "weight_N",
+          "weight_mag_N",
+          "lift_gradient_T_per_m",
+          "orientation"
+        ],
+        "title": "TargetProperties",
         "type": "object"
       },
       "ValidationError": {
@@ -1844,6 +2547,49 @@
         ]
       }
     },
+    "/api/compute/force-arrows": {
+      "post": {
+        "description": "Force on the scene's ball with its centre at each point of a lattice (a plane or a box), as a binary frame.\n\nShows where the coils would push the ball if it were there. Each coil's\nunit-current field and gradient on the lattice are cached, so requests\nthat change only currents, polarity, enabled states or the ball's\nmagnetisation and mass are a weighted sum.",
+        "operationId": "compute_force_arrows_api_compute_force_arrows_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForceArrowsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/vnd.fluxlab.frame": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Binary frame: JSON `ForceArrowsHeader` followed by float32/uint8 arrays (see fluxlab_api.encoding)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Compute Force Arrows",
+        "tags": [
+          "compute"
+        ]
+      }
+    },
     "/api/compute/slice": {
       "post": {
         "description": "B on a planar grid, as a binary frame.\n\nEach coil's unit-current field on the grid is cached, so requests that\nchange only currents, polarity or enabled states are a weighted sum.",
@@ -1910,7 +2656,7 @@
     },
     "/api/model": {
       "get": {
-        "description": "Assumptions and accuracy statement behind every field value.",
+        "description": "Assumptions and accuracy statement behind every field value and every force on the ball.",
         "operationId": "model_api_model_get",
         "responses": {
           "200": {
@@ -2022,7 +2768,7 @@
     },
     "/api/probe": {
       "post": {
-        "description": "B at arbitrary points: combined, per coil, and validity flags. Float64, SI.\n\nA point inside a winding gets null instead of a number, for the total and\nfor every coil: the model has no meaningful value there.",
+        "description": "B and its gradient at arbitrary points: combined, per coil, and validity flags. Float64, SI.\n\nA point inside a winding gets null instead of a number, for the total and\nfor every coil: the model has no meaningful value there.\n\nIf the scene has a ball, the response also gives the force and torque on\nit with its centre at each point.",
         "operationId": "probe_field_api_probe_post",
         "requestBody": {
           "content": {
@@ -2148,7 +2894,7 @@
     },
     "/api/scene/validate": {
       "post": {
-        "description": "Check a scene against the schema and the engine's model constraints.\n\nReturns the scene unchanged apart from normalising orientation\nquaternions. The server stores nothing.",
+        "description": "Check a scene against the schema and the engine's model constraints.\n\nReturns the scene unchanged apart from normalising orientation\nquaternions and the ball's moment direction. The server stores nothing.",
         "operationId": "validate_scene_api_scene_validate_post",
         "requestBody": {
           "content": {

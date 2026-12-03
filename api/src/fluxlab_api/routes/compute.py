@@ -22,14 +22,17 @@ from fluxlab_engine import (
     BoxGrid,
     FieldSample,
     LineEnd,
+    MagneticSphere,
     PlaneGrid,
     SeedStatus,
     TabulatedField,
+    TargetForce,
     bore_seeds,
     default_trace_bounds,
     evaluate,
     on_axis_profile,
     probe,
+    target_force,
     trace_field_lines,
 )
 from fluxlab_engine.assumptions import ACCURACY_TARGET, FIELD_LINE_ACCURACY_TARGET
@@ -38,6 +41,9 @@ router = APIRouter(prefix="/api", tags=["compute"])
 
 MASK_INSIDE_WINDING = 1
 MASK_REDUCED_ACCURACY = 2
+# Force frames: bit 0 means the ball would touch a winding there.
+MASK_TOUCHES_WINDING = 1
+MASK_ORIENTATION_UNDEFINED = 4
 
 # Wire names of the engine's codes, in code order.
 LINE_END_NAMES: dict[LineEnd, S.LineEndName] = {
@@ -50,27 +56,65 @@ SEED_STATUS_NAMES: dict[SeedStatus, S.SeedStatusName] = {
 }
 
 
+def _target_properties(target: MagneticSphere) -> S.TargetProperties:
+    weight = target.weight()
+    return S.TargetProperties(
+        radius_m=target.radius,
+        moment_A_m2=target.moment,
+        mass_kg=target.mass,
+        weight_N=tuple(weight.tolist()),
+        weight_mag_N=float(np.linalg.norm(weight)),
+        lift_gradient_T_per_m=target.lift_gradient(),
+        orientation="free" if target.is_free else "fixed",
+    )
+
+
+def _rows(values: np.ndarray, hidden: np.ndarray) -> list:
+    """Per-point values as JSON rows, with null where there is no value."""
+    return [None if h else row for h, row in zip(hidden, values.tolist(), strict=True)]
+
+
+def _target_forces(result: TargetForce, target: MagneticSphere, ids: list[str]) -> S.TargetForces:
+    touches = result.touches_winding
+    no_force = touches | result.orientation_undefined
+    return S.TargetForces(
+        properties=_target_properties(target),
+        moment_A_m2=_rows(result.moment, no_force),
+        force_N=_rows(result.force, no_force),
+        net_force_N=_rows(result.net_force, no_force),
+        torque_N_m=_rows(result.torque, touches),
+        per_coil_force_N={i: _rows(result.per_coil_force[k], no_force) for k, i in enumerate(ids)},
+        touches_winding=touches.tolist(),
+        reduced_accuracy=result.reduced_accuracy.tolist(),
+        orientation_undefined=result.orientation_undefined.tolist(),
+    )
+
+
 @router.post("/probe")
 def probe_field(request: S.ProbeRequest) -> S.ProbeResponse:
-    """B at arbitrary points: combined, per coil, and validity flags. Float64, SI.
+    """B and its gradient at arbitrary points: combined, per coil, and validity flags. Float64, SI.
 
     A point inside a winding gets null instead of a number, for the total and
     for every coil: the model has no meaningful value there.
+
+    If the scene has a ball, the response also gives the force and torque on
+    it with its centre at each point.
     """
     scene = scene_to_engine(request.scene)
-    result = probe(scene.coils, np.array(request.points_m, dtype=float))
+    points = np.array(request.points_m, dtype=float)
+    result = probe(scene.coils, points)
     ids = [c.id for c in request.scene.coils]
     inside = result.inside_winding
-
-    def rows(values: np.ndarray) -> list:
-        return [None if hidden else row for hidden, row in zip(inside, values.tolist(), strict=True)]
+    target = scene.target
 
     return S.ProbeResponse(
         units="T",
         points_m=request.points_m,
-        B_T=rows(result.B),
-        B_mag_T=rows(result.magnitude),
-        per_coil_T={i: rows(result.per_coil[k]) for k, i in enumerate(ids)},
+        B_T=_rows(result.B, inside),
+        B_mag_T=_rows(result.magnitude, inside),
+        grad_B_T_per_m=_rows(result.gradient, inside),
+        target=None if target is None else _target_forces(target_force(scene.coils, target, points), target, ids),
+        per_coil_T={i: _rows(result.per_coil[k], inside) for k, i in enumerate(ids)},
         active_coil_ids=[i for i, c in zip(ids, scene.coils, strict=True) if c.enabled],
         inside_winding=result.inside_winding.tolist(),
         reduced_accuracy=result.reduced_accuracy.tolist(),
@@ -187,6 +231,76 @@ def compute_arrows(request: S.ArrowsRequest, http: Request) -> Response:
         spacing_m=grid.spacing,
         active_coil_ids=[request.scene.coils[k].id for k in sample.contributing],
         stats=stats,
+        compute=compute,
+        arrays=[S.ArraySpec(**spec) for spec in layout(arrays)],
+    )
+    return Response(encode_frame(header.model_dump(), arrays), media_type=MEDIA_TYPE)
+
+
+@router.post(
+    "/compute/force-arrows",
+    response_class=Response,
+    responses=_frame_response(
+        "Binary frame: JSON `ForceArrowsHeader` followed by float32/uint8 arrays (see fluxlab_api.encoding)"),
+)
+def compute_force_arrows(request: S.ForceArrowsRequest, http: Request) -> Response:
+    """Force on the scene's ball with its centre at each point of a lattice (a plane or a box), as a binary frame.
+
+    Shows where the coils would push the ball if it were there. Each coil's
+    unit-current field and gradient on the lattice are cached, so requests
+    that change only currents, polarity, enabled states or the ball's
+    magnetisation and mass are a weighted sum.
+    """
+    scene = scene_to_engine(request.scene)
+    target = scene.target
+    if target is None:
+        raise SceneError("the scene has no ball: add a target to see the force on it")
+    grid: PlaneGrid | BoxGrid
+    if request.plane is not None:
+        grid = plane_to_engine(request.plane)
+    elif request.box is not None:
+        grid = box_to_engine(request.box)
+    else:
+        raise SceneError("give exactly one of `plane` and `box`")
+    include = coil_indices(request.scene, request.coil_ids)
+
+    cache: BasisCache = http.app.state.basis_cache
+    start = time.perf_counter()
+    hits, misses = cache.hits, cache.misses
+    result = target_force(scene.coils, target, grid.points().reshape(-1, 3), cache, grid.key(), include)
+    compute = S.FieldCompute(elapsed_ms=(time.perf_counter() - start) * 1e3, basis_hits=cache.hits - hits,
+                             basis_misses=cache.misses - misses)
+
+    valid = ~(result.touches_winding | result.orientation_undefined)
+    force = result.net_force if request.quantity == "net" else result.force
+    force = np.where(valid[:, None], force, np.nan)
+    magnitude = np.linalg.norm(force, axis=1)
+    mask = (result.touches_winding * MASK_TOUCHES_WINDING + result.reduced_accuracy * MASK_REDUCED_ACCURACY
+            + result.orientation_undefined * MASK_ORIENTATION_UNDEFINED).astype(np.uint8)
+    arrays = [
+        ("points_m", grid.points().reshape(-1, 3).astype(np.float32)),
+        ("F_N", force.astype(np.float32)),
+        ("F_mag_N", magnitude.astype(np.float32)),
+        ("mask", mask),
+    ]
+    header = S.ForceArrowsHeader(
+        kind="force_arrows",
+        units="N",
+        quantity=request.quantity,
+        plane=plane_from_engine(grid) if isinstance(grid, PlaneGrid) else None,
+        box=box_from_engine(grid) if isinstance(grid, BoxGrid) else None,
+        shape=list(grid.shape),
+        spacing_m=grid.spacing,
+        active_coil_ids=[request.scene.coils[k].id for k in result.contributing],
+        target=_target_properties(target),
+        stats=S.ForceStats(
+            F_mag_min_N=float(magnitude[valid].min()) if valid.any() else None,
+            F_mag_max_N=float(magnitude[valid].max()) if valid.any() else None,
+            n_valid=int(valid.sum()),
+            n_touching_winding=int(result.touches_winding.sum()),
+            n_reduced_accuracy=int(result.reduced_accuracy.sum()),
+            n_orientation_undefined=int(result.orientation_undefined.sum()),
+        ),
         compute=compute,
         arrays=[S.ArraySpec(**spec) for spec in layout(arrays)],
     )
