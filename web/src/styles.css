@@ -927,7 +927,8 @@ table.readout.compare tr.reference th {
 button.primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--bg);
+  font-weight: 600;
 }
 
 button.primary:disabled {

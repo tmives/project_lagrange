@@ -81,7 +81,9 @@ _RIM_ANGLES = np.arange(72) * (2 * np.pi / 72)
 _PAIR_ANGLES = np.arange(48) * (2 * np.pi / 48)
 _EDGE = np.linspace(0.0, 1.0, 17)
 _FAST_STEPS = 18  # halvings of the search for a coil's distance: to about a micrometre
-_EXACT_STEPS = 34
+_EXACT_BRACKET = 5e-4  # [m] how far the exact place of a coil is looked for around the sampled one
+_EXACT_STEPS = 16  # halvings of that bracket: to about 0.02 micrometre
+_FULL_STEPS = 34
 _SAME_PLACE = 1e-6  # [m] and [rad]: tolerance when coils are matched to their mirror images
 
 _VARIABLES = {"free": 5, "plane": 3, "axis": 1}
@@ -456,12 +458,12 @@ class LayoutSpace:
         placed = [(operation @ direction, _frame(operation @ axis)) for operation in images]
         boxes, edges = self._boxes, self._edges  # type: ignore[attr-defined]
 
-        def margin(distance: float) -> float:
+        def margin(distance: float, measured: bool = False) -> float:
             least = math.inf
             for towards, rotation in placed:
                 position = centre + distance * towards
                 for k, (lower, upper) in enumerate(boxes):
-                    if exact:
+                    if measured:
                         clear = winding_box_clearance(winding.coil("probe", position, rotation[:, 2]), lower, upper)
                     else:
                         clear = _box_clearance(position, rotation, winding, lower, upper, edges[k])
@@ -470,17 +472,28 @@ class LayoutSpace:
                         return least
             return least
 
-        outside = float(np.linalg.norm(boxes[0][1] - boxes[0][0])) / 2 + winding.reach + standoff + 1e-3
-        if margin(outside) < 0:
+        def bisect(inside: float, outside: float, steps: int, measured: bool) -> float:
+            for _ in range(steps):
+                middle = 0.5 * (inside + outside)
+                if margin(middle, measured) >= 0:
+                    outside = middle
+                else:
+                    inside = middle
+            return outside
+
+        far = float(np.linalg.norm(boxes[0][1] - boxes[0][0])) / 2 + winding.reach + standoff + 1e-3
+        if margin(far) < 0:
             return None
-        inside = 0.0
-        for _ in range(_EXACT_STEPS if exact else _FAST_STEPS):
-            middle = 0.5 * (inside + outside)
-            if margin(middle) >= 0:
-                outside = middle
-            else:
-                inside = middle
-        return outside
+        found = bisect(0.0, far, _FAST_STEPS, False)
+        if not exact:
+            return found
+        # The sampled clearances are good to a fraction of a millimetre: the exact place is that close.
+        inside, outside = max(found - _EXACT_BRACKET, 0.0), found + _EXACT_BRACKET
+        if margin(outside, True) >= 0 and (inside == 0.0 or margin(inside, True) < 0):
+            return bisect(inside, outside, _EXACT_STEPS, True)
+        if margin(far, True) < 0:
+            return None
+        return bisect(0.0, far, _FULL_STEPS, True)
 
     def _placed(self, x, exact: bool = False) -> list[tuple[np.ndarray, np.ndarray, Winding]] | None:
         """Position, axis and winding of every coil; None if a coil cannot be placed."""

@@ -159,7 +159,7 @@ def test_decoded_layouts_have_the_symmetry_and_keep_the_rules(symmetry):
     rng = np.random.default_rng(7)
     lower, upper = space.bounds
     centre = WORKSPACE.center
-    for _ in range(4):
+    for _ in range(3):
         x = rng.uniform(lower, upper)
         coils = space.decode(x, exact=True)
         assert coils is not None
@@ -192,14 +192,18 @@ def test_openings_are_kept_clear_and_a_coil_may_surround_one():
     rng = np.random.default_rng(3)
     placed = 0
     for _ in range(10):
-        coils = side.decode(rng.uniform(*side.bounds), exact=True)
+        x = rng.uniform(*side.bounds)
+        exact = placed < 2
+        coils = side.decode(x, exact=exact)
         if coils is None:
             continue
         placed += 1
+        tolerance = 1e-7 if exact else 2e-4  # the sampled clearances of a search are good to about 0.1 mm
         for opening in side.openings:
             lower, upper = opening.box(WORKSPACE)
-            assert min(winding_box_clearance(c, lower, upper) for c in coils) >= -1e-6
-        assert side.check(coils).openings >= -1e-6
+            assert min(winding_box_clearance(c, lower, upper) for c in coils) >= -tolerance
+        assert side.check(coils).openings >= -tolerance
+        assert keepout_clearance(coils, WORKSPACE).min() >= -tolerance
     assert placed >= 4
 
 

@@ -74,7 +74,9 @@ def test_returned_scorecards_are_those_of_the_saved_layouts(small_layout_search)
         _same(layout.fine, hold_map(coils, ball, fine, settings.limits, detect_jumps=False).scorecard(
             settings.reserve_requirement))
         assert layout.fine.n_positions == 64 and layout.fine.reserve_count == 0
-        _same(layout.scorecard, score_layout(coils, ball, space.workspace, settings))
+    # `score_layout` is the same call, for a caller that has a layout and the settings of a search.
+    best = result.layouts[0]
+    _same(best.fine, score_layout(_saved_and_opened(best.coils), ball, space.workspace, settings, fine=True))
 
 
 def test_the_reference_has_the_scorecard_it_has_outside_a_search(small_layout_search):

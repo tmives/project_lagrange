@@ -2,9 +2,9 @@
 
 What exists in this repository and what is still missing, in two parts: the V0.1 milestones (field
 visualisation), and the stages of holding a magnetic ball in the work area, which
-[ADR 0003](decisions/0003-ball-hold-problem.md) defines. Stages 1 to 3 of those, the force on the ball, the
-hold solve at one position, and maps of the hold with a layout scorecard, are done. Layout and winding
-searches, thermal models, dynamics and control are not started.
+[ADR 0003](decisions/0003-ball-hold-problem.md) defines. Stages 1 to 4 of those, the force on the ball, the
+hold solve at one position, maps of the hold with a layout scorecard, and the search for coil layouts, are
+done. The winding search, thermal models, dynamics and control are not started.
 
 ## Ball-hold stages
 
@@ -14,7 +14,7 @@ searches, thermal models, dynamics and control are not started.
 | 1 Force on a target | Done | Gradient of B, the magnetic ball, force and torque with the weight, in the engine, the API and the UI; gates G12–G15. Details below. |
 | 2 Hold solve at one position | Done | Currents that balance the ball within a current limit and a field floor at the least copper power, free or commanded; copper model; stiffness, unstable direction and time constant; force per ampere; force reserve. In the engine, the API and the UI (drive mode "Hold ball"); gates G16–G19. Details below. |
 | 3 Maps and scorecard | Done | The hold solve over a lattice of ball-centre positions, each node continued from a neighbour, with changes of solution branch flagged; ball-centre region and coil keep-out on the workspace; a scorecard (worst and median of power, peak current, fall-away time, reserve and \|B\|) that ranks layouts which miss the current limit and flags them; an eight-coil reference layout. In the engine, the API and the UI (slice quantity, "Score layout"); gates G20–G21; [ADR 0004](decisions/0004-maps-and-scorecard.md). Details below. |
-| 4 Layout search | Not started | |
+| 4 Layout search | Done | A layout as variables that always give a placement outside the keep-out and the access openings, with optional symmetry and identical or given windings; a quick bound on the hold that the search ranks with; differential evolution from several starts and a local polish; several distinct layouts returned, each with the scorecard of its scene and a check on a finer lattice, beside the six-coil cube. Jobs on the server with progress and cancel; scene files. In the engine, the API and the UI ("Optimise", Scene → Save and Open); gates G22–G24; [ADR 0005](decisions/0005-layout-search.md). Results for six and eight coils below. |
 | 5 Winding search | Not started | |
 
 ## V0.1 milestones
@@ -23,11 +23,11 @@ searches, thermal models, dynamics and control are not started.
 |---|---|---|
 | M0 Bootstrap | Done | Monorepo (`engine/`, `api/`, `web/`, `docs/`, `tools/`, `examples/`), uv workspace, CI workflows, ADR 0001, `fluxlab serve`. |
 | M1 Engine core | Done | Engine with the Magpylib kernel behind an adapter, scenes, five field presets, drive modes, grids, probe, validity masks, basis cache, gates G1–G8, golden fixtures, validation report. |
-| M2 API | Done except WebSocket jobs | Schema, conversion, HTTP endpoints, binary frames, basis cache, generated TypeScript types. No WebSocket job channel: see gaps. |
+| M2 API | Done | Schema, conversion, HTTP endpoints, binary frames, basis cache, generated TypeScript types. The job channel with progress and cancel is server-sent events and plain requests, not a WebSocket ([ADR 0005](decisions/0005-layout-search.md), L9); the layout search uses it. |
 | M3 Single-coil slice | Done | All eight acceptance checks below. |
 | M4 Multi-coil and presets | Mostly done | Scene tree with add, duplicate, delete; all presets editable; drive-mode selector; per-coil or combined slice; per-coil probe table. No drag handles in the viewport. |
 | M5 Visualisation completeness | Mostly done | Axis-aligned magnitude slices with legend, masks and flags; arrow grids on the slice plane or through the workspace, with linear or log length and adjustable density; field lines from the coil bores, the slice plane or the workspace, coloured by \|B\| or plain, with a legend of where and why lines end; mm/in and mT/G. No arbitrary-plane UI. |
-| M6 Hardening | Partly done | Assumptions dialog and docs. No coarse-on-drag preview, project save/load or enforced performance budgets. |
+| M6 Hardening | Partly done | Assumptions dialog and docs; scenes are saved to and opened from files. No coarse-on-drag preview, saved view settings or enforced performance budgets. |
 
 ## M3 acceptance checks
 
@@ -218,6 +218,47 @@ Known limits:
   scene document. The reference is lost on reload.
 - The eight-coil layout is one placement of the placeholder coil, not an optimised one.
 
+## Layout search (Stage 4)
+
+"Optimise" in the toolbar opens the search; the README has the steps. The model and its assumptions L1–L5
+are in [em-model.md](em-model.md) §9, the decisions in [ADR 0005](decisions/0005-layout-search.md),
+measurements in the [validation report](validation/report.md).
+
+<!--RESULTS-->
+
+| Check | Result | How it is verified |
+|---|---|---|
+| Exit check: layouts of six and of eight coils that beat the six-coil cube, with the comparison shown | The tables above; the layouts are in `examples/layouts/` and their scorecards are tests | `engine/scripts/layout_study.py`; `api/tests/test_example_layouts.py`; the Optimise panel's table (`web/e2e/optimise.spec.ts`) |
+| Planted problem | One thin loop above the ball is put at half its radius, the closed-form optimum, within 1 µm, from three seeds; a thick coil with three ball positions is put where a scan of the height with the hold map finds the least worst-case power | Gate G22 |
+| No rule of placement is broken | Layouts of random variables in every symmetry, the best-so-far layouts of a search and its results are outside the keep-out and the openings and have their windings apart, by the engine's exact clearances | Gate G23, `engine/tests/unit/test_layout_search.py` |
+| The scorecard reproduces | A returned layout, saved and built again, has the returned scorecard from the hold map; over HTTP, the result's scene sent to `/api/compute/hold-map` returns the result's scorecard; in the UI, opening a result and letting the Layout score panel rescore it gives the same worst-case power | Gate G24, `api/tests/test_jobs.py`, `web/e2e/optimise.spec.ts` |
+| The bound errs on the safe side | Every hold it reports balances the ball within the limits, and the hold solve needs no more power there | `engine/tests/unit/test_layout_search.py`, gate G24, validation report |
+| Design variables | Direction, tilt and standoff per coil; none, one or two mirror planes, or a half, third or quarter turn, with up to two coils on the vertical; identical coils or the scene's windings | `engine/tests/unit/test_layout_search.py`, `api/tests/test_jobs.py` |
+| Background run with live best-so-far | A search is a job: the panel shows its stage, the layouts tried and the best layout so far, which opens as the scene; the rest of the app stays usable; a reload of the page finds the job again | `web/e2e/optimise.spec.ts`, `api/tests/test_jobs.py` |
+| Cancel | A running search stops within about 0.1 s and keeps its best layout so far | `api/tests/test_jobs.py`, `web/e2e/optimise.spec.ts` |
+| Results open as editable scenes | "Open" loads a layout with the search's limits and lattice in the Layout score panel and the search's reference kept beside it | `web/e2e/optimise.spec.ts` |
+| Scene files | Scene → Save downloads the scene document; Scene → Open validates a file on the server and loads it; a file that is not a scene is refused with the reason | `web/e2e/optimise.spec.ts`, `web/tests/optimise.test.ts` |
+| A search is repeatable | The same request and seed give the same layouts, with or without worker processes | `engine/tests/unit/test_layout_search.py` |
+
+Known limits:
+
+- A search does not show that its result is the best layout (L1). Standard effort is about 10 000 layouts.
+- The results are tuned to the lattice they were searched on (L3). Read the finer check beside every
+  figure; the tables above have both.
+- No layout found has the force reserve of 0.5 × weight at 5 A with the placeholder coils. The layouts that
+  hold everywhere do so with coils at the current limit at their worst positions, where nothing is left in
+  hand.
+- The best-so-far figures during a search are a bound and can be worse than the final ones (L2).
+- The search does not look at jumps between neighbouring positions; the results have about as many as the
+  cube.
+- Windings are given, not searched (Stage 5). Supports, leads and an outer envelope are not rules (L4).
+- One search runs at a time; others queue. Jobs are kept in the server's memory: a restart loses them, and
+  the last eight that ended are kept.
+- A search with standard effort takes about 6 to 10 minutes for eight coils with a quarter-turn symmetry on
+  four cores, and about three times that without symmetry or on a 7 × 7 × 7 lattice.
+- A scene file holds the scene, not the view: units, slice, hold limits, score settings and the kept
+  reference are not saved.
+
 ## Gaps to finish V0.1
 
 Field views
@@ -238,20 +279,20 @@ Interaction
 
 Server
 
-- WebSocket job channel with progress. Requests are plain HTTP and the client aborts superseded requests.
-  A map of the hold stops on the server when its request is aborted; every other computation already
-  started runs to completion, and no request reports progress.
+- Only the layout search is a job with progress. Every other request is plain HTTP and the client aborts
+  superseded requests. A map of the hold stops on the server when its request is aborted; every other
+  computation already started runs to completion.
 
 Project
 
-- Save and load of scene documents (the schema is versioned; there is no file UI), and saving of view settings.
+- Saving of view settings with a scene (scenes themselves are saved and opened as files).
 - Enforced performance budgets in CI.
 
 Validation
 
 - G9: cross-check against an axisymmetric FEM solve (FEMM). Not run. (G11, the field table behind field
-  lines, G12–G15, gradient and force, G16–G19, the hold solve, and G20–G21, maps and the scorecard, are in
-  place and run in CI.)
+  lines, G12–G15, gradient and force, G16–G19, the hold solve, G20–G21, maps and the scorecard, and G22–G24, the
+  layout search, are in place and run in CI.)
 - G10: comparison with a Hall-probe measurement of a wound coil. Not run; until then the accuracy statement
   is about the model, not about a physical coil.
 - The UI has been run in Chromium only: the automated browser tests (software WebGL) and a manual pass in

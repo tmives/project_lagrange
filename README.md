@@ -28,6 +28,11 @@ balance the ball at a position, with numbers that can be checked.
 - Score a layout: the hold is solved over the whole region the ball's centre may occupy, and the scorecard
   gives the worst and the median of those quantities. It is recomputed when a coil is moved, and a kept
   scorecard of one layout can be compared with another's.
+- Search for a layout: "Optimise" looks for placements of six, eight or another number of coils that hold
+  the ball everywhere in that region within the current limit, with a force reserve, at the least
+  worst-case power. It runs in the background, shows the best layout so far, can be cancelled, and returns
+  several different layouts beside the six-coil cube, each of which opens as a scene to edit.
+- Save a scene to a file and open it again (Scene → Save, Open).
 - Start from a preset: single coil, opposing pair, Helmholtz pair, anti-Helmholtz pair, a six-coil cube
   with selectable drive modes (gradient, or uniform along X, Y or Z), eight coils on the corners, or one
   coil above a ball.
@@ -51,8 +56,10 @@ the time constant with which the ball leaves it when nothing corrects the curren
 A map or a scorecard is that hold at the positions of a lattice and nowhere between them. A layout that
 does not hold the ball everywhere within the current limit is still scored, and flagged.
 
-FluxLab does not yet search for coil layouts or windings, and does not compute heating, dynamics or
-control.
+A layout search finds good layouts, not the best one, and judges them at the positions of its lattice: its
+results come with a check on a finer lattice, which can read much worse.
+
+FluxLab does not yet search for windings, and does not compute heating, dynamics or control.
 
 ### Run it
 
@@ -115,6 +122,35 @@ change; 5 × 5 × 5 is the default. The worst case is set by a few positions at 
 changes with the lattice, so compare layouts on the same one. The coloured dots in the 3D view are the
 scored positions; click one to put the ball there.
 
+### Search for a layout
+
+1. Press "Optimise" in the toolbar. The panel asks for the number of coils (8), a symmetry (a quarter turn
+   about the vertical: the coils come in rings of four), whether the coils are identical (the winding of the
+   scene's first coil), the current limit and the force reserve asked for, the lattice (5 × 5 × 5), limits
+   on the placement (the least gap between windings, how far a coil may stand off the keep-out, how far it
+   may lean), access openings to keep clear, and the effort.
+2. Press "Start search". The search runs on the server; the panel shows how far it is and what the
+   search knows of the best layout so far (positions held, worst-case power, peak current, reserve), and
+   "Open best so far as the scene" loads it. The rest of the app stays usable, and the search goes on if
+   the page is reloaded. "Cancel" stops it and keeps the best so far.
+3. When it is done (standard effort: about 10 000 layouts, some ten minutes on four cores) the panel lists
+   the layouts found, best first, beside the six-coil cube: positions held, worst-case power, peak current,
+   force reserve, and the same on a finer lattice. "Open" loads a layout as the scene, with the cube kept as
+   the reference of the Layout score panel, which rescores it and reads the same figures. From there it is
+   a scene like any other: move a coil, save it.
+
+With the default ball, the placeholder coils and 5 A, the first layout of this search holds the ball at all
+125 positions at a worst-case power of 50.4 W, where the cube holds 108 at 127.8 W. It does not have the
+force reserve of half the weight, and no layout found does: at their worst positions these layouts hold with
+coils at the current limit. [docs/status.md](docs/status.md) has the results for six and eight coils, and
+`examples/layouts/` the layouts as scene files.
+
+The same search from a script, with its results written as scene files:
+
+```bash
+uv run python engine/scripts/layout_study.py --coils 8 --symmetry rot4 --out eight.json
+```
+
 ### Develop
 
 Run the API and the UI's dev server side by side; the dev server proxies `/api` to port 8000 and reloads on
@@ -160,19 +196,18 @@ print(probe(scene.coils, [[0.0, 0.0, 0.0]]).B)  # tesla
 | `engine/` | `fluxlab_engine`: the physics. NumPy, SciPy and Magpylib; no web code, no I/O. |
 | `api/` | `fluxlab_api`: FastAPI service and the `fluxlab` command. No physics. |
 | `web/` | React + React Three Fiber client. Renders results; computes no physics. |
-| `docs/` | [Architecture](docs/architecture.md), [EM model and validation](docs/em-model.md), [API](docs/api.md), decisions ([foundation](docs/decisions/0001-v0.1-foundation.md), [field lines](docs/decisions/0002-field-lines.md), [holding a magnetic ball](docs/decisions/0003-ball-hold-problem.md), [maps and the layout scorecard](docs/decisions/0004-maps-and-scorecard.md)), [validation report](docs/validation/report.md), [status and gaps](docs/status.md). |
+| `docs/` | [Architecture](docs/architecture.md), [EM model and validation](docs/em-model.md), [API](docs/api.md), decisions ([foundation](docs/decisions/0001-v0.1-foundation.md), [field lines](docs/decisions/0002-field-lines.md), [holding a magnetic ball](docs/decisions/0003-ball-hold-problem.md), [maps and the layout scorecard](docs/decisions/0004-maps-and-scorecard.md), [the layout search, jobs and scene files](docs/decisions/0005-layout-search.md)), [validation report](docs/validation/report.md), [status and gaps](docs/status.md). |
 | `tools/` | Type generation for the web client. |
-| `examples/` | Engine usage from a script. |
+| `examples/` | Engine usage from a script; `examples/layouts/`, layouts found by the search, as scene files. |
 
 ### Status
 
-Field visualisation (V0.1) is in place except for arbitrary slice planes, in-viewport handles and project
-save/load. [docs/status.md](docs/status.md) has the full list.
+Field visualisation (V0.1) is in place except for arbitrary slice planes and in-viewport handles. [docs/status.md](docs/status.md) has the full list.
 
 The work after it is holding a neodymium ball in the work area, in the stages
-[ADR 0003](docs/decisions/0003-ball-hold-problem.md) defines. Stages 1 to 3 are implemented: the force on
-the ball, the coil currents that balance it at one position, and maps of that hold over the work area with
-a scorecard per layout. The search over coil layouts and windings is not.
+[ADR 0003](docs/decisions/0003-ball-hold-problem.md) defines. Stages 1 to 4 are implemented: the force on
+the ball, the coil currents that balance it at one position, maps of that hold over the work area with
+a scorecard per layout, and the search for coil layouts. The search for windings is not.
 
 ## Licence
 

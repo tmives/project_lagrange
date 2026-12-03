@@ -9,9 +9,10 @@ from it with `tools/gen-types.sh`, and an API test fails if the copy is stale).
 - **SI on the wire.** Every dimensional key carries its unit as a suffix: `position_m`, `current_A`, `B_T`,
   `force_N`, `torque_N_m`, `grad_B_T_per_m`, `mass_kg`, `resistance_ohm`, `power_W`, `voltage_V`,
   `current_density_A_per_m2`, `eigenvalues_N_per_m`, `direct_N_per_A`, `elapsed_ms`. Display units (mm, in, mT, G) exist only in the UI.
-- **Stateless.** Every compute request carries the whole scene. The server keeps no scene between requests;
-  its only state is two caches (per-coil basis arrays, and field tables for field lines), which are keyed by
-  content and safe to lose.
+- **Stateless, except for jobs.** Every compute request carries the whole scene. The server keeps no scene
+  between requests; its caches (per-coil basis arrays, and field tables for field lines) are keyed by
+  content and safe to lose. The one exception is a job (below): a layout search runs on the server for
+  minutes, and the server keeps it, in memory, until it is deleted.
 - **Strict.** Unknown keys are rejected. Schema errors and physically invalid scenes both return HTTP 422
   with a `detail` that says what is wrong.
 - **World frame.** Right-handed, Z up. A coil's axis is its orientation quaternion (x, y, z, w) applied to +Z.
@@ -67,6 +68,9 @@ in the workspace shrunk by the ball's radius plus `ball_clearance_m` (default 3 
 enter the workspace grown by `coil_keepout_m` (default 5 mm). Both default when left out, so scene documents
 written before they existed stay valid.
 
+A scene file, as the UI's Scene → Save writes it and Scene → Open reads it, is this document as JSON and
+nothing else. The UI checks an opened file with `POST /api/scene/validate`.
+
 `target` is the magnetic ball the forces are computed on, or `null` (the default) for a scene without one.
 Its dipole moment is `remanence_T` × volume / μ0 and its mass `density_kg_m3` × volume, unless a measured
 `moment_A_m2` or `mass_kg` is given, which then takes precedence. `moment_direction` is `null` for a ball that
@@ -94,6 +98,12 @@ it is 9.80665 m/s² along −Z, reported by `GET /api/model`.
 | `POST /api/solve/hold` | The coil currents that hold the scene's ball where it is, with power, stiffness, authority and force reserve (below). 422 if the scene has no ball or an enabled coil has no winding section. |
 | `POST /api/workspace/regions` | The ball-centre region and the coil keep-out of the scene's workspace, and each coil's clearance to the keep-out (below). |
 | `POST /api/compute/hold-map` | The hold solve with the ball's centre at every node of a lattice in the ball-centre region, as a binary frame whose header carries the layout's scorecard (below). 422 as for the hold solve, or if the workspace leaves the ball no room. |
+
+| `POST /api/jobs/optimise` | Start a search for coil layouts (below). Returns 202 and the job's status. 422 if the request cannot be searched. |
+| `GET /api/jobs` | The status of every job the server holds, oldest first. |
+| `GET /api/jobs/{id}` | The status of one job: state, progress, and its result once done. 404 if unknown. |
+| `GET /api/jobs/{id}/events` | The same status as server-sent events, one each time it changes, until the job ends. |
+| `DELETE /api/jobs/{id}` | Cancel a job that is queued or running; forget one that has ended. Returns the status. |
 
 A probe point inside a winding has `inside_winding: true` and `null` in place of every field value at that
 point (total and per coil). A value with `reduced_accuracy: true` is reported but does not meet the accuracy
@@ -335,6 +345,105 @@ A map takes seconds: about 0.05 s to 0.1 s per node, between half and twice that
 and about 0.03 s more per node for the reserve on 6 directions. If the client closes the connection, the computation stops (the response
 nobody reads has status 499). The model is in [em-model.md](em-model.md) §8.
 
+### Jobs and the layout search
+
+A job is work that takes minutes. It is started with one request, which returns at once, and followed and
+cancelled with others. The only kind is `optimise`, the search for coil layouts
+([em-model.md](em-model.md) §9, [ADR 0005](decisions/0005-layout-search.md)).
+
+```json
+POST /api/jobs/optimise
+{
+  "scene": { … },
+  "coil_count": 8,
+  "symmetry": "rot4",
+  "on_axis": 0,
+  "identical_coils": true,
+  "openings": [{"face": "+z", "width_m": 0.04}],
+  "min_gap_m": 0.002, "max_standoff_m": 0.06, "max_tilt_rad": 1.0472,
+  "limits": {"max_current_A": 5.0, "min_field_T": 0.0005},
+  "reserve_requirement": 0.5,
+  "counts": [5, 5, 5],
+  "fine_counts": [7, 7, 7],
+  "detect_jumps": true,
+  "reference": "cube",
+  "effort": "standard",
+  "results": 3,
+  "seed": 0
+}
+```
+
+Only `scene` and `coil_count` are required; the values shown are the defaults, except that `symmetry`
+defaults to `none` and `openings` to none.
+
+- The scene gives the workspace, the ball (the default ball if it has none) and the windings. With
+  `identical_coils` every coil of a layout has the winding of the scene's first coil; without it, coil k has
+  that of the scene's coil k. A scene without coils gives the placeholder winding. Where the scene's coils
+  stand matters only in that they are one of the layouts the search starts from, if their number and
+  arrangement fit.
+- `symmetry` is `none`, `mirror` (the plane x = centre), `mirror2` (the planes x = centre and y = centre) or
+  `rot2`, `rot3`, `rot4` (turns about the vertical through the centre). `on_axis` coils, 0 to 2, sit on that
+  vertical, above the workspace and then below; the rest must divide into the symmetry's sets.
+- `openings` are square passages from the middle of a face outward that are kept free of copper.
+- `counts` is the lattice the search judges layouts on, and `fine_counts` a finer one on which the layouts it
+  returns are checked (`null`: no check). Each has at most 1100 nodes.
+- `reference` is what the results are compared with: `cube`, the six-coil cube preset around the scene's
+  workspace with the same winding; `scene`, the scene's own coils; or `none`.
+- `effort` sets how hard the search looks: `quick` (1 start × 24 layouts × 20 generations, 150 evaluations
+  of polish per result), `standard` (3 × 40 × 80, 600) or `thorough` (6 × 48 × 160, 1200). `islands`,
+  `population`, `generations` and `polish_evaluations` override its parts.
+- The same request with the same `seed` gives the same result.
+
+A request is refused with 422 if the coil count does not divide into the symmetry's sets, a winding has no
+cross-section, the workspace leaves the ball no room, or the reference asked for does not exist (the cube
+does not fit around the workspace with this winding, or the scene has no coils). For a ball held in a fixed
+direction every position is solved, since such a ball does not turn with the layout's symmetry.
+
+The status of a job, from any of the job endpoints:
+
+| Key | Meaning |
+|---|---|
+| `id`, `kind` | The job's id, and `optimise` |
+| `state` | `queued` (one job runs at a time), `running`, `done`, `failed` or `cancelled` |
+| `progress` | `null` until the first report. `stage`: `search`, `polish` or `score`. `fraction`: share of the whole job done, never decreasing. `evaluations`: layouts scored. `island` of `islands`, `generation` of `generations`. `best`: the search's estimate of the best layout so far, and `best_scene`: that layout as a scene |
+| `result` | Once `done`: see below |
+| `error` | Once `failed`: the reason |
+| `elapsed_ms` | Since the job started running |
+
+`best` is a bound, not a scorecard: `meets` (`all`, or what the layout misses first: `reserve_short`,
+`over_current`, `no_balance`, `collides`, `not_placed`), `n_held` of `n_positions`, `worst_power_W`,
+`mean_power_W`, `worst_peak_A`, `n_reserve_short` of `n_reserve_checked`. A position it counts as held is
+held, and the true worst-case power is no higher where the layout holds everywhere; it can undercount the
+held positions.
+
+The result has `layouts`, best first, and the `reference`, with the settings they were scored with
+(`limits`, `reserve_requirement`, `counts`, `fine_counts`, `reserve_stride`, `reserve_count`,
+`detect_jumps`), the number of `evaluations` and `elapsed_ms`. Each layout has:
+
+| Key | Meaning |
+|---|---|
+| `scene` | The layout as a scene document: the request's workspace and ball, and the coils found, named "Coil 1" onward |
+| `scorecard` | The scorecard of that scene on `counts`, as `POST /api/compute/hold-map` returns it for the same lattice, limits, `reserve: true`, `reserve_count`, `reserve_stride` and `reserve_requirement` |
+| `fine` | Its scorecard on `fine_counts`, without reserve and jumps; `null` if not asked for |
+| `estimate` | What the search knew of it, as `best` above |
+| `clearance` | `keepout_m`, `openings_m`, `gap_m`: the least clearance of a winding to the keep-out, to an opening and to another winding, by the measures of the regions endpoint; `ok` if none is violated |
+| `meets` | `all`: held at every node with the reserve; `reserve_short`: held at every node; `not_covered`: not |
+| `beats_reference` | Whether it ranks before the reference: on `meets`, then on worst-case power by more than 0.1 %. `null` without a reference |
+
+`GET /api/jobs/{id}/events` is a `text/event-stream`. Each event is named `status` and its data is the job's
+status as JSON; the first is sent at once, the next whenever the state or the progress changes, and the
+stream ends after the event of a state that is final. A comment line is sent every ten seconds to keep the
+connection open.
+
+```
+event: status
+data: {"id": "…", "kind": "optimise", "state": "running", "progress": {…}, …}
+```
+
+Cancelling a running search stops it within about a tenth of a second. Its status keeps the last progress,
+with the best layout so far, and has no result. The server keeps the last eight jobs that have ended, and
+none across a restart.
+
 ## Configuration
 
 | Environment variable | Default | Meaning |
@@ -342,3 +451,4 @@ nobody reads has status 499). The model is in [em-model.md](em-model.md) §8.
 | `FLUXLAB_BASIS_CACHE_MB` | 256 | Memory limit of the basis cache (field and gradient). |
 | `FLUXLAB_TABLE_CACHE_MB` | 64 | Memory limit of the field tables used for field lines. |
 | `FLUXLAB_WEB_DIST` | `web/dist` in the repository | Directory of the built UI to serve at `/`. |
+| `FLUXLAB_OPTIMISE_WORKERS` | The number of processor cores, at most 8 | Processes that score layouts for a search. 0: in the server's own process. |

@@ -367,9 +367,75 @@ The eight coils are the bench coil on the eight diagonals of the workspace, each
 
 The cube's worst node is on a lower side edge of the region, next to two windings, and the power is steep there: the validation report follows it along a line through that node, where the last 2 mm before the face take it from 2 W to 128 W. The worst case of the same coils is 32 W on the ±40 mm lattice of gate G19 and 76.9 W on 3 × 3 × 3 nodes over the region. A scorecard is therefore a statement about its lattice and its ball clearance, and two layouts are compared on the same ones.
 
-## 9. Validation strategy
+## 9. Searching for a layout
 
-Validation is gated: a later gate is not trusted until earlier gates pass. Gates G1–G8 and G11–G21 are the tests in `engine/tests/gates` and run in CI on every change. The "Measured" column is from the first validated run; the [validation report](validation/report.md) has the current numbers.
+Where to put the coils and how to turn them, so that the scorecard of §8 is as good as it can be: Stage 4 of [ADR 0003](decisions/0003-ball-hold-problem.md), decided in [ADR 0005](decisions/0005-layout-search.md). Code: `fluxlab_engine.analysis.layout` (a layout as variables), `fluxlab_engine.analysis.quickhold` (a quick bound on the hold), `fluxlab_engine.analysis.optimise` (the search).
+
+### Assumptions
+
+| # | Assumption | When it breaks |
+|---|---|---|
+| L1 | A search finds good layouts, not the best one. It tries layouts at random from several starts (differential evolution), refines the best that differ from each other, and stops after the effort it was given | Reading a result as a proof that nothing better exists. Another seed, more effort or another start can find a better layout; a search that starts from a layout returns nothing worse than it |
+| L2 | While it runs, a search ranks layouts by a bound on the hold that is quick to compute. A position the bound counts as held is held, at no more than the power it gives. The layouts a search returns are scored with the hold map itself, as a scene's layout score is | The bound misses holds at the current limit, so the best-so-far figures shown during a search can be worse than the final ones, and the search may pass over a layout that holds |
+| L3 | A layout is judged at the nodes of the search's lattice (5 × 5 × 5 unless set), and a search arranges the coils so that those nodes are cheap to hold | Positions between the nodes, which a searched layout serves worse than its scorecard says, more so than a layout placed by hand. Every result is checked on a finer lattice; read both |
+| L4 | The rules of placement are: no winding inside the coil keep-out, none in an access opening (a square passage from the middle of a face outward, which a coil may surround), and a least gap between windings. Every layout tried keeps the first two by the way it is built; the gap is measured to about 0.1 mm while searching | Anything else a build needs: supports, leads, an outer envelope, a way to reach between coils |
+| L5 | The windings are given: identical copies of one, or those of the scene's coils. With a symmetry, the coils are placed as its images of each other, and a coil's axis leans at most a set angle (60° unless set) from the direction to the workspace centre. The force reserve is asked for on 6 directions at every second node | A better layout without the symmetry or with other windings: refine a result with the symmetry off, and see the winding search for the coil itself |
+
+### What is asked for
+
+T6 of ADR 0003: the ball held at every position of the ball-centre region within the current limit and above the field floor, with a force reserve of 0.5 × weight in every direction, at the lowest worst-case copper power. Layouts are ordered by what they meet, then by power (`design_key`):
+
+1. layouts that hold at every node and have the reserve wherever it is evaluated,
+2. layouts that hold at every node and are short of the reserve somewhere,
+3. layouts that do not hold at every node,
+
+and within each group by the worst-case power of §8. Within the third group that is the ranking of §8 with coverage first. A layout beats another if it is in an earlier group, or in the same group at a worst-case power lower by more than one part in a thousand.
+
+### A layout as variables
+
+Each coil has five variables: the direction from the workspace centre to the coil's centre (azimuth about the vertical, and the cosine of the angle from it), the tilt of its axis away from that direction (two angles; zero is a coil facing the centre), and its standoff, the gap between its winding and the coil keep-out, from zero to a largest value (60 mm unless set). The coil's distance from the centre follows from these: it sits on its ray as close to the centre as its standoff and the access openings allow, found by bisection on the clearance of the winding to the keep-out box and to the opening passages. So every set of values is a layout with all windings outside the keep-out and the openings.
+
+With a symmetry the coils come in sets that it maps onto each other, and one coil of each set has the variables:
+
+| Symmetry | Sets | Coils on the vertical | Variables, 8 coils | Positions solved of 125 |
+|---|---|---|---|---|
+| None | single coils | — | 40 | 125 |
+| Mirror plane x = 0 | pairs; with an odd count, one coil in the plane (3 variables) | — | 20 | 75 |
+| Mirror planes x = 0 and y = 0 | fours | 0, 1 or 2 | 10 | 45 |
+| Half turn about the vertical | pairs | 0, 1 or 2 | 20 | 65 |
+| Third of a turn | threes | 0, 1 or 2 | — (6 coils: 10) | 125 |
+| Quarter turn | fours | 0, 1 or 2 | 10 | 35 |
+
+A coil on the vertical has one variable, its standoff. A layout with a symmetry that maps the lattice onto itself holds the ball at a position exactly as it does at the images of that position (the ball turned accordingly), so one position of each set of images is solved; a third of a turn does not map a cubic lattice onto itself.
+
+The gap between two windings is the one rule the variables do not enforce. While searching it is measured by sampling the surface of each winding against the other, to about 0.1 mm; layouts that are returned are placed and measured with the exact clearances of §8.
+
+### A quick bound on the hold
+
+The hold solve of §7 takes tens of milliseconds per position, most of it in a general-purpose optimiser. `quick_hold` answers the same question at all positions of a layout at once with array arithmetic, as a bound:
+
+1. For a fixed direction u of the field at the ball the hold is a convex problem in the currents: B along u, and the force on a ball held along u equal and opposite to its weight, are five linear equations; the floor and the current limit are linear inequalities; the copper power is quadratic. It is solved for a fixed set of directions and the best few are kept.
+2. The force on a ball that follows the field, F = \|m\| ∇\|B\|, is homogeneous of degree one in the currents: F(I) = J(I) I, with J the derivative of F. At a least-power hold, I is the least-power solution of J(I) I′ = −weight. Iterating that (solve for I′ with J frozen, then recompute J) converges in a few steps onto a local least-power hold, the ball turning as it goes. This finds the holds in a mirror plane of the layout, where the five equations of step 1 lose rank.
+3. Where the least-power hold is over the current limit, the iteration is repeated with a limit on the currents in the inner problem, lowered step by step from the peak current of the start to the limit asked for.
+4. Where no start reaches the limit, the lowest limit reached is an estimate of the least peak current that balances.
+
+A result is accepted only if its currents balance the ball to the tolerance of the hold solve, within the floor and the limit. So the bound errs on one side: a position it reports as held is held, and the least power is no more than it reports; it can miss a hold. On the 125 nodes of the two reference layouts it agrees with the map on which nodes are held, and its power is within 10⁻³ of the map's where both hold ([validation report](validation/report.md)). The force reserve is bounded with the same solve: a net force of r × weight along a direction d at the limit is a hold of a ball whose weight is w − r\|w\|d.
+
+### The search
+
+The search minimises one number per layout, in tiers that do not overlap: a coil that cannot be placed; windings closer than the least gap (by how much, summed); a position without a balance (how many); a position over the current limit; the reserve short somewhere; and below all of these the layouts that meet everything. In the last three tiers the number is the worst-case power in watts plus 2 % of the mean power, and in the two tiers that miss a limit a term proportional to the mean relative excess of the peak current over the limit, which gives the search a slope toward the layouts that meet it. That term is in the search's score only; results are ordered by their scorecards as above.
+
+Global step: differential evolution (SciPy) from several independent starts. The first start includes the layouts the search is given (the scene's coils, the six-coil cube, the eight corner coils, where their count and arrangement fit); the others are random. Local step: the best layouts that differ from each other are refined with Powell's method. Two layouts differ if their coils, matched one to one, are on average at least 10 mm apart, an angle between axes counted at the coil's outer radius, and mirror images and quarter turns of a whole layout counted as the same.
+
+The layouts returned are scored with the hold map of §8 on the search's lattice, with the reserve and the jumps, and again on a finer lattice (7 × 7 × 7 unless set) without them. The same seed gives the same result.
+
+### Results for six and eight coils
+
+<!--RESULTS-->
+
+## 10. Validation strategy
+
+Validation is gated: a later gate is not trusted until earlier gates pass. Gates G1–G8 and G11–G24 are the tests in `engine/tests/gates` and run in CI on every change. The "Measured" column is from the first validated run; the [validation report](validation/report.md) has the current numbers.
 
 | Gate | What | Reference | Tolerance (relative) | Measured |
 |---|---|---|---|---|
@@ -394,6 +460,9 @@ Validation is gated: a later gate is not trusted until earlier gates pass. Gates
 | G19 | Hold figures as a regression | Centre of the cube, one coil above the ball, and the counts on the 5 × 5 × 5 grid (§7, reference figures) | The digits quoted there | pass |
 | G20 | Maps of the hold (§8) | Every node of a map against the single hold solve there; the mirror symmetry of the cube; jump flags against their definition, the hold of each node followed to its neighbour in 0.5 mm steps, on three lines at 20 A; the flags on the vertical axis at 5 A, and on a line where the followed branch ends at the limit; no jump between a hold at the limit and one over it, nor for a commanded ball | Power 1e-6, peak current 1e-4, time constant 1e-5; flags exact | pass |
 | G21 | Layout scorecards as a regression (§8) | Six-coil cube and eight corner coils on 5 × 5 × 5 nodes of the ball-centre region: counts, worst and median figures, flags, and the order of the two | The digits quoted there | pass |
+| G22 | Layout search on planted problems (§9) | One thin loop above the ball, its height the variable: the closed-form optimum at half the loop's radius, from three seeds. One thick coil and three ball positions: the least worst-case power found by scanning the height in 1 mm steps with the hold map | Height 0.5 mm, power and current 5e-4; within one step of the scan and no worse than its best | **0.6 µm**; **2×10⁻⁴** (power) |
+| G23 | Rules of placement (§9) | The engine's exact clearances (§8) on layouts of random variables in every symmetry with two access openings, on the layouts a search reports while running, and on those it returns; the layouts scored below the collision tier | Keep-out and openings: 0.2 mm as placed while searching, 1e-7 m as returned. Gap between windings: the gap asked for less 0.2 mm, and above zero | pass |
+| G24 | A returned scorecard is that of its layout (§9) | Each returned layout written as a saved scene writes it, built again and scored by the hold map directly, on the search's lattice and on the finer one; the reference against its scorecard outside a search; the bound never counts a position held that the map does not, nor a lower worst-case power where both hold everywhere; the order of the results and "beats the reference" against the design key | 1e-9; counts exact | pass |
 
 Additional practice:
 
@@ -402,7 +471,7 @@ Additional practice:
 - **Sample where the error is.** Accuracy near the copper must be measured with points concentrated near the copper and on several coil shapes. A uniform sample over the workspace on one shape hid a roughly 10× error on the bench coil, and far larger errors on elongated coils, in the first revision of this work.
 - **Validation report.** `engine/scripts/validation_report.py` regenerates the accuracy and timing tables plus plots, so evidence is reproducible, not asserted.
 
-## 10. What results mean
+## 11. What results mean
 
 A displayed field value is "the magnetostatic field of the configured coils, modelled as uniform current density over their rectangular winding sections, in vacuum, with no background field, evaluated to better than 10⁻⁴ relative accuracy except where flagged close to the copper." A field line is a drawing of that field's direction, traced on a copy of it that is good to 10⁻³ (§5); its colour is not a value to quote.
 
@@ -411,5 +480,7 @@ A displayed force is "the magnetic force of those coils on the ball, modelled as
 A hold result is "the set of steady coil currents that balances the ball at its position: zero net force, the field at the ball at or above the floor, every current within the limit, and the least copper power found among such currents. Where the currents exceed the limit or no balance exists, that is stated instead." It is a balance point, not a stable one: the unstable direction and the time constant say how fast the ball leaves it without feedback (§7).
 
 A map is "the hold solve at each node of a lattice of ball-centre positions, each with the limits of the hold panel"; a scorecard is "the worst and the median over the nodes of the ball-centre region. A position that balances only above the current limit is not held; it enters the power with the least power found ignoring the limit and the peak current with the least peak found. Positions between nodes are not checked" (§8).
+
+A layout search returns "layouts that keep the rules of placement, ordered first by what they meet (the ball held at every node within the limits, and with the force reserve), then by worst-case power, each with the scorecard its scene gets. It does not show that no better layout exists, and its figures are for the lattice it searched on: the check on the finer lattice says how much they depend on it" (§9).
 
 Anything else (a controller that keeps the ball there, heating of the windings, supply voltage during a transient, induced effects, ferromagnetic behaviour) is not computed and is not implied by the UI.

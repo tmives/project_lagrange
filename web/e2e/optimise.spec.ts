@@ -76,6 +76,12 @@ test("a scene is saved to a file and opened again", async ({ page }) => {
   await expect(coilCount(page)).toContainText("6 coils");
 });
 
+test("what a layout search assumes is stated by the engine", async ({ page }) => {
+  await id(page, "assumptions-button").click();
+  await expect(id(page, "search-statement")).toContainText("does not show that no better layout exists");
+  await expect(id(page, "search-assumptions").locator("tbody tr")).toHaveCount(5);
+});
+
 test("a search runs in the background with a live best-so-far, and its layouts open as scenes", async ({ page }) => {
   test.setTimeout(400_000);
   await smallSearch(page, "quick");

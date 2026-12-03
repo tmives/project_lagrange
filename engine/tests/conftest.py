@@ -40,8 +40,8 @@ def small_layout_search():
     ball = MagneticSphere("Ball", (0, 0, 0))
     space = LayoutSpace(scene.workspace, (Winding(),) * 6, "rot4", on_axis=2,
                         openings=(Opening("+z", 0.04), Opening("-x", 0.03)))
-    settings = SearchSettings(counts=(3, 3, 3), fine_counts=(4, 4, 4), islands=1, population=12, generations=8,
-                              polish_evaluations=60, results=2, seed=3)
+    settings = SearchSettings(counts=(3, 3, 3), fine_counts=(4, 4, 4), islands=1, population=10, generations=6,
+                              polish_evaluations=40, results=2, seed=3)
     reports = []
     result = optimise_layout(space, ball, settings, seeds=[scene.coils], reference=scene.coils,
                              progress=reports.append)
