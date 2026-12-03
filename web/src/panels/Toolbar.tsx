@@ -51,7 +51,8 @@ export function Toolbar({ onShowAssumptions }: { onShowAssumptions: () => void }
   const scene = useApp((s) => s.scene);
   const units = useApp((s) => s.units);
   const holding = useApp((s) => s.hold.active);
-  const { loadScene, replaceScene, setUnits, setCamera, setNotice, setHoldActive } = useApp.getState();
+  const scoring = useApp((s) => s.score.active);
+  const { loadScene, replaceScene, setUnits, setCamera, setNotice, setHoldActive, setScoreActive } = useApp.getState();
 
   const loadPreset = async (id: string) => {
     try {
@@ -134,6 +135,19 @@ export function Toolbar({ onShowAssumptions }: { onShowAssumptions: () => void }
             <option value={HOLD}>Hold ball (solve currents)</option>
           </select>
         </label>
+      )}
+
+      {scene && (
+        <button
+          type="button"
+          className={scoring ? "active" : ""}
+          aria-pressed={scoring}
+          data-testid="score-toggle"
+          title="Score this coil layout over the whole ball-centre region: where the ball is held, and the worst and the median of power, current, fall-away time and force reserve"
+          onClick={() => setScoreActive(!scoring)}
+        >
+          Score layout
+        </button>
       )}
 
       <div className="spacer" />

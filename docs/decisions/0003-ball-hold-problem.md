@@ -139,7 +139,8 @@ field floor and the force reserve at every position.
   confirmed when Stage 2 produces both figures.
 - **How to rank layouts that miss a limit somewhere.** T6 defines "best" among layouts that meet every
   limit. The six-coil cube preset does not (see "Evidence"), and Stage 4 compares against it, so the
-  Stage 3 scorecard has to define the comparison.
+  Stage 3 scorecard has to define the comparison. Settled in [ADR 0004](0004-maps-and-scorecard.md), S3 and
+  S4: such a layout is ranked on the same worst-case power, and flagged.
 
 ## Evidence
 

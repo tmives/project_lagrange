@@ -7,6 +7,7 @@ import type {
   CoilGeometry,
   HoldLimits,
   HoldResponse,
+  MapLattice,
   Plane,
   Scene,
   Target,
@@ -251,6 +252,51 @@ export function holdKey(scene: Scene, limits: HoldLimits): string | null {
     enabled: c.drive.enabled,
   }));
   return JSON.stringify({ coils, target: scene.target, limits });
+}
+
+/**
+ * What a map of the hold or a scorecard depends on: the coils without their
+ * currents, the ball without its position, the workspace and the limits. A
+ * stable string, so moving the ball over a map or applying a hold does not
+ * ask for the map again.
+ */
+export function layoutKey(scene: Scene, limits: HoldLimits): string | null {
+  if (!scene.target) return null;
+  const coils = scene.coils.map((c) => ({
+    id: c.id,
+    geometry: c.geometry,
+    polarity: c.drive.polarity,
+    enabled: c.drive.enabled,
+  }));
+  const { bounds_m, ball_clearance_m, coil_keepout_m } = scene.workspace;
+  return JSON.stringify({
+    coils,
+    target: targetForceKey(scene.target),
+    workspace: { bounds_m, ball_clearance_m, coil_keepout_m },
+    limits,
+  });
+}
+
+/** What the workspace regions and the coils' clearance to the keep-out depend on. */
+export function regionsKey(scene: Scene): string {
+  const { bounds_m, ball_clearance_m, coil_keepout_m } = scene.workspace;
+  return JSON.stringify({
+    coils: scene.coils.map((c) => c.geometry),
+    diameter_m: scene.target?.diameter_m ?? null,
+    workspace: { bounds_m, ball_clearance_m, coil_keepout_m },
+  });
+}
+
+const NORMAL_NAMES = ["x", "y", "z"] as const;
+
+/** The cut of the ball-centre region on the plane of the slice, with `nodes` nodes along each side. */
+export function sliceLattice(plane: SlicePlaneName, offset_m: number, nodes: number): MapLattice {
+  return { kind: "slice", normal: NORMAL_NAMES[PLANE_AXES[plane].normalAxis], offset_m, counts: [nodes, nodes] };
+}
+
+/** The whole ball-centre region, with `nodes` nodes along each side. */
+export function volumeLattice(nodes: number): MapLattice {
+  return { kind: "volume", counts: [nodes, nodes, nodes] };
 }
 
 /**

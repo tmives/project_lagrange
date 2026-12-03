@@ -14,6 +14,8 @@ MAX_PROBE_POINTS = 1000
 MAX_ARROWS_PER_AXIS = 64
 MAX_ARROWS = 32768
 MAX_FIELD_LINES = 512
+MAX_MAP_NODES_PER_AXIS = 33
+MAX_MAP_NODES = 1100
 
 
 class Plane(WireModel):
@@ -183,4 +185,63 @@ class HoldRequest(WireModel):
 
 
 class CopperRequest(WireModel):
+    scene: Scene
+
+
+MapCount = Annotated[int, Field(ge=1, le=MAX_MAP_NODES_PER_AXIS)]
+SliceCount = Annotated[int, Field(ge=2, le=MAX_MAP_NODES_PER_AXIS)]
+
+
+class RegionSlice(WireModel):
+    """Nodes on the cut of the ball-centre region by a plane normal to a world axis."""
+
+    kind: Literal["slice"]
+    normal: Literal["x", "y", "z"]
+    offset_m: Finite = Field(description="World coordinate of the plane along its normal")
+    counts: tuple[SliceCount, SliceCount] = Field(
+        description="Nodes along the two in-plane axes, in the order X, Y, Z with the normal left out")
+
+
+class RegionVolume(WireModel):
+    """Nodes throughout the ball-centre region."""
+
+    kind: Literal["volume"]
+    counts: tuple[MapCount, MapCount, MapCount] = Field(description="Nodes along X, Y and Z")
+
+
+MapLattice = Annotated[RegionSlice | RegionVolume, Field(discriminator="kind")]
+
+
+class HoldMapRequest(WireModel):
+    """Solve the hold with the ball's centre at every node of a lattice in the ball-centre region.
+
+    The nodes include the faces of the region. The scene's enabled coils are
+    used, with their polarity; their currents and the ball's position are not.
+    """
+
+    scene: Scene
+    limits: HoldLimits = Field(default_factory=HoldLimits)
+    lattice: MapLattice
+    reserve: bool = Field(default=False, description="Also evaluate the force reserve (the slowest part)")
+    reserve_count: Literal[6, 14, 26] = Field(
+        default=6, description="Directions the reserve is evaluated on: the axes, plus the corner diagonals, "
+                               "plus the edge diagonals")
+    reserve_stride: Annotated[int, Field(ge=1, le=MAX_MAP_NODES_PER_AXIS)] = Field(
+        default=1, description="Evaluate the reserve at every n-th node along each axis, counted from the first")
+    reserve_requirement: Positive = Field(
+        default=0.5, description="Reserve a hold must have in every direction, as a multiple of the ball's weight")
+    detect_jumps: bool = Field(
+        default=True, description="Flag neighbouring nodes between which the best hold changes solution branch")
+
+    @model_validator(mode="after")
+    def _bounded_node_count(self) -> HoldMapRequest:
+        n = 1
+        for count in self.lattice.counts:
+            n *= count
+        if n > MAX_MAP_NODES:
+            raise ValueError(f"{n} nodes requested; a map has at most {MAX_MAP_NODES}")
+        return self
+
+
+class RegionsRequest(WireModel):
     scene: Scene

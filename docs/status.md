@@ -2,9 +2,9 @@
 
 What exists in this repository and what is still missing, in two parts: the V0.1 milestones (field
 visualisation), and the stages of holding a magnetic ball in the work area, which
-[ADR 0003](decisions/0003-ball-hold-problem.md) defines. Stages 1 and 2 of those, the force on the ball and
-the hold solve at one position, are done. Maps, layout and winding searches, thermal models, dynamics and
-control are not started.
+[ADR 0003](decisions/0003-ball-hold-problem.md) defines. Stages 1 to 3 of those, the force on the ball, the
+hold solve at one position, and maps of the hold with a layout scorecard, are done. Layout and winding
+searches, thermal models, dynamics and control are not started.
 
 ## Ball-hold stages
 
@@ -13,7 +13,7 @@ control are not started.
 | 0 Problem definition | Done | [ADR 0003](decisions/0003-ball-hold-problem.md). |
 | 1 Force on a target | Done | Gradient of B, the magnetic ball, force and torque with the weight, in the engine, the API and the UI; gates G12–G15. Details below. |
 | 2 Hold solve at one position | Done | Currents that balance the ball within a current limit and a field floor at the least copper power, free or commanded; copper model; stiffness, unstable direction and time constant; force per ampere; force reserve. In the engine, the API and the UI (drive mode "Hold ball"); gates G16–G19. Details below. |
-| 3 Maps and scorecard | Not started | |
+| 3 Maps and scorecard | Done | The hold solve over a lattice of ball-centre positions, each node continued from a neighbour, with changes of solution branch flagged; ball-centre region and coil keep-out on the workspace; a scorecard (worst and median of power, peak current, fall-away time, reserve and \|B\|) that ranks layouts which miss the current limit and flags them; an eight-coil reference layout. In the engine, the API and the UI (slice quantity, "Score layout"); gates G20–G21; [ADR 0004](decisions/0004-maps-and-scorecard.md). Details below. |
 | 4 Layout search | Not started | |
 | 5 Winding search | Not started | |
 
@@ -142,6 +142,82 @@ Known limits:
   0.07 s to 0.2 s where the limit is active or missed; the reserve adds 0.15 s to 0.7 s (six to eight
   coils). The panel follows typing and nudging, not dragging.
 
+## Maps and the layout scorecard (Stage 3)
+
+Under Slice, "Quantity" turns the slice into a map of the hold by ball position. "Score layout" in the
+toolbar scores the layout over the whole ball-centre region and rescoring follows every edit of a coil; the
+README has the steps. The model and its assumptions M1–M5 are in [em-model.md](em-model.md) §8, the decisions
+in [ADR 0004](decisions/0004-maps-and-scorecard.md), measurements in the
+[validation report](validation/report.md).
+
+Scorecards of the two reference layouts: default ball free to turn, placeholder coils, 5 A, 0.5 mT, 5 × 5 × 5
+positions over the ball-centre region (±41.45 mm, faces included), reserve on 6 directions at 27 of the
+positions.
+
+| | Six-coil cube | | Eight coils on the corners | |
+|---|---|---|---|---|
+| Held within 5 A | 108 of 125 | | 100 of 125 | |
+| Of those, with a coil at the limit | 12 | | 40 | |
+| Balance only above 5 A | 17 | | 25 | |
+| | worst | median | worst | median |
+| Copper power [W] | 127.8 | 10.18 | 84.6 | 33.84 |
+| Peak current [A] | 11.43 | 3.439 | 5.984 | 5.0 |
+| Fall-away time constant [ms] | 9.206 | 23.99 | 12.06 | 27.85 |
+| \|B\| at the ball [mT] | 0.5 | 1.355 | 0.5 | 0.6056 |
+| Force reserve [× weight] | 0.696 | 1.25 | 0.018 | 0.70 |
+| Held positions short of 0.5 × weight | 0 of 23 | | 8 of 23 | |
+| Jumps between neighbouring positions, about | 136 of 300 pairs | | 86 of 300 pairs | |
+| Flags | over current | | over current, reserve short | |
+
+Neither layout holds the ball everywhere within 5 A, so both are flagged. Ranked on worst-case power all the
+same, the eight corner coils are ahead (84.6 W against 127.8 W). They would hold everywhere sampled with a
+6 A limit, where the cube needs 11.4 A; but they hold fewer positions at 5 A, have a coil at the limit at 40
+of them, cost three times the median power and have almost no reserve at the worst held position.
+
+| Check | Result | How it is verified |
+|---|---|---|
+| Exit check: scorecards for the six-coil cube and one eight-coil layout | The table above, in the engine, over HTTP and in the UI | Gate G21, `api/tests/test_maps.py`, `web/e2e/score.spec.ts` |
+| Exit check: move a coil by hand and watch the score | With the top coil of the cube moved 30 mm outward the panel shows "Rescoring" and then the new figures beside the kept reference, with a verdict. On 5 × 5 × 5 positions: held at 96 instead of 108, median power 17.0 W against 10.2 W, worst case unchanged at 127.8 W. On 3 × 3 × 3, which the browser test uses: median 14.8 W against 5.8 W | `web/e2e/score.spec.ts` |
+| Compare two scenes by scorecard | The cube kept as reference, then the eight-coil preset loaded: both sets of figures, the verdict and the flags of each | `web/e2e/score.spec.ts`, `web/tests/holdmap.test.ts` |
+| A map is the hold solve at its nodes | Every node of a 7 × 7 map equals a single solve there; the map has the mirror symmetry of the cube | Gate G20, `engine/tests/unit/test_holdmap.py` |
+| Continuation between neighbours | Each node is started from a solved neighbour, so the mirror solution with every current reversed is never picked next to its twin | `engine/tests/unit/test_holdmap.py` |
+| Jumps of the free-direction solution are flagged | On three lines of the cube at 20 A a pair is flagged exactly where the hold of neither node, stepped to the other in 0.5 mm steps on its own branch, arrives at a hold as good as the one found there; a pair whose followed branch ends at the limit is flagged; a hold at the limit is not compared with one over it; a commanded ball has none. On the cube's scorecard lattice 136 of the 152 jumps found in 0.26 mm steps are flagged, and no connected pair | Gate G20; the comparison in 0.26 mm steps was run once and is not a test |
+| Ball-centre region and coil keep-out | Region ±41.45 mm and keep-out ±55.8 mm for the default workspace and ball; margins in the scene document; both drawn; a winding inside the keep-out is named and flags the scorecard | `engine/tests/unit/test_region.py`, `api/tests/test_maps.py`, `web/e2e/score.spec.ts` |
+| Layouts that miss the limit are ranked and flagged | `over_current` positions enter with the least power ignoring the limit and the least peak current; the rank key can put full coverage first | Gate G21, `engine/tests/unit/test_holdmap.py` |
+| Slice maps | Held or not, peak current, total power, fall-away time, force reserve, \|B\| at the ball, one cell per position; a click puts the ball there | `web/e2e/score.spec.ts`, `web/tests/holdmap.test.ts` |
+| An abandoned map stops | The server stops computing a map whose client has closed the connection | `api/tests/test_maps.py` |
+
+Known limits:
+
+- A scorecard is about the lattice it was computed on. The cube's worst-case power is 32 W on a 5 × 5 × 5
+  lattice over ±40 mm, 76.9 W on 3 × 3 × 3 over the region and 127.8 W on 5 × 5 × 5 over the region: the
+  worst positions are on the faces and edges of the region, a few millimetres from where the hold is cheap
+  (validation report). Compare layouts on the same lattice, ball and limits; the UI says so when a
+  reference was scored on another.
+- A single figure does not order layouts in every respect. Moving the cube's top coil 30 mm outward lowers
+  the worst-case power on the 3 × 3 × 3 lattice (61.6 W against 76.9 W) and raises the median from 5.8 W to
+  14.8 W and the worst peak current from 5.9 A to 7.8 A (`examples/layout_score.py`).
+- The worst-case power of a flagged layout is not achievable at the limit: it is the least power found with
+  the limit ignored (M3).
+- The reserve on a scorecard is on 6 directions at every second position along each axis, and on a slice
+  map on 6 directions at every position. The hold panel's 26 directions can give somewhat less (M5).
+- The least-power hold of a free ball is broken up: on the cube's scorecard lattice (nodes 20.7 mm apart)
+  nearly half of the neighbouring pairs are jumps. The power and current figures are for holding still at
+  each position, not for moving between them.
+- Jump flags are a lower bound and not exact to the pair (M4). A branch that ends and one that begins
+  within one 5 mm step of the check are taken for one, and a change of branch and its return between two
+  nodes is not seen. For the eight corner coils about 16 of the 86 flagged pairs are connected when followed
+  in 0.26 mm steps, and the count moves by one or two pairs with rounding.
+- At positions where equal-power holds form a family (Stage 2), the peak current is that of the member
+  found, so a map of peak current is not exactly symmetric there.
+- A scorecard of 125 positions takes about 27 s for the cube and 18 s for the eight corner coils, a 9 × 9
+  slice map 6 s to 9 s without the reserve and about 4 s more with it. About two thirds of the cube's
+  scorecard time is the jump check. Dragging is not followed; an edit while a
+  score is running abandons it and starts again.
+- The hold limits, the lattice size and the kept reference are view settings: they are not saved in the
+  scene document. The reference is lost on reload.
+- The eight-coil layout is one placement of the placeholder coil, not an optimised one.
+
 ## Gaps to finish V0.1
 
 Field views
@@ -162,8 +238,9 @@ Interaction
 
 Server
 
-- WebSocket job channel with progress and server-side cancellation. Requests are plain HTTP; the client
-  aborts superseded requests, but a computation already started on the server runs to completion.
+- WebSocket job channel with progress. Requests are plain HTTP and the client aborts superseded requests.
+  A map of the hold stops on the server when its request is aborted; every other computation already
+  started runs to completion, and no request reports progress.
 
 Project
 
@@ -173,7 +250,8 @@ Project
 Validation
 
 - G9: cross-check against an axisymmetric FEM solve (FEMM). Not run. (G11, the field table behind field
-  lines, G12–G15, gradient and force, and G16–G19, the hold solve, are in place and run in CI.)
+  lines, G12–G15, gradient and force, G16–G19, the hold solve, and G20–G21, maps and the scorecard, are in
+  place and run in CI.)
 - G10: comparison with a Hall-probe measurement of a wound coil. Not run; until then the accuracy statement
   is about the model, not about a physical coil.
 - The UI has been run in Chromium only: the automated browser tests (software WebGL) and a manual pass in

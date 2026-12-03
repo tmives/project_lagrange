@@ -1,5 +1,5 @@
-"""Model assumptions behind every field value, every force on a target and
-every hold solve (see docs/em-model.md).
+"""Model assumptions behind every field value, every force on a target,
+every hold solve and every map or score of the hold (see docs/em-model.md).
 
 Kept as data so that any presentation layer can show them beside results
 without restating physics of its own.
@@ -82,6 +82,35 @@ HOLD_ASSUMPTIONS: tuple[Assumption, ...] = (
                "time the ball needs to turn; the direct authority is what is there before it has."),
 )
 
+#: What is assumed, on top of the above, when a map of the hold or a layout's
+#: scorecard is shown.
+MAP_ASSUMPTIONS: tuple[Assumption, ...] = (
+    Assumption("M1", "A map is the hold solve at the nodes of a lattice of ball-centre positions, and a scorecard "
+                     "is the worst and the median over those nodes. Nothing is interpolated between them.",
+               "A worse position between nodes. The hold changes fastest near the faces of the region; a finer "
+               "lattice shows whether a figure has settled."),
+    Assumption("M2", "The ball-centre region is the workspace shrunk by the ball's radius plus a clearance "
+                     "(3 mm unless set); the coil keep-out is the workspace grown by a margin (5 mm unless set). "
+                     "Both are boxes aligned with the axes.",
+               "A workspace of another shape. A winding inside the keep-out is reported, not prevented."),
+    Assumption("M3", "A position where the ball balances only above the current limit counts as not held. Its "
+                     "power is the least found with the limit ignored and its peak current the least found that "
+                     "balances, so that a layout which misses the limit can still be ranked.",
+               "Reading the worst-case power of a flagged layout as achievable: it is not, at that limit."),
+    Assumption("M4", "A jump is flagged between two neighbouring nodes when the hold of neither is carried to "
+                     "the other, in four steps that can each be retraced, onto a hold as good as the best found "
+                     "there. Only a ball that is free to turn has more than one branch.",
+               "A branch that ends and another that begins within one step are taken for one, so the flags "
+               "are a lower bound: on the 5 x 5 x 5 lattice of the six-coil cube 136 of the 152 jumps found in "
+               "0.26 mm steps. A branch change and its return between two nodes is not seen. For a few pairs "
+               "the outcome depends on rounding."),
+    Assumption("M5", "On a map the force reserve is evaluated on 6 directions (the axes) unless more are asked "
+                     "for, and a scorecard may evaluate it on a subset of its nodes. Fewer directions never "
+                     "give a lower figure than more.",
+               "The least reserve of a layout is somewhat lower than the scorecard's: check the worst positions "
+               "in the hold panel, which uses 26 directions."),
+)
+
 #: Relative accuracy target for values that are neither masked nor flagged.
 #: It applies to B and to the gradient of B.
 ACCURACY_TARGET = 1e-4
@@ -115,6 +144,14 @@ HOLD_STATEMENT = (
     "found among such currents. Where the currents exceed the limit or no balance exists, that is stated "
     "instead. A hold is a balance point, not a stable one: the unstable direction and the time constant say "
     "how fast the ball leaves it without feedback."
+)
+
+
+MAP_STATEMENT = (
+    "A map shows the hold solve at each node of a lattice of ball-centre positions, each with the limits of the "
+    "hold panel; a scorecard gives the worst and the median over the nodes of the ball-centre region. A position "
+    "that balances only above the current limit is not held; it enters the power with the least power found "
+    "ignoring the limit and the peak current with the least peak found. Positions between nodes are not checked."
 )
 
 

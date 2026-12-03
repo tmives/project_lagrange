@@ -23,8 +23,14 @@ balance the ball at a position, with numbers that can be checked.
   balance the ball where it is, within a current limit (5 A) and a floor on the field at the ball (0.5 mT),
   at the least copper power. Move the ball and read per-coil current and power, whether the limits are met,
   the direction in which the ball leaves the hold and how fast, and the force left to correct it.
+- Map the hold over the work area: on a slice, each ball position is coloured by whether it is held, the
+  peak current, the total power, the fall-away time, the force reserve or |B| at the ball.
+- Score a layout: the hold is solved over the whole region the ball's centre may occupy, and the scorecard
+  gives the worst and the median of those quantities. It is recomputed when a coil is moved, and a kept
+  scorecard of one layout can be compared with another's.
 - Start from a preset: single coil, opposing pair, Helmholtz pair, anti-Helmholtz pair, a six-coil cube
-  with selectable drive modes (gradient, or uniform along X, Y or Z), or one coil above a ball.
+  with selectable drive modes (gradient, or uniform along X, Y or Z), eight coils on the corners, or one
+  coil above a ball.
 - Work in mm or inches, mT or gauss. The model is SI throughout.
 
 Every value is the magnetostatic field of the configured coils, modelled as uniform current density over
@@ -42,8 +48,11 @@ balance point, not a stable hold: with steady currents the ball leaves it in at 
 A hold is such a balance point with the least copper power found. It is not stable: the hold panel gives
 the time constant with which the ball leaves it when nothing corrects the currents.
 
-FluxLab does not yet compute maps of the hold over the work area, coil layouts or windings, heating,
-dynamics or control.
+A map or a scorecard is that hold at the positions of a lattice and nowhere between them. A layout that
+does not hold the ball everywhere within the current limit is still scored, and flagged.
+
+FluxLab does not yet search for coil layouts or windings, and does not compute heating, dynamics or
+control.
 
 ### Run it
 
@@ -78,6 +87,34 @@ placed at the centre and held with 2.53 A in the top coil and 5.56 W in all. Nud
 Hold panel: 15 mm below the centre the top coil is at the 5 A limit, and 20 mm below the hold needs more than
 5 A.
 
+To see where a layout holds the ball, keep the six-coil cube and its ball, and under Slice set "Quantity"
+to "Held or not": the slice becomes a map of 9 × 9 ball positions, green where the ball is held within the
+limit, yellow where a coil is at the limit, hatched orange where a balance needs more than the limit. The
+other quantities colour the same positions by value. Click a cell to put the ball there. The dashed green
+box is the region the ball's centre may occupy and the dashed amber box the coil keep-out; their margins
+are in the workspace's properties.
+
+### Score a layout and move coils
+
+1. Load "Six-coil cube" and press "Score layout" in the toolbar. A ball is added if the scene has none.
+   After about half a minute the Layout score panel reads: worst-case power 127.8 W, flagged; held within 5 A at
+   108 of 125 positions; and a table with the worst and the median of power, peak current, fall-away
+   time, force reserve and |B|. "go" in a row puts the ball where that quantity is worst.
+2. Select a coil in the scene tree and change its position, axis or winding in the properties panel. The
+   panel shows "Rescoring" and then the new figures. The same happens when the ball's properties, the
+   workspace, its margins or a limit change. Coil currents are not an input: the score solves for them.
+   Example: select Z+ and change its Z position from 70.8 mm to 100.8 mm. The worst-case power stays at
+   127.8 W, the layout holds 96 positions instead of 108, and the median power goes from 10.2 W to 17.0 W.
+3. To compare, press "Keep as reference" before the edit, or before loading another preset. The reference's
+   figures appear under each row, with a sentence saying which layout is ahead and why. With the cube kept
+   as the reference, "Eight coils on the corners" reads 84.6 W worst case, held at 100 of 125 positions:
+   ahead on worst-case power, with both layouts flagged.
+
+"Positions" sets the lattice: 3 × 3 × 3 answers in a few seconds and is enough to see the direction of a
+change; 5 × 5 × 5 is the default. The worst case is set by a few positions at the faces of the region and
+changes with the lattice, so compare layouts on the same one. The coloured dots in the 3D view are the
+scored positions; click one to put the ball there.
+
 ### Develop
 
 Run the API and the UI's dev server side by side; the dev server proxies `/api` to port 8000 and reloads on
@@ -105,8 +142,9 @@ pnpm --dir web test:e2e      # after `pnpm --dir web build`: the built UI agains
 After changing the API schema, regenerate the web client's types: `tools/gen-types.sh`.
 
 To use the engine without the server, see [examples/single_coil.py](examples/single_coil.py) and, for the
-force on a ball and the currents that hold it, [examples/ball_force.py](examples/ball_force.py) and
-[examples/hold_ball.py](examples/hold_ball.py):
+force on a ball, the currents that hold it and the scorecard of a layout,
+[examples/ball_force.py](examples/ball_force.py), [examples/hold_ball.py](examples/hold_ball.py) and
+[examples/layout_score.py](examples/layout_score.py):
 
 ```python
 from fluxlab_engine import presets, probe
@@ -122,7 +160,7 @@ print(probe(scene.coils, [[0.0, 0.0, 0.0]]).B)  # tesla
 | `engine/` | `fluxlab_engine`: the physics. NumPy, SciPy and Magpylib; no web code, no I/O. |
 | `api/` | `fluxlab_api`: FastAPI service and the `fluxlab` command. No physics. |
 | `web/` | React + React Three Fiber client. Renders results; computes no physics. |
-| `docs/` | [Architecture](docs/architecture.md), [EM model and validation](docs/em-model.md), [API](docs/api.md), decisions ([foundation](docs/decisions/0001-v0.1-foundation.md), [field lines](docs/decisions/0002-field-lines.md), [holding a magnetic ball](docs/decisions/0003-ball-hold-problem.md)), [validation report](docs/validation/report.md), [status and gaps](docs/status.md). |
+| `docs/` | [Architecture](docs/architecture.md), [EM model and validation](docs/em-model.md), [API](docs/api.md), decisions ([foundation](docs/decisions/0001-v0.1-foundation.md), [field lines](docs/decisions/0002-field-lines.md), [holding a magnetic ball](docs/decisions/0003-ball-hold-problem.md), [maps and the layout scorecard](docs/decisions/0004-maps-and-scorecard.md)), [validation report](docs/validation/report.md), [status and gaps](docs/status.md). |
 | `tools/` | Type generation for the web client. |
 | `examples/` | Engine usage from a script. |
 
@@ -132,9 +170,9 @@ Field visualisation (V0.1) is in place except for arbitrary slice planes, in-vie
 save/load. [docs/status.md](docs/status.md) has the full list.
 
 The work after it is holding a neodymium ball in the work area, in the stages
-[ADR 0003](docs/decisions/0003-ball-hold-problem.md) defines. Stages 1 and 2, the force on the ball and the
-coil currents that balance it at one position, are implemented. Maps over the work area and the search over
-coil layouts and windings are not.
+[ADR 0003](docs/decisions/0003-ball-hold-problem.md) defines. Stages 1 to 3 are implemented: the force on
+the ball, the coil currents that balance it at one position, and maps of that hold over the work area with
+a scorecard per layout. The search over coil layouts and windings is not.
 
 ## Licence
 

@@ -13,12 +13,14 @@ import { ArrowLayer, ForceArrowLayer } from "../viz/ArrowLayer";
 import { FieldLineLayer } from "../viz/FieldLineLayer";
 import type { ColorScale } from "../viz/colormaps";
 import { type LineColoring, lineColorRange } from "../viz/fieldlines";
+import { HoldMapLayer, ScorePositionsLayer } from "../viz/HoldMapLayer";
 import { Legend } from "../viz/Legend";
 import { SliceLayer } from "../viz/SliceLayer";
 import { Axes } from "./Axes";
 import { BallMesh } from "./BallMesh";
 import { CoilMesh } from "./CoilMesh";
 import { DimensionedGrid } from "./DimensionedGrid";
+import { RegionBoxes } from "./RegionBoxes";
 import { WorkspaceBox } from "./WorkspaceBox";
 
 const FOV_DEG = 35;
@@ -96,8 +98,12 @@ function SceneContents() {
   const forceArrows = useApp((s) => s.results.forceArrows.data);
   const ball = useApp((s) => s.results.ball.data);
   const lines = useApp((s) => s.results.lines.data);
+  const holdMap = useApp((s) => s.results.holdMap.data);
+  const score = useApp((s) => (s.score.active && s.score.showPositions ? s.results.score.data : null));
+  const regions = useApp((s) => s.results.regions.data);
   const unstable = useApp((s) => (s.hold.active ? (s.results.hold.data?.stiffness?.unstable_direction ?? null) : null));
-  const { select, setProbePosition } = useApp.getState();
+  const { select, setProbePosition, updateTarget } = useApp.getState();
+  const putBall = (position_m: [number, number, number]) => updateTarget({ position_m });
   if (!scene) return null;
 
   const halfSize = sceneHalfSize(scene);
@@ -120,9 +126,21 @@ function SceneContents() {
           selected={selection?.kind === "workspace"}
         />
       )}
+      {view.showRegions && scene.target && regions && <RegionBoxes regions={regions} dash={halfSize * 0.02} />}
       <Axes length={halfSize * 0.35} />
 
-      {view.slice.visible && slice && (
+      {view.slice.visible && view.slice.quantity !== "B" && holdMap && (
+        <HoldMapLayer
+          result={holdMap}
+          quantity={view.slice.quantity}
+          scale={view.slice.scale}
+          showFlags={view.slice.showFlags}
+          opacity={view.slice.opacity}
+          onPick={putBall}
+        />
+      )}
+      {score && <ScorePositionsLayer result={score} size={halfSize * 0.02} onPick={putBall} />}
+      {view.slice.visible && view.slice.quantity === "B" && slice && (
         <SliceLayer
           result={slice}
           scale={view.slice.scale}
@@ -196,6 +214,7 @@ class ViewportBoundary extends Component<{ children: ReactNode }, { error: strin
 }
 
 export function Viewport() {
+  const mapShown = useApp((s) => s.view.slice.visible && s.view.slice.quantity !== "B");
   return (
     <main className="viewport" data-testid="viewport">
       <ViewportBoundary>
@@ -208,7 +227,9 @@ export function Viewport() {
         </Canvas>
       </ViewportBoundary>
       <Legend />
-      <div className="viewport-hint">Drag: orbit · Right-drag: pan · Wheel: zoom · Click slice: place probe</div>
+      <div className="viewport-hint">
+        Drag: orbit · Right-drag: pan · Wheel: zoom · {mapShown ? "Click map: put the ball there" : "Click slice: place probe"}
+      </div>
     </main>
   );
 }

@@ -239,6 +239,48 @@ function Reserve({ hold }: { hold: HoldResponse }) {
   );
 }
 
+const positive = (v: number) => (v > 0 ? null : "Must be greater than zero");
+
+/**
+ * The limits a hold has to respect. One pair for the whole app: the hold
+ * panel, the maps of the hold and the layout score all use them.
+ */
+export function LimitsEditor({ testId }: { testId: string }) {
+  const limits = useApp((s) => s.hold.limits);
+  const fieldUnit = useApp((s) => s.units.field);
+  const { setHoldLimits } = useApp.getState();
+  return (
+    <>
+      <Row label="Current limit" unit="A">
+        <NumberInput
+          label="Current limit (A)"
+          testId={`${testId}-max-current`}
+          value={limits.max_current_A}
+          format={(v) => trimNumber(v, 3)}
+          step={0.5}
+          validate={positive}
+          onCommit={(max_current_A) => setHoldLimits({ max_current_A })}
+        />
+      </Row>
+      <Row label="Field floor" unit={fieldUnit}>
+        <NumberInput
+          label={`Smallest |B| at the ball (${fieldUnit})`}
+          testId={`${testId}-min-field`}
+          value={Number(formatSignificant(fieldFromSI(limits.min_field_T, fieldUnit), 6))}
+          format={(v) => trimNumber(v, 4)}
+          step={fieldUnit === "mT" ? 0.1 : 1}
+          validate={positive}
+          onCommit={(v) => setHoldLimits({ min_field_T: fieldToSI(v, fieldUnit) })}
+        />
+      </Row>
+      <p className="hint">
+        Each coil may carry up to the current limit in either direction. The field floor keeps enough field at the ball
+        to set its direction.
+      </p>
+    </>
+  );
+}
+
 /**
  * Hold mode: the currents that balance the ball where it is, whether they fit
  * the limits, how the hold fails if left alone and how much force is left.
@@ -248,15 +290,13 @@ export function HoldPanel() {
   const mode = useApp((s) => s.hold);
   const result = useApp((s) => s.results.hold);
   const lengthUnit = useApp((s) => s.units.length);
-  const fieldUnit = useApp((s) => s.units.field);
   const target = scene?.target;
   if (!scene || !target || !mode.active) return null;
 
-  const { updateTarget, setHoldLimits, setHoldStep, setHoldActive } = useApp.getState();
+  const { updateTarget, setHoldStep, setHoldActive } = useApp.getState();
   const hold = result.data;
   const busy = result.status === "loading";
   const direction = target.moment_direction ?? null;
-  const positive = (v: number) => (v > 0 ? null : "Must be greater than zero");
 
   const nudge = (axis: 0 | 1 | 2, sign: 1 | -1) =>
     updateTarget({ position_m: nudgedPosition(target.position_m, axis, sign * mode.step_m) });
@@ -356,32 +396,7 @@ export function HoldPanel() {
       )}
 
       <h3>Limits</h3>
-      <Row label="Current limit" unit="A">
-        <NumberInput
-          label="Current limit (A)"
-          testId="hold-max-current"
-          value={mode.limits.max_current_A}
-          format={(v) => trimNumber(v, 3)}
-          step={0.5}
-          validate={positive}
-          onCommit={(max_current_A) => setHoldLimits({ max_current_A })}
-        />
-      </Row>
-      <Row label="Field floor" unit={fieldUnit}>
-        <NumberInput
-          label={`Smallest |B| at the ball (${fieldUnit})`}
-          testId="hold-min-field"
-          value={Number(formatSignificant(fieldFromSI(mode.limits.min_field_T, fieldUnit), 6))}
-          format={(v) => trimNumber(v, 4)}
-          step={fieldUnit === "mT" ? 0.1 : 1}
-          validate={positive}
-          onCommit={(v) => setHoldLimits({ min_field_T: fieldToSI(v, fieldUnit) })}
-        />
-      </Row>
-      <p className="hint">
-        Each coil may carry up to the current limit in either direction. The field floor keeps enough field at the ball
-        to set its direction.
-      </p>
+      <LimitsEditor testId="hold" />
 
       {result.status === "error" && (
         <p className="badge error" data-testid="hold-error">

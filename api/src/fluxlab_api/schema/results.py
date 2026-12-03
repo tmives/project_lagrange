@@ -9,7 +9,7 @@ from typing import Literal
 from pydantic import Field
 
 from fluxlab_api.schema.scene import DriveMode, Target, Vec3, WireModel
-from fluxlab_api.schema.views import Bounds, Box, HoldLimits, Plane, Seeds
+from fluxlab_api.schema.views import Bounds, Box, HoldLimits, MapLattice, Plane, Seeds
 
 
 class Health(WireModel):
@@ -53,6 +53,11 @@ class ModelInfo(WireModel):
     hold_statement: str
     default_hold_limits: HoldLimits
     copper_resistivity_ohm_m: float = Field(description="Resistivity of the winding copper, at 20 °C")
+    map_assumptions: list[AssumptionInfo] = Field(
+        description="What is assumed, on top of the above, when a map of the hold or a scorecard is shown")
+    map_statement: str
+    default_reserve_requirement: float = Field(
+        description="Force reserve a hold should have in every direction, as a multiple of the ball's weight")
 
 
 class PresetInfo(WireModel):
@@ -409,3 +414,110 @@ class HoldResponse(WireModel):
     authority: HoldAuthority | None
     reserve: HoldReserve | None = Field(description="Null unless requested and the hold is feasible")
     compute: HoldCompute
+
+
+class CoilClearance(WireModel):
+    coil_id: str
+    clearance_m: float = Field(
+        description="Distance from the winding to the coil keep-out; negative: the winding is that deep inside it")
+    inside_keepout: bool
+
+
+class WorkspaceRegions(WireModel):
+    """The two regions derived from the workspace, and where the coils stand against the keep-out."""
+
+    ball_centre_region_m: Bounds | None = Field(
+        description="Where the ball's centre may be: the workspace shrunk by the ball's radius plus the ball "
+                    "clearance. Null if the scene has no ball or the workspace leaves no room")
+    ball_centre_region_missing: str | None = Field(description="Why `ball_centre_region_m` is null, if it is")
+    keepout_m: Bounds = Field(description="The workspace grown by the keep-out margin: no winding should enter")
+    coils: list[CoilClearance]
+    inside_keepout_coil_ids: list[str]
+
+
+class ScoreStatistic(WireModel):
+    """Worst and median of one quantity over the positions that have it; null if none has."""
+
+    worst: float | None
+    median: float | None
+    best: float | None
+    worst_position_m: Vec3 | None = Field(description="Ball-centre position of the worst value")
+    count: int = Field(description="Positions the figures are taken over")
+
+
+ScoreFlag = Literal["no_balance", "touches_winding", "over_current", "reserve_short", "inside_keepout"]
+
+
+class Scorecard(WireModel):
+    """A layout's hold over a lattice of ball-centre positions, reduced to a few figures.
+
+    A position where the ball balances only above the current limit is not
+    held. It still enters `power_W`, with the least power found ignoring the
+    limit, and `peak_current_A`, with the least peak current found that
+    balances there: `peak_current_A.worst` is the limit the layout would need
+    to hold everywhere sampled. `time_constant_ms` and `B_mag_T` are over the
+    same positions; `reserve_N` and `frozen_reserve_N` over the held
+    positions where the reserve was evaluated.
+    """
+
+    n_positions: int
+    n_feasible: int = Field(description="Held within the limits")
+    n_limit_active: int = Field(description="Of those, held only with a coil at the current limit")
+    n_over_current: int = Field(description="A balance exists; none was found within the current limit")
+    n_no_balance: int
+    n_touches_winding: int
+    n_reduced_accuracy: int
+    coverage: float = Field(description="Share of the positions held within the limits")
+    full_coverage: bool
+    power_W: ScoreStatistic = Field(description="Total copper power; worst = largest")
+    peak_current_A: ScoreStatistic = Field(description="Largest |current| of a coil; worst = largest")
+    time_constant_ms: ScoreStatistic = Field(description="Fall-away time constant; worst = shortest")
+    B_mag_T: ScoreStatistic = Field(description="|B| at the ball; worst = smallest")
+    reserve_N: ScoreStatistic = Field(description="Force reserve counting the ball's turning; worst = smallest")
+    frozen_reserve_N: ScoreStatistic = Field(
+        description="Force reserve with the ball's direction frozen; worst = smallest")
+    reserve_count: int = Field(description="Directions the reserve was evaluated on; 0 if it was not")
+    reserve_requirement_N: float
+    n_reserve_short: int = Field(description="Held positions whose reserve is below the requirement")
+    reserve_met: bool | None = Field(description="Null if no reserve was evaluated")
+    n_jump_positions: int = Field(description="Positions next to which the best hold changes solution branch")
+    n_jump_pairs: int
+    n_pairs: int = Field(description="Pairs of neighbouring positions that both have a balance")
+    objective_W: float | None = Field(
+        description="What a layout is ranked on, smaller is better: the worst-case power. Null if some "
+                    "position has no balance at all")
+    flags: list[ScoreFlag] = Field(
+        description="What keeps the layout from holding everywhere within the limits, with the reserve, clear of "
+                    "the keep-out. A flagged layout is still ranked")
+
+
+class HoldMapHeader(WireModel):
+    """JSON header of a binary hold-map frame (see `fluxlab_api.encoding`).
+
+    Arrays, one entry per node in C order of `shape`: `points_m` float32
+    [n, 3], the ball's centre; `status` uint8 [n], an index into
+    `status_names`; `flags` uint8 [n] with bit 0 = held only with a coil at
+    the current limit, bit 1 = reduced accuracy and bit 2 = the best hold
+    changes solution branch between this node and a neighbour; and float32
+    [n] each, NaN where there is no value: `peak_current_A` (over the limit:
+    the least peak current found that balances), `total_power_W`,
+    `time_constant_ms`, `B_mag_T`, `reserve_N` and `frozen_reserve_N` (held
+    nodes where the reserve was evaluated).
+    """
+
+    kind: Literal["hold_map"]
+    lattice: MapLattice
+    region_m: Bounds = Field(description="The ball-centre region")
+    bounds_m: Bounds = Field(description="The box the nodes span: the region, or its cut by the slice plane")
+    shape: list[int] = Field(description="[n_z, n_y, n_x]; 1 along the normal of a slice")
+    spacing_m: Vec3 = Field(description="Distance between neighbouring nodes along X, Y and Z; 0 across a slice")
+    limits: HoldLimits
+    orientation: Literal["free", "commanded"]
+    target: TargetProperties
+    active_coil_ids: list[str] = Field(description="Coils the solve used")
+    status_names: list[HoldStatus]
+    reserve_stride: int
+    scorecard: Scorecard
+    keepout: list[CoilClearance]
+    compute: FieldCompute
+    arrays: list[ArraySpec]

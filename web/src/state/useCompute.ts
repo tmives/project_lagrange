@@ -7,10 +7,28 @@ import { useEffect, useMemo } from "react";
 
 import { api, ApiError, type ArrowGrid } from "../api/client";
 import type { Bounds, Seeds } from "../api/types";
-import { findCoil, holdKey, slicePlane, targetForceKey, traceBounds, workspaceLattice } from "./scene";
+import {
+  findCoil,
+  holdKey,
+  layoutKey,
+  regionsKey,
+  sliceLattice,
+  slicePlane,
+  targetForceKey,
+  traceBounds,
+  volumeLattice,
+  workspaceLattice,
+} from "./scene";
 import { type Results, useApp } from "./store";
 
 const DEBOUNCE_MS = 80;
+
+/**
+ * On a scorecard the force reserve is evaluated at every second node along
+ * each axis (the corners, the edge and face middles and the centre of a
+ * 5 x 5 x 5 lattice): it is the costly part of a node.
+ */
+export const SCORE_RESERVE_STRIDE = 2;
 
 function run<K extends keyof Results>(
   kind: K,
@@ -49,6 +67,7 @@ export function useCompute(): void {
   const coils = scene?.coils;
   const target = scene?.target ?? null;
   const { plane: planeName, offset_m, halfExtent_m, resolution, visible, source } = sliceView;
+  const showsField = sliceView.quantity === "B";
 
   // The plane as a string: a stable dependency that changes only when the
   // sampled grid does (workspace edits that leave the grid alone do not refetch).
@@ -59,13 +78,13 @@ export function useCompute(): void {
 
   useEffect(() => {
     const current = useApp.getState().scene;
-    if (!current || !coils || planeKey === null || !visible) {
+    if (!current || !coils || planeKey === null || !visible || !showsField) {
       setResult("slice", { data: null, status: "idle", error: null });
       return;
     }
     const coilIds = source === "combined" ? null : [source];
     return run("slice", (signal) => api.slice(current, JSON.parse(planeKey), coilIds, signal));
-  }, [coils, planeKey, visible, source, setResult]);
+  }, [coils, planeKey, visible, showsField, source, setResult]);
 
   const { visible: arrowsVisible, quantity, placement, planeDensity, volumeDensity } = arrowView;
 
@@ -178,6 +197,53 @@ export function useCompute(): void {
       return hold;
     });
   }, [holdRequest, setResult]);
+
+  // Maps of the hold and the scorecard depend on the layout, not on the
+  // currents or on where the ball is: neither a hold being applied nor the
+  // ball being moved over a map asks for them again.
+  const layout = useMemo(() => (scene ? layoutKey(scene, holdLimits) : null), [scene, holdLimits]);
+  const mapNodes = sliceView.mapNodes;
+  // The reserve is the costly part of a map: it is asked for only when it is shown.
+  const mapReserve = sliceView.quantity === "reserve";
+
+  useEffect(() => {
+    const current = useApp.getState().scene;
+    if (!current || layout === null || !visible || showsField) {
+      setResult("holdMap", { data: null, status: "idle", error: null });
+      return;
+    }
+    const { limits } = useApp.getState().hold;
+    const lattice = sliceLattice(planeName, offset_m, mapNodes);
+    return run("holdMap", (signal) =>
+      api.holdMap(current, limits, lattice, { reserve: mapReserve, reserveStride: 1 }, signal),
+    );
+  }, [layout, visible, showsField, mapReserve, planeName, offset_m, mapNodes, setResult]);
+
+  const scoreActive = useApp((s) => s.score.active);
+  const scoreNodes = useApp((s) => s.score.nodes);
+
+  useEffect(() => {
+    const current = useApp.getState().scene;
+    if (!current || layout === null || !scoreActive) {
+      setResult("score", { data: null, status: "idle", error: null });
+      return;
+    }
+    const { limits } = useApp.getState().hold;
+    return run("score", (signal) =>
+      api.holdMap(current, limits, volumeLattice(scoreNodes), { reserve: true, reserveStride: SCORE_RESERVE_STRIDE }, signal),
+    );
+  }, [layout, scoreActive, scoreNodes, setResult]);
+
+  const regions = useMemo(() => (scene ? regionsKey(scene) : null), [scene]);
+
+  useEffect(() => {
+    const current = useApp.getState().scene;
+    if (!current || regions === null) {
+      setResult("regions", { data: null, status: "idle", error: null });
+      return;
+    }
+    return run("regions", (signal) => api.regions(current, signal));
+  }, [regions, setResult]);
 
   const selectedId = selection?.kind === "coil" ? selection.id : null;
   // The selected coil object: its identity changes only when that coil is edited.

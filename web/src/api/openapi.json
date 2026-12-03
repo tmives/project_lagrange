@@ -497,6 +497,31 @@
         "title": "Coil",
         "type": "object"
       },
+      "CoilClearance": {
+        "additionalProperties": false,
+        "properties": {
+          "clearance_m": {
+            "description": "Distance from the winding to the coil keep-out; negative: the winding is that deep inside it",
+            "title": "Clearance M",
+            "type": "number"
+          },
+          "coil_id": {
+            "title": "Coil Id",
+            "type": "string"
+          },
+          "inside_keepout": {
+            "title": "Inside Keepout",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "coil_id",
+          "clearance_m",
+          "inside_keepout"
+        ],
+        "title": "CoilClearance",
+        "type": "object"
+      },
       "CoilCopper": {
         "additionalProperties": false,
         "description": "Copper figures of one winding at its command current. All null for a\nwinding without a cross-section area (a filament, a single layer, a flat\nspiral), which has no copper model.",
@@ -1760,6 +1785,222 @@
         "title": "HoldLimits",
         "type": "object"
       },
+      "HoldMapHeader": {
+        "additionalProperties": false,
+        "description": "JSON header of a binary hold-map frame (see `fluxlab_api.encoding`).\n\nArrays, one entry per node in C order of `shape`: `points_m` float32\n[n, 3], the ball's centre; `status` uint8 [n], an index into\n`status_names`; `flags` uint8 [n] with bit 0 = held only with a coil at\nthe current limit, bit 1 = reduced accuracy and bit 2 = the best hold\nchanges solution branch between this node and a neighbour; and float32\n[n] each, NaN where there is no value: `peak_current_A` (over the limit:\nthe least peak current found that balances), `total_power_W`,\n`time_constant_ms`, `B_mag_T`, `reserve_N` and `frozen_reserve_N` (held\nnodes where the reserve was evaluated).",
+        "properties": {
+          "active_coil_ids": {
+            "description": "Coils the solve used",
+            "items": {
+              "type": "string"
+            },
+            "title": "Active Coil Ids",
+            "type": "array"
+          },
+          "arrays": {
+            "items": {
+              "$ref": "#/components/schemas/ArraySpec"
+            },
+            "title": "Arrays",
+            "type": "array"
+          },
+          "bounds_m": {
+            "$ref": "#/components/schemas/Bounds",
+            "description": "The box the nodes span: the region, or its cut by the slice plane"
+          },
+          "compute": {
+            "$ref": "#/components/schemas/FieldCompute"
+          },
+          "keepout": {
+            "items": {
+              "$ref": "#/components/schemas/CoilClearance"
+            },
+            "title": "Keepout",
+            "type": "array"
+          },
+          "kind": {
+            "const": "hold_map",
+            "title": "Kind",
+            "type": "string"
+          },
+          "lattice": {
+            "discriminator": {
+              "mapping": {
+                "slice": "#/components/schemas/RegionSlice",
+                "volume": "#/components/schemas/RegionVolume"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RegionSlice"
+              },
+              {
+                "$ref": "#/components/schemas/RegionVolume"
+              }
+            ],
+            "title": "Lattice"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/HoldLimits"
+          },
+          "orientation": {
+            "enum": [
+              "free",
+              "commanded"
+            ],
+            "title": "Orientation",
+            "type": "string"
+          },
+          "region_m": {
+            "$ref": "#/components/schemas/Bounds",
+            "description": "The ball-centre region"
+          },
+          "reserve_stride": {
+            "title": "Reserve Stride",
+            "type": "integer"
+          },
+          "scorecard": {
+            "$ref": "#/components/schemas/Scorecard"
+          },
+          "shape": {
+            "description": "[n_z, n_y, n_x]; 1 along the normal of a slice",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Shape",
+            "type": "array"
+          },
+          "spacing_m": {
+            "description": "Distance between neighbouring nodes along X, Y and Z; 0 across a slice",
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Spacing M",
+            "type": "array"
+          },
+          "status_names": {
+            "items": {
+              "enum": [
+                "feasible",
+                "over_current",
+                "no_balance",
+                "touches_winding"
+              ],
+              "type": "string"
+            },
+            "title": "Status Names",
+            "type": "array"
+          },
+          "target": {
+            "$ref": "#/components/schemas/TargetProperties"
+          }
+        },
+        "required": [
+          "kind",
+          "lattice",
+          "region_m",
+          "bounds_m",
+          "shape",
+          "spacing_m",
+          "limits",
+          "orientation",
+          "target",
+          "active_coil_ids",
+          "status_names",
+          "reserve_stride",
+          "scorecard",
+          "keepout",
+          "compute",
+          "arrays"
+        ],
+        "title": "HoldMapHeader",
+        "type": "object"
+      },
+      "HoldMapRequest": {
+        "additionalProperties": false,
+        "description": "Solve the hold with the ball's centre at every node of a lattice in the ball-centre region.\n\nThe nodes include the faces of the region. The scene's enabled coils are\nused, with their polarity; their currents and the ball's position are not.",
+        "properties": {
+          "detect_jumps": {
+            "default": true,
+            "description": "Flag neighbouring nodes between which the best hold changes solution branch",
+            "title": "Detect Jumps",
+            "type": "boolean"
+          },
+          "lattice": {
+            "discriminator": {
+              "mapping": {
+                "slice": "#/components/schemas/RegionSlice",
+                "volume": "#/components/schemas/RegionVolume"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RegionSlice"
+              },
+              {
+                "$ref": "#/components/schemas/RegionVolume"
+              }
+            ],
+            "title": "Lattice"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/HoldLimits"
+          },
+          "reserve": {
+            "default": false,
+            "description": "Also evaluate the force reserve (the slowest part)",
+            "title": "Reserve",
+            "type": "boolean"
+          },
+          "reserve_count": {
+            "default": 6,
+            "description": "Directions the reserve is evaluated on: the axes, plus the corner diagonals, plus the edge diagonals",
+            "enum": [
+              6,
+              14,
+              26
+            ],
+            "title": "Reserve Count",
+            "type": "integer"
+          },
+          "reserve_requirement": {
+            "default": 0.5,
+            "description": "Reserve a hold must have in every direction, as a multiple of the ball's weight",
+            "exclusiveMinimum": 0.0,
+            "title": "Reserve Requirement",
+            "type": "number"
+          },
+          "reserve_stride": {
+            "default": 1,
+            "description": "Evaluate the reserve at every n-th node along each axis, counted from the first",
+            "maximum": 33.0,
+            "minimum": 1.0,
+            "title": "Reserve Stride",
+            "type": "integer"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/Scene"
+          }
+        },
+        "required": [
+          "scene",
+          "lattice"
+        ],
+        "title": "HoldMapRequest",
+        "type": "object"
+      },
       "HoldRequest": {
         "additionalProperties": false,
         "description": "Solve for the currents that hold the scene's ball where it is.\n\nThe scene's enabled coils are used, with their polarity; their present\ncurrents do not affect the result except through `near_scene_currents`.",
@@ -2361,6 +2602,11 @@
           "default_hold_limits": {
             "$ref": "#/components/schemas/HoldLimits"
           },
+          "default_reserve_requirement": {
+            "description": "Force reserve a hold should have in every direction, as a multiple of the ball's weight",
+            "title": "Default Reserve Requirement",
+            "type": "number"
+          },
           "default_target": {
             "$ref": "#/components/schemas/Target",
             "description": "The default ball, at the origin"
@@ -2404,6 +2650,18 @@
             "title": "Hold Statement",
             "type": "string"
           },
+          "map_assumptions": {
+            "description": "What is assumed, on top of the above, when a map of the hold or a scorecard is shown",
+            "items": {
+              "$ref": "#/components/schemas/AssumptionInfo"
+            },
+            "title": "Map Assumptions",
+            "type": "array"
+          },
+          "map_statement": {
+            "title": "Map Statement",
+            "type": "string"
+          },
           "quadrature": {
             "$ref": "#/components/schemas/QuadratureInfo"
           },
@@ -2439,7 +2697,10 @@
           "hold_assumptions",
           "hold_statement",
           "default_hold_limits",
-          "copper_resistivity_ohm_m"
+          "copper_resistivity_ohm_m",
+          "map_assumptions",
+          "map_statement",
+          "default_reserve_requirement"
         ],
         "title": "ModelInfo",
         "type": "object"
@@ -2927,6 +3188,112 @@
         "title": "QuadratureInfo",
         "type": "object"
       },
+      "RegionSlice": {
+        "additionalProperties": false,
+        "description": "Nodes on the cut of the ball-centre region by a plane normal to a world axis.",
+        "properties": {
+          "counts": {
+            "description": "Nodes along the two in-plane axes, in the order X, Y, Z with the normal left out",
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "maximum": 33.0,
+                "minimum": 2.0,
+                "type": "integer"
+              },
+              {
+                "maximum": 33.0,
+                "minimum": 2.0,
+                "type": "integer"
+              }
+            ],
+            "title": "Counts",
+            "type": "array"
+          },
+          "kind": {
+            "const": "slice",
+            "title": "Kind",
+            "type": "string"
+          },
+          "normal": {
+            "enum": [
+              "x",
+              "y",
+              "z"
+            ],
+            "title": "Normal",
+            "type": "string"
+          },
+          "offset_m": {
+            "description": "World coordinate of the plane along its normal",
+            "title": "Offset M",
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind",
+          "normal",
+          "offset_m",
+          "counts"
+        ],
+        "title": "RegionSlice",
+        "type": "object"
+      },
+      "RegionVolume": {
+        "additionalProperties": false,
+        "description": "Nodes throughout the ball-centre region.",
+        "properties": {
+          "counts": {
+            "description": "Nodes along X, Y and Z",
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "maximum": 33.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "maximum": 33.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "maximum": 33.0,
+                "minimum": 1.0,
+                "type": "integer"
+              }
+            ],
+            "title": "Counts",
+            "type": "array"
+          },
+          "kind": {
+            "const": "volume",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "counts"
+        ],
+        "title": "RegionVolume",
+        "type": "object"
+      },
+      "RegionsRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "scene": {
+            "$ref": "#/components/schemas/Scene"
+          }
+        },
+        "required": [
+          "scene"
+        ],
+        "title": "RegionsRequest",
+        "type": "object"
+      },
       "Scene": {
         "additionalProperties": false,
         "properties": {
@@ -2983,6 +3350,249 @@
           "coils"
         ],
         "title": "Scene",
+        "type": "object"
+      },
+      "ScoreStatistic": {
+        "additionalProperties": false,
+        "description": "Worst and median of one quantity over the positions that have it; null if none has.",
+        "properties": {
+          "best": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Best"
+          },
+          "count": {
+            "description": "Positions the figures are taken over",
+            "title": "Count",
+            "type": "integer"
+          },
+          "median": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median"
+          },
+          "worst": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worst"
+          },
+          "worst_position_m": {
+            "anyOf": [
+              {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ball-centre position of the worst value",
+            "title": "Worst Position M"
+          }
+        },
+        "required": [
+          "worst",
+          "median",
+          "best",
+          "worst_position_m",
+          "count"
+        ],
+        "title": "ScoreStatistic",
+        "type": "object"
+      },
+      "Scorecard": {
+        "additionalProperties": false,
+        "description": "A layout's hold over a lattice of ball-centre positions, reduced to a few figures.\n\nA position where the ball balances only above the current limit is not\nheld. It still enters `power_W`, with the least power found ignoring the\nlimit, and `peak_current_A`, with the least peak current found that\nbalances there: `peak_current_A.worst` is the limit the layout would need\nto hold everywhere sampled. `time_constant_ms` and `B_mag_T` are over the\nsame positions; `reserve_N` and `frozen_reserve_N` over the held\npositions where the reserve was evaluated.",
+        "properties": {
+          "B_mag_T": {
+            "$ref": "#/components/schemas/ScoreStatistic",
+            "description": "|B| at the ball; worst = smallest"
+          },
+          "coverage": {
+            "description": "Share of the positions held within the limits",
+            "title": "Coverage",
+            "type": "number"
+          },
+          "flags": {
+            "description": "What keeps the layout from holding everywhere within the limits, with the reserve, clear of the keep-out. A flagged layout is still ranked",
+            "items": {
+              "enum": [
+                "no_balance",
+                "touches_winding",
+                "over_current",
+                "reserve_short",
+                "inside_keepout"
+              ],
+              "type": "string"
+            },
+            "title": "Flags",
+            "type": "array"
+          },
+          "frozen_reserve_N": {
+            "$ref": "#/components/schemas/ScoreStatistic",
+            "description": "Force reserve with the ball's direction frozen; worst = smallest"
+          },
+          "full_coverage": {
+            "title": "Full Coverage",
+            "type": "boolean"
+          },
+          "n_feasible": {
+            "description": "Held within the limits",
+            "title": "N Feasible",
+            "type": "integer"
+          },
+          "n_jump_pairs": {
+            "title": "N Jump Pairs",
+            "type": "integer"
+          },
+          "n_jump_positions": {
+            "description": "Positions next to which the best hold changes solution branch",
+            "title": "N Jump Positions",
+            "type": "integer"
+          },
+          "n_limit_active": {
+            "description": "Of those, held only with a coil at the current limit",
+            "title": "N Limit Active",
+            "type": "integer"
+          },
+          "n_no_balance": {
+            "title": "N No Balance",
+            "type": "integer"
+          },
+          "n_over_current": {
+            "description": "A balance exists; none was found within the current limit",
+            "title": "N Over Current",
+            "type": "integer"
+          },
+          "n_pairs": {
+            "description": "Pairs of neighbouring positions that both have a balance",
+            "title": "N Pairs",
+            "type": "integer"
+          },
+          "n_positions": {
+            "title": "N Positions",
+            "type": "integer"
+          },
+          "n_reduced_accuracy": {
+            "title": "N Reduced Accuracy",
+            "type": "integer"
+          },
+          "n_reserve_short": {
+            "description": "Held positions whose reserve is below the requirement",
+            "title": "N Reserve Short",
+            "type": "integer"
+          },
+          "n_touches_winding": {
+            "title": "N Touches Winding",
+            "type": "integer"
+          },
+          "objective_W": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a layout is ranked on, smaller is better: the worst-case power. Null if some position has no balance at all",
+            "title": "Objective W"
+          },
+          "peak_current_A": {
+            "$ref": "#/components/schemas/ScoreStatistic",
+            "description": "Largest |current| of a coil; worst = largest"
+          },
+          "power_W": {
+            "$ref": "#/components/schemas/ScoreStatistic",
+            "description": "Total copper power; worst = largest"
+          },
+          "reserve_N": {
+            "$ref": "#/components/schemas/ScoreStatistic",
+            "description": "Force reserve counting the ball's turning; worst = smallest"
+          },
+          "reserve_count": {
+            "description": "Directions the reserve was evaluated on; 0 if it was not",
+            "title": "Reserve Count",
+            "type": "integer"
+          },
+          "reserve_met": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null if no reserve was evaluated",
+            "title": "Reserve Met"
+          },
+          "reserve_requirement_N": {
+            "title": "Reserve Requirement N",
+            "type": "number"
+          },
+          "time_constant_ms": {
+            "$ref": "#/components/schemas/ScoreStatistic",
+            "description": "Fall-away time constant; worst = shortest"
+          }
+        },
+        "required": [
+          "n_positions",
+          "n_feasible",
+          "n_limit_active",
+          "n_over_current",
+          "n_no_balance",
+          "n_touches_winding",
+          "n_reduced_accuracy",
+          "coverage",
+          "full_coverage",
+          "power_W",
+          "peak_current_A",
+          "time_constant_ms",
+          "B_mag_T",
+          "reserve_N",
+          "frozen_reserve_N",
+          "reserve_count",
+          "reserve_requirement_N",
+          "n_reserve_short",
+          "reserve_met",
+          "n_jump_positions",
+          "n_jump_pairs",
+          "n_pairs",
+          "objective_W",
+          "flags"
+        ],
+        "title": "Scorecard",
         "type": "object"
       },
       "SliceHeader": {
@@ -3480,6 +4090,13 @@
         "additionalProperties": false,
         "description": "Axis-aligned control volume in the world frame (Z up).",
         "properties": {
+          "ball_clearance_m": {
+            "default": 0.003,
+            "description": "Gap kept between the ball's surface and the faces of the workspace: the ball's centre stays this plus its radius inside every face",
+            "minimum": 0.0,
+            "title": "Ball Clearance M",
+            "type": "number"
+          },
           "bounds_m": {
             "description": "[lower corner, upper corner]",
             "maxItems": 2,
@@ -3521,6 +4138,13 @@
             "title": "Bounds M",
             "type": "array"
           },
+          "coil_keepout_m": {
+            "default": 0.005,
+            "description": "Margin around the workspace that no winding should enter",
+            "minimum": 0.0,
+            "title": "Coil Keepout M",
+            "type": "number"
+          },
           "grid_spacing_m": {
             "exclusiveMinimum": 0.0,
             "title": "Grid Spacing M",
@@ -3532,6 +4156,62 @@
           "grid_spacing_m"
         ],
         "title": "Workspace",
+        "type": "object"
+      },
+      "WorkspaceRegions": {
+        "additionalProperties": false,
+        "description": "The two regions derived from the workspace, and where the coils stand against the keep-out.",
+        "properties": {
+          "ball_centre_region_m": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Bounds"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the ball's centre may be: the workspace shrunk by the ball's radius plus the ball clearance. Null if the scene has no ball or the workspace leaves no room"
+          },
+          "ball_centre_region_missing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why `ball_centre_region_m` is null, if it is",
+            "title": "Ball Centre Region Missing"
+          },
+          "coils": {
+            "items": {
+              "$ref": "#/components/schemas/CoilClearance"
+            },
+            "title": "Coils",
+            "type": "array"
+          },
+          "inside_keepout_coil_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Inside Keepout Coil Ids",
+            "type": "array"
+          },
+          "keepout_m": {
+            "$ref": "#/components/schemas/Bounds",
+            "description": "The workspace grown by the keep-out margin: no winding should enter"
+          }
+        },
+        "required": [
+          "ball_centre_region_m",
+          "ball_centre_region_missing",
+          "keepout_m",
+          "coils",
+          "inside_keepout_coil_ids"
+        ],
+        "title": "WorkspaceRegions",
         "type": "object"
       }
     }
@@ -3672,6 +4352,49 @@
         ]
       }
     },
+    "/api/compute/hold-map": {
+      "post": {
+        "description": "The hold solve with the ball's centre at every node of a lattice in the ball-centre region, as a binary frame.\n\nPer node: whether the ball is held within the limits, the peak current,\nthe total copper power, the fall-away time constant, |B| at the ball and,\nif asked for, the force reserve. The header carries the scorecard: the\nworst and the median of each over the nodes, the counts, and the flags of\na layout that does not hold everywhere. A slice lattice gives a map to\ndraw; a volume lattice gives the scorecard of the layout.\n\nEach node is the best hold found there, continued from a neighbouring\nnode so that the sign of the currents does not flicker, and neighbouring\nnodes between which the best hold changes solution branch are flagged.\nThe scene's coil currents and the ball's position do not affect the\nresult. If the client closes the connection, the computation stops.",
+        "operationId": "compute_hold_map_api_compute_hold_map_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HoldMapRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/vnd.fluxlab.frame": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Binary frame: JSON `HoldMapHeader` followed by float32/uint8 arrays (see fluxlab_api.encoding)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Compute Hold Map",
+        "tags": [
+          "maps"
+        ]
+      }
+    },
     "/api/compute/slice": {
       "post": {
         "description": "B on a planar grid, as a binary frame.\n\nEach coil's unit-current field on the grid is cached, so requests that\nchange only currents, polarity or enabled states are a weighted sum.",
@@ -3780,7 +4503,7 @@
     },
     "/api/model": {
       "get": {
-        "description": "Assumptions and accuracy statement behind every field value, every force on the ball and every hold.",
+        "description": "Assumptions and accuracy statement behind every field value, force on the ball, hold and map of the hold.",
         "operationId": "model_api_model_get",
         "responses": {
           "200": {
@@ -4097,6 +4820,48 @@
         "summary": "Solve Hold",
         "tags": [
           "hold"
+        ]
+      }
+    },
+    "/api/workspace/regions": {
+      "post": {
+        "description": "The ball-centre region and the coil keep-out of the scene's workspace, and each coil's clearance to the keep-out.\n\nThe ball-centre region is the workspace shrunk on every face by the\nball's radius plus the workspace's ball clearance; maps of the hold and\nthe scorecard sample it. The keep-out is the workspace grown by its\nkeep-out margin. A winding inside the keep-out is reported, not rejected.",
+        "operationId": "workspace_regions_api_workspace_regions_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegionsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRegions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Workspace Regions",
+        "tags": [
+          "maps"
         ]
       }
     }

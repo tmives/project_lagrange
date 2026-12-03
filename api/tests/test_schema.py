@@ -18,7 +18,9 @@ DIMENSIONLESS = {"u", "v", "orientation_quat_xyzw", "max_rel_deviation", "accura
                  "reduced_accuracy_fraction", "tolerance", "field_line_accuracy_target", "moment_direction",
                  "fill_factor", "eigenvectors", "unstable_direction", "directions", "reserve_direction",
                  "frozen_reserve_direction", "direct_principal_directions", "turning_principal_directions",
-                 "net_force_per_weight"}
+                 "net_force_per_weight", "coverage", "reserve_requirement", "default_reserve_requirement"}
+# Figures of a statistic: the key that holds the statistic carries the unit.
+UNIT_IN_PARENT = {"worst", "median", "best"}
 
 
 def _models() -> list[type[BaseModel]]:
@@ -35,7 +37,10 @@ def test_every_float_field_names_its_unit():
     assert len(_models()) >= 15
     for model in _models():
         for name, field in model.model_fields.items():
-            if _mentions_float(field.annotation) and name not in DIMENSIONLESS:
+            if model is S.ScoreStatistic and name in UNIT_IN_PARENT:
+                continue
+            if field.annotation is S.ScoreStatistic or (_mentions_float(field.annotation)
+                                                        and name not in DIMENSIONLESS):
                 assert name.endswith(UNIT_SUFFIXES), f"{model.__name__}.{name} carries a float but no unit suffix"
 
 

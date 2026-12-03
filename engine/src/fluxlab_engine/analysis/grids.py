@@ -162,3 +162,65 @@ class BoxGrid:
 
     def key(self) -> str:
         return points_key(np.concatenate([self.lower, self.upper, np.asarray(self.counts, dtype=float)]))
+
+
+@dataclass(frozen=True, eq=False)
+class NodeGrid:
+    """Node-centred lattice in an axis-aligned box: n_x x n_y x n_z points
+    from `lower` to `upper`, both included, so the faces, edges and corners
+    of the box are sampled.
+
+    An axis with one node has it at the middle of the box on that axis, and
+    the box may have no extent there: a planar slice is a `NodeGrid` with one
+    count of 1. Node (k, j, i) is node i along x, j along y and k along z.
+    """
+
+    lower: np.ndarray
+    upper: np.ndarray
+    counts: tuple[int, int, int]  # (n_x, n_y, n_z)
+
+    def __post_init__(self) -> None:
+        lower = np.asarray(self.lower, dtype=float).reshape(3)
+        upper = np.asarray(self.upper, dtype=float).reshape(3)
+        if not (np.all(np.isfinite(lower)) and np.all(np.isfinite(upper))):
+            raise ValueError("box corners must be finite")
+        counts = tuple(int(n) for n in self.counts)
+        if len(counts) != 3 or min(counts) < 1:
+            raise ValueError("node counts must be three integers >= 1")
+        for lo, hi, n in zip(lower, upper, counts, strict=True):
+            if hi < lo or (n > 1 and hi <= lo):
+                raise ValueError("box upper corner must exceed its lower corner on every axis with more than one node")
+        object.__setattr__(self, "lower", lower)
+        object.__setattr__(self, "upper", upper)
+        object.__setattr__(self, "counts", counts)
+
+    @property
+    def shape(self) -> tuple[int, int, int]:
+        n_x, n_y, n_z = self.counts
+        return (n_z, n_y, n_x)
+
+    @property
+    def size(self) -> int:
+        n_x, n_y, n_z = self.counts
+        return n_x * n_y * n_z
+
+    @property
+    def steps(self) -> np.ndarray:
+        """Distance between neighbouring nodes along x, y and z [m]; 0 on an axis with one node."""
+        return np.array([(hi - lo) / (n - 1) if n > 1 else 0.0
+                         for lo, hi, n in zip(self.lower, self.upper, self.counts, strict=True)])
+
+    def coordinates(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Node world coordinates along x, y and z."""
+        cx, cy, cz = (np.linspace(lo, hi, n) if n > 1 else np.array([0.5 * (lo + hi)])
+                      for lo, hi, n in zip(self.lower, self.upper, self.counts, strict=True))
+        return cx, cy, cz
+
+    def points(self) -> np.ndarray:
+        """World points, shape (n_z, n_y, n_x, 3)."""
+        cx, cy, cz = self.coordinates()
+        z, y, x = np.meshgrid(cz, cy, cx, indexing="ij")
+        return np.stack([x, y, z], axis=-1)
+
+    def key(self) -> str:
+        return points_key(np.concatenate([[1.0], self.lower, self.upper, np.asarray(self.counts, dtype=float)]))

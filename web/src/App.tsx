@@ -8,6 +8,7 @@ import { Hierarchy } from "./panels/Hierarchy";
 import { HoldPanel } from "./panels/HoldPanel";
 import { ProbePanel } from "./panels/ProbePanel";
 import { Properties } from "./panels/Properties";
+import { ScorePanel } from "./panels/ScorePanel";
 import { StatusBar } from "./panels/StatusBar";
 import { Toolbar } from "./panels/Toolbar";
 import { useApp } from "./state/store";
@@ -68,6 +69,7 @@ export function App() {
       <Hierarchy />
       <Viewport />
       <aside className="panel right" aria-label="Properties and measurement">
+        <ScorePanel />
         <HoldPanel />
         <Properties />
         <BallPanel />

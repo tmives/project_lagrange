@@ -15,6 +15,17 @@ import {
   viridisCss,
 } from "./colormaps";
 import { lineColorRange, lineCounts } from "./fieldlines";
+import {
+  classCounts,
+  MAP_CLASS_COLORS,
+  MAP_CLASS_LABELS,
+  MAP_CLASSES,
+  MAP_QUANTITY_LABELS,
+  type MapQuantity,
+  mapGridShape,
+  mapRange,
+  mapValues,
+} from "./holdmap";
 
 const rgb = (c: readonly number[]) => `rgb(${c.join(",")})`;
 const BAR_GRADIENT = viridisCss();
@@ -38,27 +49,165 @@ function cachedNote(compute: { basis_misses: number }, active: readonly string[]
   return compute.basis_misses === 0 && active.length > 0 ? " (cached basis)" : "";
 }
 
-/** The colour bar for |B| on `range`, labelled in the display unit. */
-function ColorBar({ range, unit, testId }: { range: ColorRange; unit: FieldUnit; testId: string }) {
-  const ticks = colorTicks(range, (v) => fieldFromSI(v, unit), (v) => fieldToSI(v, unit));
+const SAME = (v: number) => v;
+
+/**
+ * The colour bar for `range`. `toDisplay` and `fromDisplay` convert between
+ * the unit of the range and the unit it is labelled in.
+ */
+function ScaleBar({ range, toDisplay = SAME, fromDisplay = SAME, testId }: {
+  range: ColorRange;
+  toDisplay?: (v: number) => number;
+  fromDisplay?: (v: number) => number;
+  testId: string;
+}) {
+  const ticks = colorTicks(range, toDisplay, fromDisplay);
   return (
     <div className="colorbar">
       <div className="colorbar-bar" style={{ background: BAR_GRADIENT }} />
       <div className="colorbar-ticks">
         <span className="tick end" style={{ bottom: "100%" }} data-testid={`${testId}-max`}>
-          {formatSignificant(fieldFromSI(range.max, unit), 3)}
+          {formatSignificant(toDisplay(range.max), 3)}
         </span>
         {ticks
           .filter((tick) => tick.t > 0.09 && tick.t < 0.91)
           .map((tick) => (
             <span key={tick.value} className="tick" style={{ bottom: `${tick.t * 100}%` }}>
-              {tickLabel(fieldFromSI(tick.value, unit))}
+              {tickLabel(toDisplay(tick.value))}
             </span>
           ))}
         <span className="tick end" style={{ bottom: "0%" }} data-testid={`${testId}-min`}>
           {range.clampedBelow ? "≤ " : ""}
-          {formatSignificant(fieldFromSI(range.min, unit), 3)}
+          {formatSignificant(toDisplay(range.min), 3)}
         </span>
+      </div>
+    </div>
+  );
+}
+
+/** The colour bar for |B| on `range`, labelled in the display unit. */
+function ColorBar({ range, unit, testId }: { range: ColorRange; unit: FieldUnit; testId: string }) {
+  return (
+    <ScaleBar
+      range={range}
+      toDisplay={(v) => fieldFromSI(v, unit)}
+      fromDisplay={(v) => fieldToSI(v, unit)}
+      testId={testId}
+    />
+  );
+}
+
+const OVER_LIMIT_HATCH =
+  "repeating-linear-gradient(45deg, rgb(20,60,70) 0 3px, rgb(49,104,142) 3px 7px)";
+const JUMP_MARK = "radial-gradient(circle, #fff 0 2.5px, #000 2.5px 4.5px, transparent 4.5px)";
+
+/**
+ * Key of a map of the hold: what a cell is, the scale of the quantity shown,
+ * how many positions are held, and what the hatching and the dots mean.
+ */
+function HoldMapLegend({ quantity }: { quantity: MapQuantity }) {
+  const map = useApp((s) => s.results.holdMap);
+  const view = useApp((s) => s.view.slice);
+  const fieldUnit = useApp((s) => s.units.field);
+
+  const data = map.data;
+  const values = useMemo(() => (data ? mapValues(data, quantity) : null), [data, quantity]);
+  const range = useMemo(() => (values ? mapRange(values, view.scale) : null), [values, view.scale]);
+  const counts = useMemo(() => (data ? classCounts(data) : null), [data]);
+
+  const unit = { held: "", peak_current: "A", power: "W", time_constant: "ms", reserve: "× weight", field: fieldUnit }[
+    quantity
+  ];
+  const title = `${MAP_QUANTITY_LABELS[quantity]}${unit ? ` [${unit}]` : ""}`;
+
+  if (!data || !counts) {
+    return (
+      <div className="legend-block" data-testid="legend-map">
+        <div className="legend-title">{title}</div>
+        <p className={map.status === "error" ? "badge error" : "hint"} data-testid="legend-map-state">
+          {map.status === "error" ? `No map shown: ${map.error}` : "Solving the hold at every position…"}
+        </p>
+      </div>
+    );
+  }
+
+  const card = data.header.scorecard;
+  const [rows, columns] = mapGridShape(data);
+  const asField = quantity === "field";
+  const nJump = card.n_jump_positions;
+
+  return (
+    <div className="legend-block" data-testid="legend-map" aria-busy={map.status === "loading"}>
+      <div className="legend-title">
+        {title}
+        {values ? ` · ${view.scale === "log" ? "log scale" : "linear scale"}` : ""}
+      </div>
+      <div className="legend-source">Each cell: the hold with the ball&apos;s centre at its middle.</div>
+      <div className="legend-source" data-testid="legend-map-held">
+        {card.n_feasible} of {card.n_positions} positions held within {trimNumber(data.header.limits.max_current_A, 3)} A
+      </div>
+
+      {values &&
+        (range ? (
+          <ScaleBar
+            range={range}
+            toDisplay={asField ? (v) => fieldFromSI(v, fieldUnit) : undefined}
+            fromDisplay={asField ? (v) => fieldToSI(v, fieldUnit) : undefined}
+            testId="legend-map"
+          />
+        ) : (
+          <p className="badge info" data-testid="legend-map-state">
+            No position has a value.
+          </p>
+        ))}
+      {range?.clampedBelow && (
+        <p className="hint">Log scale shows {LOG_DECADES} decades; smaller values are drawn in the lowest colour.</p>
+      )}
+
+      <div className="legend-keys">
+        {values === null
+          ? MAP_CLASSES.filter((kind) => counts[kind] > 0 && kind !== "touches_winding").map((kind) => (
+              <div key={kind} data-testid={`legend-map-class-${kind}`}>
+                <span className="swatch" style={{ background: rgb(MAP_CLASS_COLORS[kind]) }} /> {MAP_CLASS_LABELS[kind]} (
+                {counts[kind]})
+              </div>
+            ))
+          : null}
+        {values !== null && counts.over_current > 0 && (
+          <div data-testid="legend-map-over">
+            <span className="swatch" style={{ background: OVER_LIMIT_HATCH }} /> not held: balance only above the limit (
+            {counts.over_current})
+          </div>
+        )}
+        {values !== null && counts.no_balance > 0 && (
+          <div data-testid="legend-map-no-balance">
+            <span className="swatch" style={{ background: rgb(MAP_CLASS_COLORS.no_balance) }} /> no balance (
+            {counts.no_balance})
+          </div>
+        )}
+        {counts.touches_winding > 0 && (
+          <div data-testid="legend-map-touching">
+            <span className="swatch" style={{ background: HATCH }} /> ball would touch a winding ({counts.touches_winding})
+          </div>
+        )}
+        {nJump > 0 && (
+          <div data-testid="legend-map-jumps">
+            <span className="swatch" style={{ background: JUMP_MARK }} /> the hold changes abruptly toward a neighbour (
+            {nJump})
+          </div>
+        )}
+        {view.showFlags && card.n_reduced_accuracy > 0 && (
+          <div>
+            <span className="swatch" style={{ background: rgb(REDUCED_ACCURACY_COLOR) }} /> reduced accuracy (near copper)
+          </div>
+        )}
+      </div>
+      {quantity === "reserve" && (
+        <p className="hint">On {card.reserve_count} directions, the ball free to turn: the best found, held positions only.</p>
+      )}
+      <div className="legend-meta" data-testid="legend-map-meta">
+        {columns} × {rows} positions · {formatSignificant(data.header.compute.elapsed_ms / 1000, 2)} s
+        {map.status === "loading" ? " · recomputing…" : ""}
       </div>
     </div>
   );
@@ -429,25 +578,50 @@ function LineLegend({ scene, showSource }: { scene: Scene; showSource: boolean }
   );
 }
 
+/** Key of the dots that mark the positions a layout was scored on. */
+function ScoreLegend() {
+  const data = useApp((s) => s.results.score.data);
+  const counts = useMemo(() => (data ? classCounts(data) : null), [data]);
+  if (!data || !counts) return null;
+  return (
+    <div className="legend-block" data-testid="legend-score">
+      <div className="legend-title">Scored positions</div>
+      <div className="legend-source">Each dot: the hold with the ball&apos;s centre there. Click one to put the ball there.</div>
+      <div className="legend-keys">
+        {MAP_CLASSES.filter((kind) => counts[kind] > 0).map((kind) => (
+          <div key={kind} data-testid={`legend-score-${kind}`}>
+            <span className="swatch dot" style={{ background: rgb(MAP_CLASS_COLORS[kind]) }} /> {MAP_CLASS_LABELS[kind]} (
+            {counts[kind]})
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** Legends of the field views that are switched on. */
 export function Legend() {
   const scene = useApp((s) => s.scene);
   const showSlice = useApp((s) => s.view.slice.visible);
+  const sliceQuantity = useApp((s) => s.view.slice.quantity);
   const showArrows = useApp((s) => s.view.arrows.visible);
   const showLines = useApp((s) => s.view.lines.visible);
   const arrowQuantity = useApp((s) => s.view.arrows.quantity);
-  if (!scene || (!showSlice && !showArrows && !showLines)) return null;
+  const showScore = useApp((s) => s.score.active && s.score.showPositions && s.results.score.data !== null);
+  if (!scene || (!showSlice && !showArrows && !showLines && !showScore)) return null;
+  const showField = showSlice && sliceQuantity === "B";
 
   return (
     <div className="legend" data-testid="legend">
-      {showSlice && <SliceLegend scene={scene} />}
+      {showSlice && (sliceQuantity === "B" ? <SliceLegend scene={scene} /> : <HoldMapLegend quantity={sliceQuantity} />)}
       {showArrows &&
         (arrowQuantity === "field" ? (
-          <ArrowLegend scene={scene} showSource={!showSlice} />
+          <ArrowLegend scene={scene} showSource={!showField} />
         ) : (
-          <ForceArrowLegend scene={scene} showSource={!showSlice} />
+          <ForceArrowLegend scene={scene} showSource={!showField} />
         ))}
-      {showLines && <LineLegend scene={scene} showSource={!showSlice && !showArrows} />}
+      {showLines && <LineLegend scene={scene} showSource={!showField && !showArrows} />}
+      {showScore && <ScoreLegend />}
     </div>
   );
 }

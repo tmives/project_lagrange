@@ -12,15 +12,18 @@ Placement conventions:
 - Helmholtz and anti-Helmholtz pairs are defined by their spacing (centre
   distance = mean winding radius), so with the placeholder coils they sit
   inside the default workspace.
+- The eight corner coils sit on the diagonals of the workspace, as close as
+  the same `gap` to the workspace allows.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
+from fluxlab_engine.analysis.region import winding_box_clearance, winding_gap
 from fluxlab_engine.model.coil import DEFAULT_FILL_FACTOR, CircularCoil
 from fluxlab_engine.model.pose import Pose
 from fluxlab_engine.model.scene import Scene, Workspace
@@ -170,6 +173,62 @@ def six_coil_cube(template: CoilTemplate = DEFAULT_TEMPLATE, workspace: Workspac
     return Scene(apply_drive_mode(coils, drive_mode, ws.center), ws)
 
 
+def eight_coil_corners(template: CoilTemplate = DEFAULT_TEMPLATE, workspace: Workspace | None = None,
+                       gap: float = DEFAULT_GAP) -> Scene:
+    """Eight coils on the diagonals of the workspace, one beyond each corner,
+    every axis toward the centre.
+
+    Each coil is as close to the centre as it can be with its winding `gap`
+    from the workspace: the corner of the workspace reaches into the bore.
+    With the default gap the windings touch the default coil keep-out, as
+    those of the six-coil cube do.
+
+    Order: the four upper corners (+X+Y, -X+Y, -X-Y, +X-Y), then the four lower.
+    """
+    ws = workspace or Workspace.cube()
+    if gap < 0:
+        raise ValueError("gap must be >= 0")
+    lower, upper = ws.lower - gap, ws.upper + gap
+    half = 0.5 * (upper - lower)
+    reach = float(np.linalg.norm(half))
+    diagonal = half / reach
+
+    def clearance(distance: float) -> float:
+        return winding_box_clearance(template.coil("probe", ws.center + distance * diagonal, -diagonal), lower, upper)
+
+    # Beyond the corner by half the winding's length the coil is clear of the
+    # box; with its centre at the box's centre it is not. Between the two the
+    # clearance grows with the distance.
+    inside, outside = 0.0, reach + template.length / 2
+    if clearance(outside) <= 0:
+        raise ValueError("the coil does not clear the workspace on its diagonal; use a larger bore")
+    for _ in range(60):
+        middle = 0.5 * (inside + outside)
+        if clearance(middle) > 0:
+            outside = middle
+        else:
+            inside = middle
+        if outside - inside < 1e-10:
+            break
+    distance = outside
+
+    coils = []
+    for sz, level in ((1, "Z+"), (-1, "Z-")):
+        for sx, sy in ((1, 1), (-1, 1), (-1, -1), (1, -1)):
+            offset = distance * diagonal * [sx, sy, sz]
+            name = f"{'X+' if sx > 0 else 'X-'}{'Y+' if sy > 0 else 'Y-'}{level}"
+            coil = template.coil(name, ws.center + offset, -offset)
+            # Renormalising the quaternion of a tilted axis moves its last bit once. Take the
+            # pose a saved scene gives back, so that the preset is equal to its own round trip.
+            coils.append(replace(coil, pose=Pose.from_quat(coil.pose.position, coil.pose.quat_xyzw)))
+    # By symmetry the closest pairs include the first coil: its neighbours along X, Y and Z.
+    for other in (coils[1], coils[3], coils[4]):
+        if not winding_gap(coils[0], other) > 0:
+            raise ValueError(
+                f"{coils[0].name} and {other.name} windings intersect; use smaller coils or a larger workspace")
+    return Scene(tuple(coils), ws)
+
+
 def coil_above_ball(template: CoilTemplate = DEFAULT_TEMPLATE, workspace: Workspace | None = None,
                     gap: float = DEFAULT_GAP) -> Scene:
     """One coil just above the workspace, axis down, and the default ball
@@ -229,6 +288,9 @@ PRESETS: dict[str, Preset] = {p.id: p for p in (
            "Six coils on the faces of the workspace, axes toward the centre. Drive mode selects a "
            "gradient field (null at the centre) or a uniform field along X, Y or Z.",
            six_coil_cube, DRIVE_MODES, DEFAULT_DRIVE_MODE),
+    Preset("eight-coil-corners", "Eight coils on the corners",
+           "Eight coils on the diagonals of the workspace, one beyond each corner, axes toward the centre, "
+           "as close as the gap to the workspace allows.", eight_coil_corners),
     Preset("coil-above-ball", "Coil above a ball",
            "One coil above the workspace, axis down, and a 12.7 mm N42 ball at the centre. The coil carries "
            "the ball's weight at about 5.67 A; at the preset's 3 A the ball falls.", coil_above_ball),

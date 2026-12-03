@@ -36,7 +36,7 @@ function scene(target: Target | null = BALL): Scene {
   });
   return {
     schema_version: 1,
-    workspace: { bounds_m: [[-0.05, -0.05, -0.05], [0.05, 0.05, 0.05]], grid_spacing_m: 0.0127 },
+    workspace: { bounds_m: [[-0.05, -0.05, -0.05], [0.05, 0.05, 0.05]], grid_spacing_m: 0.0127, ball_clearance_m: 0.003, coil_keepout_m: 0.005 },
     coils: [coil("top", 0.07, true), coil("bottom", -0.07, true), coil("spare", 0.2, false)],
     drive_mode: null,
     target,

@@ -932,8 +932,47 @@ def hold_solve(coils: Sequence[CircularCoil], target: MagneticSphere, position=N
     `reserve` evaluates the force reserve on `reserve_count` directions (6,
     14 or 26); it is the slowest part of the solve.
     """
-    limits = limits or HoldLimits()
     point = target.position if position is None else np.asarray(position, dtype=float).reshape(3)
+    used = tuple(k for k, coil in enumerate(coils) if coil.enabled)
+    p = point.reshape(1, 3)
+    key = hash_points(p) if cache is not None else None
+    b = np.empty((len(used), 3))
+    g = np.empty((len(used), 3, 3))
+    reduced = False
+    if not any(winding_clearance(coils[k], point) < target.radius for k in used):
+        for row, k in enumerate(used):
+            coil = coils[k]
+            basis = cache.get(coil, p, key, disc, backend, gradient=True) if cache is not None \
+                else compute_basis(coil, p, disc, backend, gradient=True)
+            assert basis.g_unit is not None
+            b[row] = basis.b_unit[0]
+            g[row] = basis.g_unit[0]
+            reduced |= bool(basis.reduced_accuracy[0])
+    return hold_solve_from_basis(coils, target, point, limits, b, g, reduced, near=near, search=search,
+                                 reserve=reserve, reserve_count=reserve_count, gravity=gravity,
+                                 resistivity=resistivity, disc=disc, backend=backend)
+
+
+def hold_solve_from_basis(coils: Sequence[CircularCoil], target: MagneticSphere, position,
+                          limits: HoldLimits | None, b_unit: np.ndarray, g_unit: np.ndarray,
+                          reduced_accuracy: bool = False, *, h_unit: np.ndarray | None = None, near=None,
+                          search: Search = "global", reserve: bool = True, reserve_count: int = 26,
+                          gravity=DEFAULT_GRAVITY, resistivity: float = COPPER_RESISTIVITY_20C,
+                          disc: AdaptiveDiscretization = DEFAULT_DISCRETIZATION,
+                          backend: FieldBackend = DEFAULT_BACKEND) -> HoldResult:
+    """`hold_solve` at a position where the field of the coils is already known.
+
+    `b_unit` (n, 3) [T], `g_unit` (n, 3, 3) [T/m] and, optionally, `h_unit`
+    (n, 3, 3, 3) [T/m^2] are the field, its gradient and its second
+    derivatives at `position` for one effective ampere-turn in each enabled
+    coil, in the order of the coil list (a `CoilBasis` row). A map of the
+    hold computes them for all its positions at once and solves each from
+    them (`analysis.holdmap`). Without `h_unit` the second derivatives are
+    computed here. The arrays are not read where the ball would touch a
+    winding.
+    """
+    limits = limits or HoldLimits()
+    point = np.asarray(position, dtype=float).reshape(3)
     weight = target.weight(gravity)
     if not float(np.linalg.norm(weight)) > 0:
         raise ValueError("the ball has no weight to hold: gravity is zero")
@@ -955,20 +994,10 @@ def hold_solve(coils: Sequence[CircularCoil], target: MagneticSphere, position=N
     if not used:
         return unsolved("no_balance")
 
-    p = point.reshape(1, 3)
-    key = hash_points(p) if cache is not None else None
-    b = np.empty((len(used), 3))
-    g = np.empty((len(used), 3, 3))
-    reduced = False
-    for row, k in enumerate(used):
-        coil = coils[k]
-        basis = cache.get(coil, p, key, disc, backend, gradient=True) if cache is not None \
-            else compute_basis(coil, p, disc, backend, gradient=True)
-        assert basis.g_unit is not None
-        per_ampere = coil.turns * coil.polarity
-        b[row] = per_ampere * basis.b_unit[0]
-        g[row] = per_ampere * basis.g_unit[0]
-        reduced |= bool(basis.reduced_accuracy[0])
+    reduced = bool(reduced_accuracy)
+    per_ampere = np.array([coils[k].turns * coils[k].polarity for k in used], dtype=float)
+    b = per_ampere[:, None] * np.asarray(b_unit, dtype=float).reshape(len(used), 3)
+    g = per_ampere[:, None, None] * np.asarray(g_unit, dtype=float).reshape(len(used), 3, 3)
     model = _Model(b, g, resistance[list(used)], target.moment, weight, limits)
 
     start = None
@@ -991,9 +1020,13 @@ def hold_solve(coils: Sequence[CircularCoil], target: MagneticSphere, position=N
         else target.moment_direction
     net = target.moment * (direction @ model.gradient(solution)) + weight
 
-    driven = [coils[k].with_drive(current=float(currents[k])) for k in used]
-    stiffness = ball_stiffness(field_at_ball, model.gradient(solution), field_hessian(driven, point, disc, backend),
-                               target.moment, target.mass)
+    if h_unit is None:
+        driven = [coils[k].with_drive(current=float(currents[k])) for k in used]
+        hessian = field_hessian(driven, point, disc, backend)
+    else:
+        hessian = np.einsum("k,kijl->ijl", per_ampere * solution,
+                            np.asarray(h_unit, dtype=float).reshape(len(used), 3, 3, 3))
+    stiffness = ball_stiffness(field_at_ball, model.gradient(solution), hessian, target.moment, target.mass)
 
     def spread(columns: np.ndarray) -> np.ndarray:
         full = np.zeros((3, n_coils))
@@ -1017,3 +1050,40 @@ def hold_solve(coils: Sequence[CircularCoil], target: MagneticSphere, position=N
     return HoldResult(status, orientation, point, limits, weight, used, currents, resistance, power, density,
                       limit_active, least_peak, field_at_ball, target.moment * direction, net, reduced,
                       stiffness, authority, margin, candidates)
+
+
+def follow_hold(coils: Sequence[CircularCoil], target: MagneticSphere, limits: HoldLimits | None,
+                b_unit: np.ndarray, g_unit: np.ndarray, start, *, within_limit: bool,
+                gravity=DEFAULT_GRAVITY, resistivity: float = COPPER_RESISTIVITY_20C) -> np.ndarray | None:
+    """The hold of a free ball reached from `start` without changing branch.
+
+    `start` (one current per coil) is the hold at a nearby position; `b_unit`
+    and `g_unit` describe this position as in `hold_solve_from_basis`. The
+    currents are moved from `start` to the nearest local solution here: the
+    least power on the same solution branch, within the current limit if
+    `within_limit`, else ignoring it. Returns one current per coil, or None
+    if that branch has no balance here.
+
+    Comparing the result with the best hold at this position tells whether
+    the best hold is the one the ball would stay on when it comes from the
+    nearby position, or whether it would have to jump to another.
+    """
+    limits = limits or HoldLimits()
+    used = [k for k, coil in enumerate(coils) if coil.enabled]
+    if len(used) < 3:
+        return None
+    weight = target.weight(gravity)
+    resistance = np.array([winding_copper(coils[k], 0.0, resistivity).resistance for k in used])
+    per_ampere = np.array([coils[k].turns * coils[k].polarity for k in used], dtype=float)
+    b = per_ampere[:, None] * np.asarray(b_unit, dtype=float).reshape(len(used), 3)
+    g = per_ampere[:, None, None] * np.asarray(g_unit, dtype=float).reshape(len(used), 3, 3)
+    model = _Model(b, g, resistance, target.moment, weight, limits)
+    begin = np.asarray(start, dtype=float).reshape(len(coils))[used]
+    if not (np.all(np.isfinite(begin)) and float(np.linalg.norm(model.field(begin))) > 0):
+        return None
+    solution, ok = _polish_free(model, begin, model.imax if within_limit else None)
+    if not ok:
+        return None
+    currents = np.zeros(len(coils))
+    currents[used] = solution
+    return currents

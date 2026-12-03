@@ -12,7 +12,9 @@ import type {
   ForceQuantity,
   Health,
   HoldLimits,
+  HoldMapHeader,
   HoldResponse,
+  MapLattice,
   ModelInfo,
   Plane,
   PresetInfo,
@@ -21,6 +23,7 @@ import type {
   Seeds,
   SliceHeader,
   Vec3,
+  WorkspaceRegions,
 } from "./types";
 
 export class ApiError extends Error {
@@ -137,6 +140,42 @@ export interface FieldLinesResult {
   lineEnds: Uint8Array;
 }
 
+/**
+ * The hold with the ball's centre at every node of a lattice in the
+ * ball-centre region. Arrays are per node, X fastest, then Y, then Z.
+ */
+export interface HoldMapResult {
+  header: HoldMapHeader;
+  /** Ball centres [m], [n, 3]. */
+  points: Float32Array;
+  /** Index into header.status_names. */
+  status: Uint8Array;
+  /** Bit 0: a coil at the current limit. Bit 1: reduced accuracy. Bit 2: the hold changes abruptly next to this node. */
+  flags: Uint8Array;
+  /** Largest coil current [A]; where the hold is over the limit, the least peak current found. NaN without a balance. */
+  peakCurrent: Float32Array;
+  /** Copper power of the least-power balance [W]; NaN without a balance. */
+  power: Float32Array;
+  /** Fall-away time constant [ms]; NaN without a balance, Infinity where the hold is stable. */
+  timeConstant: Float32Array;
+  /** |B| at the ball [T]; NaN without a balance. */
+  field: Float32Array;
+  /** Force reserve [N] with the ball turning; NaN where it was not evaluated. */
+  reserve: Float32Array;
+  /** Force reserve [N] with the moment frozen; NaN where it was not evaluated. */
+  frozenReserve: Float32Array;
+}
+
+export interface HoldMapOptions {
+  reserve: boolean;
+  /** Evaluate the reserve at every `reserveStride`-th node along each axis. */
+  reserveStride: number;
+}
+
+export const MAP_FLAG_LIMIT_ACTIVE = 1;
+export const MAP_FLAG_REDUCED_ACCURACY = 2;
+export const MAP_FLAG_JUMP = 4;
+
 export const MASK_INSIDE_WINDING = 1;
 export const MASK_REDUCED_ACCURACY = 2;
 /** Force frames: the ball would touch a winding there (same bit as "inside winding"). */
@@ -163,6 +202,49 @@ export const api = {
   async hold(scene: Scene, limits: HoldLimits, signal?: AbortSignal): Promise<HoldResponse> {
     const body = { scene, limits, reserve: true, near_scene_currents: true };
     return (await post("/api/solve/hold", body, signal)).json() as Promise<HoldResponse>;
+  },
+
+  /** The ball-centre region and the coil keep-out of the workspace, and each coil's clearance to the keep-out. */
+  async regions(scene: Scene, signal?: AbortSignal): Promise<WorkspaceRegions> {
+    return (await post("/api/workspace/regions", { scene }, signal)).json() as Promise<WorkspaceRegions>;
+  },
+
+  /**
+   * The hold at every node of `lattice`, with the scorecard over the nodes in
+   * the header. Takes seconds; aborting the request stops the computation.
+   */
+  async holdMap(
+    scene: Scene,
+    limits: HoldLimits,
+    lattice: MapLattice,
+    options: HoldMapOptions,
+    signal?: AbortSignal,
+  ): Promise<HoldMapResult> {
+    const body = { scene, limits, lattice, reserve: options.reserve, reserve_stride: options.reserveStride };
+    const response = await post("/api/compute/hold-map", body, signal);
+    const { header, arrays } = decodeFrame<HoldMapHeader>(await response.arrayBuffer());
+    const float = (name: string): Float32Array => {
+      const array = arrays[name];
+      if (!(array instanceof Float32Array)) throw new ApiError(`Hold-map frame is missing ${name}`, 200);
+      return array;
+    };
+    const bytes = (name: string): Uint8Array => {
+      const array = arrays[name];
+      if (!(array instanceof Uint8Array)) throw new ApiError(`Hold-map frame is missing ${name}`, 200);
+      return array;
+    };
+    return {
+      header,
+      points: float("points_m"),
+      status: bytes("status"),
+      flags: bytes("flags"),
+      peakCurrent: float("peak_current_A"),
+      power: float("total_power_W"),
+      timeConstant: float("time_constant_ms"),
+      field: float("B_mag_T"),
+      reserve: float("reserve_N"),
+      frozenReserve: float("frozen_reserve_N"),
+    };
   },
 
   async copper(scene: Scene, signal?: AbortSignal): Promise<CopperResponse> {
