@@ -1,7 +1,14 @@
 // Layout of an arrow grid: which samples get an arrow, pointing where, and how
 // long. The arrows and their legend are both made from these functions, so
 // the picture and its description cannot disagree.
-import { type ArrowsResult, MASK_INSIDE_WINDING, MASK_REDUCED_ACCURACY } from "../api/client";
+import {
+  type ArrowsResult,
+  type ForceArrowsResult,
+  MASK_INSIDE_WINDING,
+  MASK_ORIENTATION_UNDEFINED,
+  MASK_REDUCED_ACCURACY,
+  MASK_TOUCHES_WINDING,
+} from "../api/client";
 import { type ColorRange, colorRange, type ColorScale, normalizeValue } from "./colormaps";
 
 export type ArrowScale = ColorScale;
@@ -130,4 +137,29 @@ export function arrowLayout(result: ArrowsResult, scale: ArrowScale): ArrowLayou
   const { stats, spacing_m } = result.header;
   const range = colorRange(stats.B_mag_min_T, stats.B_mag_max_T, scale);
   return { range, glyphs: arrowGlyphs(result, range, ARROW_FILL * spacing_m) };
+}
+
+export interface ForceArrowLayout extends ArrowLayout {
+  /** Samples without an arrow because a ball that is free to turn has no direction there. */
+  nUndefined: number;
+  /** Samples without an arrow because the force vanishes there. */
+  nZero: number;
+}
+
+/**
+ * The arrows of a computed force map: the force on the ball with its centre
+ * at each sample. Samples where the ball would touch a winding, or where it
+ * has no direction, get no arrow (`glyphs.nInsideWinding` counts the former).
+ */
+export function forceArrowLayout(result: ForceArrowsResult, scale: ArrowScale): ForceArrowLayout {
+  const { stats, spacing_m } = result.header;
+  const range = colorRange(stats.F_mag_min_N, stats.F_mag_max_N, scale);
+  const glyphs = arrowGlyphs(result, range, ARROW_FILL * spacing_m);
+  // Samples with neither an arrow nor contact with a winding: no direction, or no force.
+  let nUndefined = 0;
+  for (let k = 0; k < result.mask.length; k++) {
+    const flags = result.mask[k]!;
+    if (!(flags & MASK_TOUCHES_WINDING) && flags & MASK_ORIENTATION_UNDEFINED) nUndefined++;
+  }
+  return { range, glyphs, nUndefined, nZero: glyphs.nNull - nUndefined };
 }

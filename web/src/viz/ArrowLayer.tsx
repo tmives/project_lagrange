@@ -2,11 +2,14 @@ import { useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
-import type { ArrowsResult } from "../api/client";
-import { arrowLayout, type ArrowScale } from "./arrows";
+import type { ArrowsResult, ForceArrowsResult } from "../api/client";
+import { type ArrowGlyphs, arrowLayout, type ArrowScale, forceArrowLayout } from "./arrows";
 import { REDUCED_ACCURACY_COLOR } from "./colormaps";
 
 const ARROW_COLOR = new THREE.Color("#f4f6f8");
+/** Colour of force arrows, and of the net-force arrow on the ball. */
+export const FORCE_COLOR = "#ffb454";
+const FORCE_ARROW_COLOR = new THREE.Color(FORCE_COLOR);
 const FLAG_COLOR = new THREE.Color().setRGB(
   REDUCED_ACCURACY_COLOR[0] / 255,
   REDUCED_ACCURACY_COLOR[1] / 255,
@@ -41,15 +44,12 @@ const OUTLINE = arrowGeometry(0.022);
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
 
 /**
- * The field as arrows: one per sample, centred on it, pointing along B, with
- * length following |B| on the chosen scale. Samples inside a winding get no
- * arrow; reduced-accuracy values are drawn in the flag colour. A dark shell
- * keeps the arrows legible over any slice colour. The arrows take no pointer
- * events, so clicks reach the slice and the coils behind them.
+ * Arrows: one per glyph, centred on its sample. Reduced-accuracy values are
+ * drawn in the flag colour. A dark shell keeps the arrows legible over any
+ * slice colour. The arrows take no pointer events, so clicks reach the slice
+ * and the coils behind them.
  */
-export function ArrowLayer({ result, scale }: { result: ArrowsResult; scale: ArrowScale }) {
-  const { glyphs } = useMemo(() => arrowLayout(result, scale), [result, scale]);
-
+function GlyphLayer({ glyphs, color }: { glyphs: ArrowGlyphs; color: THREE.Color }) {
   const arrows = useRef<THREE.InstancedMesh>(null);
   const outlines = useRef<THREE.InstancedMesh>(null);
 
@@ -69,12 +69,12 @@ export function ArrowLayer({ result, scale }: { result: ArrowsResult; scale: Arr
       matrix.compose(position, rotation, size.setScalar(glyphs.lengths[k]!));
       mesh.setMatrixAt(k, matrix);
       shell.setMatrixAt(k, matrix);
-      mesh.setColorAt(k, glyphs.flagged[k] ? FLAG_COLOR : ARROW_COLOR);
+      mesh.setColorAt(k, glyphs.flagged[k] ? FLAG_COLOR : color);
     }
     mesh.instanceMatrix.needsUpdate = true;
     shell.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-  }, [glyphs]);
+  }, [glyphs, color]);
 
   if (glyphs.count === 0) return null;
   // Keyed by count: an instanced mesh cannot change its capacity.
@@ -88,4 +88,23 @@ export function ArrowLayer({ result, scale }: { result: ArrowsResult; scale: Arr
       </instancedMesh>
     </group>
   );
+}
+
+/**
+ * The field as arrows: one per sample, pointing along B, with length
+ * following |B| on the chosen scale. Samples inside a winding get no arrow.
+ */
+export function ArrowLayer({ result, scale }: { result: ArrowsResult; scale: ArrowScale }) {
+  const { glyphs } = useMemo(() => arrowLayout(result, scale), [result, scale]);
+  return <GlyphLayer glyphs={glyphs} color={ARROW_COLOR} />;
+}
+
+/**
+ * The force on the ball as arrows: one per sample, pointing along the force
+ * the ball would feel with its centre there, with length following its size.
+ * Samples where the ball would touch a winding or has no direction get no arrow.
+ */
+export function ForceArrowLayer({ result, scale }: { result: ForceArrowsResult; scale: ArrowScale }) {
+  const { glyphs } = useMemo(() => forceArrowLayout(result, scale), [result, scale]);
+  return <GlyphLayer glyphs={glyphs} color={FORCE_ARROW_COLOR} />;
 }

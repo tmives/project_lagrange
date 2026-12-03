@@ -210,6 +210,7 @@ describe("store", () => {
     useApp.getState().setArrowView({ placement: "volume" });
     expect(useApp.getState().view.arrows).toEqual({
       visible: true,
+      quantity: "field",
       placement: "volume",
       planeDensity: 21,
       volumeDensity: DEFAULT_VIEW.arrows.volumeDensity,

@@ -1,5 +1,5 @@
 import { autoSliceHalfExtent, planeNormalAxis, type SlicePlaneName, workspaceSize } from "../state/scene";
-import { ARROW_DENSITY, type ArrowView, LINE_SEEDS, type LineView, useApp } from "../state/store";
+import { ARROW_DENSITY, type ArrowQuantity, type ArrowView, LINE_SEEDS, type LineView, useApp } from "../state/store";
 import { LengthInput, Row } from "../ui/fields";
 import { NumberInput } from "../ui/NumberInput";
 import { formatLength, type LengthUnit, trimNumber } from "../units/units";
@@ -47,7 +47,7 @@ function SceneTree() {
   const scene = useApp((s) => s.scene);
   const selection = useApp((s) => s.selection);
   const units = useApp((s) => s.units);
-  const { select, addCoil, duplicateSelected, deleteCoil, updateDrive } = useApp.getState();
+  const { select, addCoil, duplicateSelected, deleteCoil, updateDrive, addTarget, removeTarget } = useApp.getState();
   if (!scene) return null;
   const selectedCoil = selection?.kind === "coil" ? selection.id : null;
 
@@ -90,6 +90,21 @@ function SceneTree() {
             </span>
           </li>
         ))}
+        {scene.target && (
+          <li
+            role="option"
+            aria-selected={selection?.kind === "target"}
+            className={selection?.kind === "target" ? "selected" : ""}
+            onClick={() => select({ kind: "target" })}
+            data-testid="tree-target"
+          >
+            <span className="tree-icon ball-icon" />
+            <span className="tree-name">{scene.target.name || "Ball"}</span>
+            <span className="tree-meta">
+              {formatLength(scene.target.diameter_m, units.length)} {units.length} magnet
+            </span>
+          </li>
+        )}
       </ul>
       <div className="button-row">
         <button type="button" onClick={addCoil} data-testid="add-coil">
@@ -107,6 +122,22 @@ function SceneTree() {
           Delete
         </button>
       </div>
+      <div className="button-row">
+        {scene.target ? (
+          <button type="button" onClick={removeTarget} data-testid="remove-target">
+            Remove ball
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={addTarget}
+            data-testid="add-target"
+            title="A magnetic ball at the workspace centre, to see the force the coils put on it"
+          >
+            Add ball
+          </button>
+        )}
+      </div>
     </section>
   );
 }
@@ -120,6 +151,7 @@ function SliceControls() {
   const lengthUnit = useApp((s) => s.units.length);
   const { setSliceView, setArrowView, setLineView, setView } = useApp.getState();
   if (!scene) return null;
+  const hasBall = scene.target != null;
   const normal = AXIS_NAMES[planeNormalAxis(slice.plane)];
   const autoExtent = autoSliceHalfExtent(scene);
   const onPlane = arrows.placement === "slice";
@@ -232,7 +264,7 @@ function SliceControls() {
         Mark reduced-accuracy cells
       </label>
 
-      <h2>Field arrows</h2>
+      <h2>Arrows</h2>
       <label className="check">
         <input
           type="checkbox"
@@ -240,8 +272,24 @@ function SliceControls() {
           onChange={(e) => setArrowView({ visible: e.currentTarget.checked })}
           data-testid="arrows-visible"
         />
-        Show B arrows
+        Show arrows
       </label>
+      <Row label="Show">
+        <select
+          value={arrows.quantity}
+          onChange={(e) => setArrowView({ quantity: e.currentTarget.value as ArrowQuantity })}
+          data-testid="arrows-quantity"
+          title={hasBall ? undefined : "Add a ball to the scene to see the force on it"}
+        >
+          <option value="field">Field B</option>
+          <option value="net_force" disabled={!hasBall}>
+            Net force on the ball
+          </option>
+          <option value="magnetic_force" disabled={!hasBall}>
+            Magnetic force on the ball
+          </option>
+        </select>
+      </Row>
       <Row label="Placement">
         <select
           value={arrows.placement}
@@ -279,9 +327,17 @@ function SliceControls() {
           <option value="linear">Linear</option>
         </select>
       </Row>
-      <p className="hint">
-        Direction and strength of B for the coils chosen under “Field of”. No arrow is drawn inside a winding.
-      </p>
+      {arrows.quantity === "field" ? (
+        <p className="hint">
+          Direction and strength of B for the coils chosen under “Field of”. No arrow is drawn inside a winding.
+        </p>
+      ) : (
+        <p className="hint">
+          Each arrow is the force the ball would feel with its centre there, from the coils chosen under “Field of”
+          {arrows.quantity === "net_force" ? ", plus its weight" : ""}. No arrow is drawn where the ball would touch a
+          winding.
+        </p>
+      )}
 
       <h2>Field lines</h2>
       <label className="check">

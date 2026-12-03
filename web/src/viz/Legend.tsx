@@ -4,7 +4,7 @@ import type { Scene } from "../api/types";
 import { findCoil } from "../state/scene";
 import { useApp } from "../state/store";
 import { type FieldUnit, fieldFromSI, fieldToSI, formatLength, formatSignificant, trimNumber } from "../units/units";
-import { arrowLayout } from "./arrows";
+import { arrowLayout, forceArrowLayout } from "./arrows";
 import {
   type ColorRange,
   colorRange,
@@ -214,6 +214,110 @@ function ArrowLegend({ scene, showSource }: { scene: Scene; showSource: boolean 
   );
 }
 
+/**
+ * What the force arrows mean: each is the force on the ball with its centre
+ * at that sample; which force the longest and the shortest arrow stand for,
+ * in millinewtons and in multiples of the ball's weight; and where and why
+ * samples have no arrow.
+ */
+function ForceArrowLegend({ scene, showSource }: { scene: Scene; showSource: boolean }) {
+  const arrows = useApp((s) => s.results.forceArrows);
+  const scale = useApp((s) => s.view.arrows.scale);
+  const quantity = useApp((s) => s.view.arrows.quantity);
+  const source = useApp((s) => s.view.slice.source);
+
+  const data = arrows.data;
+  const layout = useMemo(() => (data ? forceArrowLayout(data, scale) : null), [data, scale]);
+  const title = quantity === "net_force" ? "Net force on the ball" : "Magnetic force on the ball";
+
+  if (!data || !layout) {
+    return (
+      <div className="legend-block" data-testid="legend-force">
+        <div className="legend-title">{title} [mN]</div>
+        <p className={arrows.status === "error" ? "badge error" : "hint"} data-testid="legend-force-state">
+          {!scene.target
+            ? "Add a ball to the scene to see the force on it."
+            : arrows.status === "error"
+              ? `No arrows shown: ${arrows.error}`
+              : "Computing…"}
+        </p>
+      </div>
+    );
+  }
+
+  const { range, glyphs, nUndefined, nZero } = layout;
+  const { active_coil_ids: active, shape, compute, target } = data.header;
+  const samples = (n: number) => `${n} sample${n === 1 ? "" : "s"}`;
+  const weight = target.weight_mag_N;
+  const withWeights = (newtons: number) =>
+    `${formatSignificant(newtons * 1000, 3)} (${formatSignificant(newtons / weight, 3)} × weight)`;
+
+  return (
+    <div className="legend-block" data-testid="legend-force" aria-busy={arrows.status === "loading"}>
+      <div className="legend-title">
+        {title} [mN] · {scale === "log" ? "log length" : "linear length"}
+      </div>
+      <div className="legend-source">Each arrow: the force on the ball if its centre were there.</div>
+      {showSource && (
+        <div className="legend-source" data-testid="legend-force-source">
+          {sourceText(scene, source, active)}
+        </div>
+      )}
+
+      {range === null ? (
+        <p className="badge info" data-testid="legend-force-state">
+          {glyphs.nInsideWinding + nUndefined === data.mask.length
+            ? "No sample has a force value."
+            : "The force is zero at every sample."}
+        </p>
+      ) : (
+        <dl className="arrow-scale" data-testid="legend-force-scale">
+          <dt>Longest</dt>
+          <dd data-testid="legend-force-max">{withWeights(range.max)}</dd>
+          <dt>Shortest</dt>
+          <dd data-testid="legend-force-min">
+            {scale === "linear" ? "0 (length ∝ |F|)" : `${range.clampedBelow ? "≤ " : ""}${withWeights(range.min)}`}
+          </dd>
+        </dl>
+      )}
+      {active.length === 0 && quantity === "net_force" && (
+        <p className="badge info" data-testid="legend-force-no-sources">
+          No active sources: only the weight acts.
+        </p>
+      )}
+      {scale === "log" && range?.clampedBelow && (
+        <p className="hint">Log length spans {LOG_DECADES} decades; a weaker force is drawn at the shortest length.</p>
+      )}
+
+      <div className="legend-keys">
+        {glyphs.nFlagged > 0 && (
+          <div>
+            <span className="swatch" style={{ background: rgb(REDUCED_ACCURACY_COLOR) }} /> reduced accuracy (near copper)
+          </div>
+        )}
+        {glyphs.nInsideWinding > 0 && (
+          <div data-testid="legend-force-touching">
+            no arrow where the ball would touch a winding ({samples(glyphs.nInsideWinding)})
+          </div>
+        )}
+        {nUndefined > 0 && (
+          <div data-testid="legend-force-undefined">
+            no arrow at a field null, where a free ball has no direction ({samples(nUndefined)})
+          </div>
+        )}
+        {nZero > 0 && range !== null && (
+          <div data-testid="legend-force-zero">no arrow where the force is zero ({samples(nZero)})</div>
+        )}
+      </div>
+      <div className="legend-meta" data-testid="legend-force-meta">
+        {glyphs.count} arrow{glyphs.count === 1 ? "" : "s"} · {[...shape].reverse().join(" × ")} samples ·{" "}
+        {formatSignificant(compute.elapsed_ms, 2)} ms
+        {cachedNote(compute, active)}
+      </div>
+    </div>
+  );
+}
+
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /**
@@ -331,12 +435,18 @@ export function Legend() {
   const showSlice = useApp((s) => s.view.slice.visible);
   const showArrows = useApp((s) => s.view.arrows.visible);
   const showLines = useApp((s) => s.view.lines.visible);
+  const arrowQuantity = useApp((s) => s.view.arrows.quantity);
   if (!scene || (!showSlice && !showArrows && !showLines)) return null;
 
   return (
     <div className="legend" data-testid="legend">
       {showSlice && <SliceLegend scene={scene} />}
-      {showArrows && <ArrowLegend scene={scene} showSource={!showSlice} />}
+      {showArrows &&
+        (arrowQuantity === "field" ? (
+          <ArrowLegend scene={scene} showSource={!showSlice} />
+        ) : (
+          <ForceArrowLegend scene={scene} showSource={!showSlice} />
+        ))}
       {showLines && <LineLegend scene={scene} showSource={!showSlice && !showArrows} />}
     </div>
   );

@@ -1,7 +1,8 @@
 import type { Vec3 } from "../api/types";
 import { useApp } from "../state/store";
 import { PositionInput } from "../ui/fields";
-import { formatField } from "../units/units";
+import { formatField, formatGradient, gradientUnit } from "../units/units";
+import { ForceReadout } from "./ForceReadout";
 
 function Components({ value, scale_T, testId }: { value: Vec3; scale_T: number; testId?: string }) {
   const unit = useApp((s) => s.units.field);
@@ -30,6 +31,8 @@ export function ProbePanel() {
   const reduced = data?.reduced_accuracy[0] ?? false;
   const noSources = data !== null && data.active_coil_ids.length === 0;
   const total = data?.B_T[0] ?? null;
+  const gradient = data?.grad_B_T_per_m[0] ?? null;
+  const forces = data?.target ?? null;
   // Largest single-coil contribution at the probe: the scale against which a
   // cancelled sum (a field null) is told apart from rounding residue.
   const scale_T = data
@@ -94,6 +97,49 @@ export function ProbePanel() {
             })}
         </tbody>
       </table>
+
+      <h3>Gradient of B</h3>
+      <table className="readout" data-testid="probe-gradient" aria-busy={probe.status === "loading"}>
+        <thead>
+          <tr>
+            <th>[{gradientUnit(fieldUnit)}]</th>
+            <th>∂/∂x</th>
+            <th>∂/∂y</th>
+            <th>∂/∂z</th>
+          </tr>
+        </thead>
+        <tbody>
+          {(["x", "y", "z"] as const).map((component, i) => (
+            <tr key={component}>
+              <th>B{component}</th>
+              {gradient ? (
+                (["x", "y", "z"] as const).map((along, j) => (
+                  // A gradient below 1e-9 of the field scale per metre is rounding residue.
+                  <td key={along} data-testid={`probe-gradient-${component}${along}`}>
+                    {formatGradient(gradient[i]![j]!, fieldUnit, scale_T)}
+                  </td>
+                ))
+              ) : (
+                <td colSpan={3}>{inside ? "no data" : "—"}</td>
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      {forces && (
+        <>
+          <h3>Ball centred at the probe</h3>
+          <p className="hint">The force the scene&apos;s ball would feel with its centre at the probe position.</p>
+          <ForceReadout
+            scene={scene}
+            forces={forces}
+            fieldScale_T={scale_T}
+            busy={probe.status === "loading"}
+            testId="probe-force"
+          />
+        </>
+      )}
     </section>
   );
 }

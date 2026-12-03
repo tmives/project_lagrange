@@ -1,0 +1,118 @@
+import { Line } from "@react-three/drei";
+import { useMemo } from "react";
+import * as THREE from "three";
+
+import type { Target, TargetForces, Vec3 } from "../api/types";
+import { FORCE_COLOR } from "../viz/ArrowLayer";
+import { Label } from "./Label";
+
+const NORTH = "#d9534f";
+const SOUTH = "#e8eaed";
+const PLAIN = "#aeb4be";
+const SELECTED = "#6cb6ff";
+const Z_AXIS = new THREE.Vector3(0, 0, 1);
+/** Longest net-force arrow drawn, in multiples of the ball's weight. */
+export const NET_FORCE_ARROW_CAP = 3;
+
+function circle(radius: number): [number, number, number][] {
+  return Array.from({ length: 65 }, (_, k) => {
+    const a = (k / 64) * 2 * Math.PI;
+    return [radius * Math.cos(a), radius * Math.sin(a), 0];
+  });
+}
+
+/**
+ * The ball, drawn to scale where it is. With a known moment its north half
+ * is red and its south half white. The orange arrow from its centre is the
+ * net force (magnetic force plus weight): `weightLength` long for a force
+ * equal to the weight, and no longer than NET_FORCE_ARROW_CAP times that.
+ */
+export function BallMesh({ target, forces, weightLength, selected, onSelect }: {
+  target: Target;
+  /** Forces at the ball's centre (point 0 of the response), once computed. */
+  forces: TargetForces | null;
+  /** Arrow length [m] that stands for a force equal to the weight. */
+  weightLength: number;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const radius = target.diameter_m / 2;
+  const moment = (forces?.moment_A_m2[0] ?? null) as Vec3 | null;
+  const net = (forces?.net_force_N[0] ?? null) as Vec3 | null;
+  const weight = forces?.properties.weight_mag_N ?? 0;
+
+  const poles = useMemo(() => {
+    if (!moment) return null;
+    const direction = new THREE.Vector3(...moment);
+    if (!(direction.length() > 0)) return null;
+    return new THREE.Quaternion().setFromUnitVectors(Z_AXIS, direction.normalize());
+  }, [moment]);
+
+  const arrow = useMemo(() => {
+    if (!net || !(weight > 0)) return null;
+    const size = Math.hypot(...net);
+    // Below a millionth of the weight there is no direction worth drawing.
+    if (!(size > 1e-6 * weight)) return null;
+    const length = weightLength * Math.min(size / weight, NET_FORCE_ARROW_CAP);
+    const direction = new THREE.Vector3(...net).normalize();
+    return { length, quaternion: new THREE.Quaternion().setFromUnitVectors(Z_AXIS, direction) };
+  }, [net, weight, weightLength]);
+
+  const ring = useMemo(() => circle(radius * 1.25), [radius]);
+  // Spheres are built around +Y; turn the hemispheres onto +Z.
+  const upright: [number, number, number] = [Math.PI / 2, 0, 0];
+  const head = Math.min(radius * 0.9, (arrow?.length ?? 0) * 0.45);
+
+  return (
+    <group
+      position={target.position_m}
+      onClick={(e) => {
+        if (e.delta > 4) return; // a drag that orbited the camera, not a click
+        e.stopPropagation();
+        onSelect();
+      }}
+    >
+      {poles ? (
+        <group quaternion={poles}>
+          <mesh rotation={upright}>
+            <sphereGeometry args={[radius, 40, 20, 0, 2 * Math.PI, 0, Math.PI / 2]} />
+            <meshStandardMaterial color={NORTH} metalness={0.5} roughness={0.35} />
+          </mesh>
+          <mesh rotation={upright}>
+            <sphereGeometry args={[radius, 40, 20, 0, 2 * Math.PI, Math.PI / 2, Math.PI / 2]} />
+            <meshStandardMaterial color={SOUTH} metalness={0.5} roughness={0.35} />
+          </mesh>
+        </group>
+      ) : (
+        <mesh>
+          <sphereGeometry args={[radius, 40, 20]} />
+          <meshStandardMaterial color={PLAIN} metalness={0.5} roughness={0.35} />
+        </mesh>
+      )}
+      {selected && <Line points={ring} color={SELECTED} lineWidth={3} />}
+
+      {arrow && (
+        <group quaternion={arrow.quaternion} renderOrder={4}>
+          <Line
+            points={[[0, 0, 0], [0, 0, Math.max(arrow.length - head, 0)]]}
+            color={FORCE_COLOR}
+            lineWidth={4}
+            depthTest={false}
+            transparent
+          />
+          <mesh position={[0, 0, arrow.length - head / 2]} rotation={upright}>
+            <coneGeometry args={[head * 0.45, head, 20]} />
+            <meshBasicMaterial color={FORCE_COLOR} depthTest={false} transparent toneMapped={false} />
+          </mesh>
+        </group>
+      )}
+      {/* The label sits on the side the net force does not point to, clear of the arrow. */}
+      <Label
+        position={[0, 0, (net && net[2] < 0 ? 1 : -1) * radius * 2.2]}
+        className={`coil-label ${selected ? "selected" : ""}`}
+      >
+        {target.name || "Ball"}
+      </Label>
+    </group>
+  );
+}

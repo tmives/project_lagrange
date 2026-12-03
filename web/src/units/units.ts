@@ -77,3 +77,59 @@ export function formatField(tesla: number, unit: FieldUnit, scale_T = 0): string
   if (Math.abs(tesla) < ROUNDING_FLOOR * scale_T) return "0";
   return formatSignificant(fieldFromSI(tesla, unit), 4);
 }
+
+/** Unit of a field gradient that goes with a field unit: T/m with mT, G/cm with G. */
+export function gradientUnit(unit: FieldUnit): "T/m" | "G/cm" {
+  return unit === "mT" ? "T/m" : "G/cm";
+}
+
+export function gradientFromSI(teslaPerMetre: number, unit: FieldUnit): number {
+  return unit === "mT" ? teslaPerMetre : teslaPerMetre * 100; // 1 T/m = 100 G/cm, exact
+}
+
+/**
+ * Field gradient in the unit that goes with the field unit, 4 significant
+ * figures. `scale` is the size of the terms it was summed from, as for
+ * `formatField`.
+ */
+export function formatGradient(teslaPerMetre: number, unit: FieldUnit, scale = 0): string {
+  if (Math.abs(teslaPerMetre) < ROUNDING_FLOOR * scale) return "0";
+  return formatSignificant(gradientFromSI(teslaPerMetre, unit), 4);
+}
+
+/** Force in millinewtons, 4 significant figures (78.88 mN). `scale_N` as for `formatField`. */
+export function formatForce(newtons: number, scale_N = 0): string {
+  if (Math.abs(newtons) < ROUNDING_FLOOR * scale_N) return "0";
+  return formatSignificant(newtons * 1000, 4);
+}
+
+/** Torque in millinewton metres, 4 significant figures. `scale_N_m` as for `formatField`. */
+export function formatTorque(newtonMetres: number, scale_N_m = 0): string {
+  if (Math.abs(newtonMetres) < ROUNDING_FLOOR * scale_N_m) return "0";
+  return formatSignificant(newtonMetres * 1000, 4);
+}
+
+/** A force as a multiple of the ball's weight, 4 significant figures. */
+export function formatWeights(newtons: number, weight_N: number, scale_N = 0): string {
+  if (!(weight_N > 0)) return "—";
+  if (Math.abs(newtons) < ROUNDING_FLOOR * scale_N) return "0";
+  return formatSignificant(newtons / weight_N, 4);
+}
+
+/** Density: kg/m^3 inside, g/cm^3 shown. */
+export function densityFromSI(kgPerCubicMetre: number): number {
+  return kgPerCubicMetre / 1000;
+}
+
+export function densityToSI(gramsPerCubicCentimetre: number): number {
+  return clean(gramsPerCubicCentimetre * 1000);
+}
+
+/** Mass: kg inside, g shown. */
+export function massFromSI(kilograms: number): number {
+  return kilograms * 1000;
+}
+
+export function massToSI(grams: number): number {
+  return clean(grams / 1000);
+}

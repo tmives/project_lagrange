@@ -1,5 +1,5 @@
 // Pure functions over the scene document (SI). No React, no three.js.
-import type { Bounds, Box, Coil, CoilDrive, CoilGeometry, Plane, Scene, Vec3, Workspace } from "../api/types";
+import type { Bounds, Box, Coil, CoilDrive, CoilGeometry, Plane, Scene, Target, Vec3, Workspace } from "../api/types";
 
 export type SlicePlaneName = "xy" | "xz" | "yz";
 
@@ -186,4 +186,38 @@ export function geometryProblem(g: CoilGeometry): string | null {
   if (g.length_m < 0) return "Length cannot be negative.";
   if (!Number.isInteger(g.turns) || g.turns < 1) return "Turns must be a whole number of at least 1.";
   return null;
+}
+
+/** A ball like `template` (the server's default ball) at the workspace centre. */
+export function defaultTarget(scene: Scene, template: Target): Target {
+  return { ...template, position_m: workspaceCenter(scene.workspace) };
+}
+
+export function withTarget(scene: Scene, patch: Partial<Target>): Scene {
+  return scene.target ? { ...scene, target: { ...scene.target, ...patch } } : scene;
+}
+
+export function withAddedTarget(scene: Scene, target: Target): Scene {
+  return { ...scene, target };
+}
+
+export function withoutTarget(scene: Scene): Scene {
+  return { ...scene, target: null };
+}
+
+/**
+ * What fixes the force on the ball apart from where it is: a stable string
+ * that changes only when a force map has to be recomputed.
+ */
+export function targetForceKey(target: Target | null | undefined): string | null {
+  if (!target) return null;
+  const { diameter_m, remanence_T, density_kg_m3, moment_A_m2, mass_kg, moment_direction } = target;
+  return JSON.stringify({ diameter_m, remanence_T, density_kg_m3, moment_A_m2, mass_kg, moment_direction });
+}
+
+/** Unit vector along `direction`, or null if it has no direction. */
+export function unitVector(direction: readonly number[]): Vec3 | null {
+  const norm = Math.hypot(direction[0] ?? 0, direction[1] ?? 0, direction[2] ?? 0);
+  if (!(norm > 0) || !Number.isFinite(norm)) return null;
+  return [direction[0]! / norm, direction[1]! / norm, direction[2]! / norm];
 }

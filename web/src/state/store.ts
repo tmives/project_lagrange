@@ -2,7 +2,7 @@
 // truth; display units and view settings live beside it and never alter it.
 import { create } from "zustand";
 
-import type { ArrowsResult, FieldLinesResult, SliceResult } from "../api/client";
+import type { ArrowsResult, FieldLinesResult, ForceArrowsResult, SliceResult } from "../api/client";
 import type {
   AxisProfileResponse,
   Coil,
@@ -12,6 +12,7 @@ import type {
   PresetInfo,
   ProbeResponse,
   Scene,
+  Target,
   Vec3,
   Workspace,
 } from "../api/types";
@@ -20,17 +21,21 @@ import type { ArrowScale } from "../viz/arrows";
 import type { ColorScale } from "../viz/colormaps";
 import {
   defaultCoil,
+  defaultTarget,
   duplicateCoil,
   type SlicePlaneName,
   withAddedCoil,
+  withAddedTarget,
   withCoilDrive,
   withCoilGeometry,
   withCoilName,
   withoutCoil,
+  withoutTarget,
+  withTarget,
   withWorkspace,
 } from "./scene";
 
-export type Selection = { kind: "coil"; id: string } | { kind: "workspace" } | null;
+export type Selection = { kind: "coil"; id: string } | { kind: "workspace" } | { kind: "target" } | null;
 export type CameraPreset = "iso" | "front" | "side" | "top";
 
 export interface SliceView {
@@ -50,15 +55,19 @@ export interface SliceView {
 /** Bounds of the arrow density settings (arrows along one side of the grid). */
 export const ARROW_DENSITY = { plane: { min: 3, max: 41 }, volume: { min: 3, max: 21 } } as const;
 
+/** What the arrows show: the field, or the force on the ball if its centre were at each sample. */
+export type ArrowQuantity = "field" | "net_force" | "magnetic_force";
+
 export interface ArrowView {
   visible: boolean;
+  quantity: ArrowQuantity;
   /** "slice": a grid on the slice plane. "volume": a lattice filling the workspace. */
   placement: "slice" | "volume";
   /** Arrows per side on the slice plane. */
   planeDensity: number;
   /** Arrows along the longest side of the workspace. */
   volumeDensity: number;
-  /** How arrow length follows |B|. */
+  /** How arrow length follows the size of what is shown. */
   scale: ArrowScale;
 }
 
@@ -110,6 +119,7 @@ export const DEFAULT_VIEW: ViewSettings = {
   },
   arrows: {
     visible: false,
+    quantity: "field",
     placement: "slice",
     planeDensity: 15,
     volumeDensity: 7,
@@ -140,13 +150,24 @@ export interface Async<T> {
 export interface Results {
   slice: Async<SliceResult>;
   arrows: Async<ArrowsResult>;
+  forceArrows: Async<ForceArrowsResult>;
   lines: Async<FieldLinesResult>;
   probe: Async<ProbeResponse>;
+  /** The probe response at the centre of the scene's ball: the force on it where it is. */
+  ball: Async<ProbeResponse>;
   profile: Async<AxisProfileResponse>;
 }
 
 const IDLE = { data: null, status: "idle", error: null } as const;
-const EMPTY_RESULTS: Results = { slice: IDLE, arrows: IDLE, lines: IDLE, probe: IDLE, profile: IDLE };
+const EMPTY_RESULTS: Results = {
+  slice: IDLE,
+  arrows: IDLE,
+  forceArrows: IDLE,
+  lines: IDLE,
+  probe: IDLE,
+  ball: IDLE,
+  profile: IDLE,
+};
 
 export interface AppState {
   scene: Scene | null;
@@ -178,6 +199,9 @@ export interface AppState {
   addCoil: () => void;
   duplicateSelected: () => void;
   deleteCoil: (id: string) => void;
+  addTarget: () => void;
+  updateTarget: (patch: Partial<Target>) => void;
+  removeTarget: () => void;
   setUnits: (patch: Partial<DisplayUnits>) => void;
   setSliceView: (patch: Partial<SliceView>) => void;
   setArrowView: (patch: Partial<ArrowView>) => void;
@@ -206,17 +230,23 @@ export const useApp = create<AppState>()((set) => ({
   fatal: null,
   notice: null,
 
-  loadScene: (scene, presetId) =>
-    set((s) => ({
-      scene,
-      presetId,
-      selection: scene.coils[0] ? { kind: "coil", id: scene.coils[0].id } : { kind: "workspace" },
-      view: { ...s.view, slice: { ...s.view.slice, source: "combined", offset_m: 0, halfExtent_m: null } },
-      probePosition_m: [0, 0, 0],
-      camera: { preset: "iso", nonce: s.camera.nonce + 1 },
-      results: EMPTY_RESULTS,
-      notice: null,
-    })),
+  loadScene: (loaded, presetId) =>
+    set((s) => {
+      // A preset is a coil arrangement. One that brings no ball of its own
+      // keeps the ball being studied, so arrangements can be compared on it.
+      const kept = loaded.target ?? s.scene?.target ?? null;
+      const scene: Scene = loaded.target || !kept ? loaded : { ...loaded, target: kept };
+      return {
+        scene,
+        presetId,
+        selection: scene.coils[0] ? { kind: "coil", id: scene.coils[0].id } : { kind: "workspace" },
+        view: { ...s.view, slice: { ...s.view.slice, source: "combined", offset_m: 0, halfExtent_m: null } },
+        probePosition_m: [0, 0, 0],
+        camera: { preset: "iso", nonce: s.camera.nonce + 1 },
+        results: EMPTY_RESULTS,
+        notice: null,
+      };
+    }),
   replaceScene: (scene) => set({ scene, notice: null }),
   setPresets: (presets) => set({ presets }),
   setModel: (model) => set({ model }),
@@ -253,6 +283,29 @@ export const useApp = create<AppState>()((set) => ({
           : s.selection;
       const slice = s.view.slice.source === id ? { ...s.view.slice, source: "combined" } : s.view.slice;
       return { scene, selection, view: { ...s.view, slice } };
+    }),
+
+  addTarget: () =>
+    set((s) => {
+      if (!s.scene || s.scene.target || !s.model) return {};
+      return {
+        scene: withAddedTarget(s.scene, defaultTarget(s.scene, s.model.default_target)),
+        selection: { kind: "target" },
+      };
+    }),
+  updateTarget: (patch) => set((s) => edit(s, (scene) => withTarget(scene, patch))),
+  removeTarget: () =>
+    set((s) => {
+      if (!s.scene) return {};
+      const scene = withoutTarget(s.scene);
+      const selection: Selection =
+        s.selection?.kind === "target"
+          ? scene.coils[0]
+            ? { kind: "coil", id: scene.coils[0].id }
+            : { kind: "workspace" }
+          : s.selection;
+      // Without a ball there is no force to draw: the arrows go back to the field.
+      return { scene, selection, view: { ...s.view, arrows: { ...s.view.arrows, quantity: "field" } } };
     }),
 
   setUnits: (patch) => set((s) => ({ units: { ...s.units, ...patch } })),

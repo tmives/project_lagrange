@@ -7,6 +7,8 @@ import type {
   Bounds,
   Box,
   FieldLinesHeader,
+  ForceArrowsHeader,
+  ForceQuantity,
   Health,
   ModelInfo,
   Plane,
@@ -106,6 +108,18 @@ export interface ArrowsResult {
   mask: Uint8Array;
 }
 
+export interface ForceArrowsResult {
+  header: ForceArrowsHeader;
+  /** Ball centres [m], [n, 3]. */
+  points: Float32Array;
+  /** Force on the ball [N] with its centre at each sample, [n, 3]; NaN where there is no value. */
+  vector: Float32Array;
+  /** |F| [N], [n]; NaN where there is no value. */
+  magnitude: Float32Array;
+  /** Bit 0: the ball would touch a winding (no value). Bit 1: reduced accuracy. Bit 2: no direction (no value). */
+  mask: Uint8Array;
+}
+
 export interface FieldLinesResult {
   header: FieldLinesHeader;
   /** Vertices of all lines back to back [m], [n, 3]. */
@@ -122,6 +136,10 @@ export interface FieldLinesResult {
 
 export const MASK_INSIDE_WINDING = 1;
 export const MASK_REDUCED_ACCURACY = 2;
+/** Force frames: the ball would touch a winding there (same bit as "inside winding"). */
+export const MASK_TOUCHES_WINDING = 1;
+/** Force frames: a ball that is free to turn has no direction there (field null). */
+export const MASK_ORIENTATION_UNDEFINED = 4;
 
 export const api = {
   health: (signal?: AbortSignal) => getJson<Health>("/api/health", signal),
@@ -179,6 +197,31 @@ export const api = {
       !(mask instanceof Uint8Array)
     ) {
       throw new ApiError("Arrow frame is missing an expected array", 200);
+    }
+    return { header, points, vector, magnitude, mask };
+  },
+
+  async forceArrows(
+    scene: Scene,
+    grid: ArrowGrid,
+    quantity: ForceQuantity,
+    coilIds: string[] | null,
+    signal?: AbortSignal,
+  ): Promise<ForceArrowsResult> {
+    const body = { scene, ...grid, quantity, coil_ids: coilIds };
+    const response = await post("/api/compute/force-arrows", body, signal);
+    const { header, arrays } = decodeFrame<ForceArrowsHeader>(await response.arrayBuffer());
+    const points = arrays["points_m"];
+    const vector = arrays["F_N"];
+    const magnitude = arrays["F_mag_N"];
+    const mask = arrays["mask"];
+    if (
+      !(points instanceof Float32Array) ||
+      !(vector instanceof Float32Array) ||
+      !(magnitude instanceof Float32Array) ||
+      !(mask instanceof Uint8Array)
+    ) {
+      throw new ApiError("Force-arrow frame is missing an expected array", 200);
     }
     return { header, points, vector, magnitude, mask };
   },

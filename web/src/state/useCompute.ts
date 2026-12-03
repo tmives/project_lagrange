@@ -7,7 +7,7 @@ import { useEffect, useMemo } from "react";
 
 import { api, ApiError, type ArrowGrid } from "../api/client";
 import type { Bounds, Seeds } from "../api/types";
-import { findCoil, slicePlane, traceBounds, workspaceLattice } from "./scene";
+import { findCoil, slicePlane, targetForceKey, traceBounds, workspaceLattice } from "./scene";
 import { type Results, useApp } from "./store";
 
 const DEBOUNCE_MS = 80;
@@ -47,6 +47,7 @@ export function useCompute(): void {
   const setResult = useApp((s) => s.setResult);
 
   const coils = scene?.coils;
+  const target = scene?.target ?? null;
   const { plane: planeName, offset_m, halfExtent_m, resolution, visible, source } = sliceView;
 
   // The plane as a string: a stable dependency that changes only when the
@@ -66,7 +67,7 @@ export function useCompute(): void {
     return run("slice", (signal) => api.slice(current, JSON.parse(planeKey), coilIds, signal));
   }, [coils, planeKey, visible, source, setResult]);
 
-  const { visible: arrowsVisible, placement, planeDensity, volumeDensity } = arrowView;
+  const { visible: arrowsVisible, quantity, placement, planeDensity, volumeDensity } = arrowView;
 
   // As for the slice: the sampled lattice as a string.
   const arrowGridKey = useMemo(() => {
@@ -80,13 +81,30 @@ export function useCompute(): void {
 
   useEffect(() => {
     const current = useApp.getState().scene;
-    if (!current || !coils || arrowGridKey === null || !arrowsVisible) {
+    if (!current || !coils || arrowGridKey === null || !arrowsVisible || quantity !== "field") {
       setResult("arrows", { data: null, status: "idle", error: null });
       return;
     }
     const coilIds = source === "combined" ? null : [source];
     return run("arrows", (signal) => api.arrows(current, JSON.parse(arrowGridKey) as ArrowGrid, coilIds, signal));
-  }, [coils, arrowGridKey, arrowsVisible, source, setResult]);
+  }, [coils, arrowGridKey, arrowsVisible, quantity, source, setResult]);
+
+  // The force map does not depend on where the ball is: each arrow is the
+  // force with the ball's centre at that sample.
+  const forceKey = targetForceKey(target);
+
+  useEffect(() => {
+    const current = useApp.getState().scene;
+    if (!current || !coils || arrowGridKey === null || !arrowsVisible || quantity === "field" || forceKey === null) {
+      setResult("forceArrows", { data: null, status: "idle", error: null });
+      return;
+    }
+    const coilIds = source === "combined" ? null : [source];
+    const which = quantity === "net_force" ? "net" : "magnetic";
+    return run("forceArrows", (signal) =>
+      api.forceArrows(current, JSON.parse(arrowGridKey) as ArrowGrid, which, coilIds, signal),
+    );
+  }, [coils, forceKey, arrowGridKey, arrowsVisible, quantity, source, setResult]);
 
   const { visible: linesVisible, seeding, coilCount, planeDensity: seedsPerSide, volumeDensity: seedsPerEdge } = lineView;
 
@@ -117,7 +135,16 @@ export function useCompute(): void {
     const current = useApp.getState().scene;
     if (!current || !coils) return;
     return run("probe", (signal) => api.probe(current, [probePosition], signal));
-  }, [coils, probePosition]);
+  }, [coils, target, probePosition]);
+
+  useEffect(() => {
+    const current = useApp.getState().scene;
+    if (!current || !coils || !target) {
+      setResult("ball", { data: null, status: "idle", error: null });
+      return;
+    }
+    return run("ball", (signal) => api.probe(current, [target.position_m], signal));
+  }, [coils, target, setResult]);
 
   const selectedId = selection?.kind === "coil" ? selection.id : null;
   // The selected coil object: its identity changes only when that coil is edited.
