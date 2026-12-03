@@ -303,7 +303,7 @@ export function LimitsEditor({ testId }: { testId: string }) {
       <Row label="Peak current" unit="A">
         <NumberInput
           label="Peak current, for a short time (A)"
-          testId={`${testId}-peak-current`}
+          testId={`${testId}-peak-limit`}
           value={limits.peak_current_A ?? limits.max_current_A}
           format={(v) => trimNumber(v, 3)}
           step={0.5}
