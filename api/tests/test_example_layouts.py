@@ -21,22 +21,29 @@ EXPECTED = {
 # Searched on 7 x 7 x 7 positions; opened and checked for the rules of placement only.
 OPENED_ONLY = {"six-coils-5A-7x7x7.json"}
 CUBE = {5.0: (108, 127.84, 0, 23), 8.0: (121, 127.84, 4, 27)}
+# The designs of Stage 5: eight identical coils wound for 5 A drivers, with the reserve taken within a peak of
+# 7.5 A. Worst-case power [W] on 5 x 5 x 5 positions, turns, wire gauge, copper of all coils [kg], suggested supply [V].
+WOUND = {
+    "eight-coils-wound.json": (38.92, 379, 13, 24.24, 24.0),
+    "eight-coils-wound-compact.json": (47.01, 243, 14, 11.14, 12.0),
+}
+WOUND_LIMITS = {"max_current_A": 5.0, "min_field_T": 5e-4, "peak_current_A": 7.5}
 
 
-def _scorecard(client, scene: dict, max_current: float) -> dict:
+def _scorecard(client, scene: dict, max_current: float, limits: dict | None = None) -> dict:
     r = client.post("/api/compute/hold-map", json={
         "scene": scene, "lattice": {"kind": "volume", "counts": [5, 5, 5]},
-        "limits": {"max_current_A": max_current, "min_field_T": 5e-4},
+        "limits": limits or {"max_current_A": max_current, "min_field_T": 5e-4},
         "reserve": True, "reserve_stride": 2, "detect_jumps": False})
     assert r.status_code == 200, r.text
     return decode_frame(r.content)[0]["scorecard"]
 
 
 def test_every_example_is_accounted_for():
-    assert {path.name for path in LAYOUTS.glob("*.json")} == set(EXPECTED) | OPENED_ONLY
+    assert {path.name for path in LAYOUTS.glob("*.json")} == set(EXPECTED) | OPENED_ONLY | set(WOUND)
 
 
-@pytest.mark.parametrize("name", sorted(set(EXPECTED) | OPENED_ONLY))
+@pytest.mark.parametrize("name", sorted(set(EXPECTED) | OPENED_ONLY | set(WOUND)))
 def test_example_is_a_scene_the_app_opens(client, name):
     scene = json.loads((LAYOUTS / name).read_text())
     assert client.post("/api/scene/validate", json=scene).json() == scene
@@ -63,3 +70,31 @@ def test_examples_beat_the_cube_on_the_limit_they_were_searched_for(client, cube
         assert (card["n_reserve_short"], card["reserve_N"]["count"]) == (short, 27), name
         assert card["n_over_temperature"] == warm, name
         assert card["flags"] == ([] if short == 0 else ["reserve_short"]) + ["over_temperature"], name
+
+
+@pytest.mark.parametrize("name", sorted(WOUND))
+def test_wound_designs_hold_everywhere_within_the_heat_limit(client, name):
+    scene = json.loads((LAYOUTS / name).read_text())
+    power, turns, awg, copper, supply = WOUND[name]
+
+    card = _scorecard(client, scene, 5.0, WOUND_LIMITS)
+    assert card["full_coverage"] and card["n_feasible"] == 125 and card["flags"] == []
+    assert card["objective_W"] == pytest.approx(power, abs=0.01)
+    assert (card["n_over_temperature"], card["n_reserve_short"], card["reserve_N"]["count"]) == (0, 0, 27)
+    assert card["temperature_rise_K"]["worst"] < card["max_rise_K"] == 40.0
+    assert card["peak_current_A"]["worst"] <= 5.0 + 1e-9
+
+    # What to wind and what the drivers must give: every coil alike, a wire of the table, 5 A without end.
+    spec = client.post("/api/winding/spec", json={"scene": scene, "limits": WOUND_LIMITS}).json()
+    wound = {(c["turns"], c["awg"], c["awg_exact"], c["within_heat_limit"]) for c in spec["coils"]}
+    assert wound == {(turns, awg, True, True)}
+    assert all(c["fill_factor"] <= 0.6 and c["continuous_current_A"] >= 5.0 for c in spec["coils"])
+    assert spec["copper_mass_kg"] == pytest.approx(copper, abs=0.01)
+    driver = spec["driver"]
+    assert (driver["channels"], driver["bipolar"], driver["peak_current_A"]) == (8, True, 7.5)
+    assert (driver["supply_voltage_V"], driver["supply_suggested"]) == (supply, True)
+    assert 2 * driver["resistive_voltage_V"] <= supply
+
+    # Winding the design again for the same drivers changes nothing: it is what the rule gives.
+    again = client.post("/api/winding/spec", json={"scene": scene, "limits": WOUND_LIMITS, "rewind": {}}).json()
+    assert [c["turns"] for c in again["coils"]] == [turns] * 8
