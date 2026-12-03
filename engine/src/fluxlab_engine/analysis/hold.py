@@ -83,13 +83,28 @@ _RESERVE_FTOL = 1e-10
 class HoldLimits:
     """What a hold must respect besides the force balance. SI."""
 
-    max_current: float = DEFAULT_MAX_CURRENT  # [A] per coil, either sign
+    max_current: float = DEFAULT_MAX_CURRENT  # [A] per coil, either sign: what a hold may take without end
     min_field: float = DEFAULT_MIN_FIELD  # [T] at the ball
+    # [A] per coil, either sign: what a driver gives for a short time. The force reserve is
+    # taken within it (ADR 0006). None: the same as `max_current`.
+    peak_current: float | None = None
 
     def __post_init__(self) -> None:
         for label, value in (("current limit", self.max_current), ("minimum field", self.min_field)):
             if not (math.isfinite(value) and value > 0):
                 raise ValueError(f"{label} must be > 0")
+        if self.peak_current is not None and not (
+                math.isfinite(self.peak_current) and self.peak_current >= self.max_current):
+            raise ValueError("the peak current must be at least the current limit of the hold")
+
+    @property
+    def reserve_current(self) -> float:
+        """Current limit [A] within which the force reserve is taken."""
+        return self.max_current if self.peak_current is None else self.peak_current
+
+    def for_reserve(self) -> HoldLimits:
+        """These limits with the peak current as the current limit."""
+        return self if self.peak_current is None else HoldLimits(self.peak_current, self.min_field)
 
 
 @dataclass(frozen=True, eq=False)
@@ -1038,9 +1053,12 @@ def hold_solve_from_basis(coils: Sequence[CircularCoil], target: MagneticSphere,
     margin = None
     if reserve and status == "feasible":
         directions = reserve_directions(reserve_count)
-        forces = _reserve_free(model, solution, directions) if target.moment_direction is None \
-            else _reserve_commanded(model, target.moment_direction, directions)
-        margin = Reserve(directions, forces, _reserve_frozen(model, direction, directions))
+        # The reserve is a force for a short time: it is taken within the peak current.
+        brief = model if limits.peak_current is None else \
+            _Model(b, g, resistance[list(used)], target.moment, weight, limits.for_reserve())
+        forces = _reserve_free(brief, solution, directions) if target.moment_direction is None \
+            else _reserve_commanded(brief, target.moment_direction, directions)
+        margin = Reserve(directions, forces, _reserve_frozen(brief, direction, directions))
 
     power = np.zeros(n_coils)
     density = np.zeros(n_coils)

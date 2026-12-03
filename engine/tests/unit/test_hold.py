@@ -32,6 +32,14 @@ def test_limits_default_to_the_adr_and_are_validated():
                    {"min_field": float("nan")}, {"max_current": float("inf")}):
         with pytest.raises(ValueError):
             HoldLimits(**kwargs)
+    # The peak current is the hold's own limit unless it is given, and never below it.
+    assert limits.peak_current is None and limits.reserve_current == 5.0 and limits.for_reserve() is limits
+    brief = HoldLimits(4.0, 1e-3, 6.0)
+    assert brief.reserve_current == 6.0 and brief.for_reserve() == HoldLimits(6.0, 1e-3)
+    assert HoldLimits(4.0, peak_current=4.0).reserve_current == 4.0
+    for peak in (3.9, float("nan"), float("inf")):
+        with pytest.raises(ValueError, match="peak current"):
+            HoldLimits(4.0, peak_current=peak)
 
 
 def test_reserve_directions_are_unit_vectors_axes_first():
@@ -292,6 +300,26 @@ def test_reserve_respects_the_limits_and_grows_with_them():
     np.testing.assert_allclose(fewer.forces, reserve.forces[:6], rtol=1e-6)
     np.testing.assert_array_equal(fewer.directions, reserve.directions[:6])
     assert hold_solve(CUBE, BALL, reserve=False).reserve is None
+
+
+@pytest.mark.parametrize("direction", [None, (0, 0, 1)], ids=["free", "commanded"])
+def test_the_reserve_is_taken_within_the_peak_current(direction):
+    ball = dataclasses.replace(BALL, moment_direction=direction)
+    position = (0.02, 0.0, 0.01)
+    plain = hold_solve(CUBE, ball, position=position, limits=HoldLimits(5.0), reserve_count=6)
+    brief = hold_solve(CUBE, ball, position=position, limits=HoldLimits(5.0, peak_current=8.0), reserve_count=6)
+    wide = hold_solve(CUBE, ball, position=position, limits=HoldLimits(8.0), reserve_count=6)
+    # The hold is that of the hold's limit ...
+    np.testing.assert_array_equal(brief.currents, plain.currents)
+    assert (brief.status, brief.limit_active, brief.total_power) == (plain.status, plain.limit_active,
+                                                                     plain.total_power)
+    assert brief.limits.max_current == 5.0 and brief.limits.peak_current == 8.0
+    # ... and the reserve that of the peak.
+    np.testing.assert_allclose(brief.reserve.frozen, wide.reserve.frozen, rtol=1e-9)
+    np.testing.assert_allclose(brief.reserve.forces, wide.reserve.forces, rtol=1e-4)
+    assert brief.reserve.frozen_force > plain.reserve.frozen_force and brief.reserve.force >= plain.reserve.force
+    same = hold_solve(CUBE, ball, position=position, limits=HoldLimits(5.0, peak_current=5.0), reserve_count=6)
+    np.testing.assert_array_equal(same.reserve.forces, plain.reserve.forces)
 
 
 def test_commanded_reserve_keeps_the_field_direction():
