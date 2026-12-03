@@ -103,6 +103,8 @@ are in the workspace's properties.
 2. Select a coil in the scene tree and change its position, axis or winding in the properties panel. The
    panel shows "Rescoring" and then the new figures. The same happens when the ball's properties, the
    workspace, its margins or a limit change. Coil currents are not an input: the score solves for them.
+   Example: select Z+ and change its Z position from 70.8 mm to 100.8 mm. The worst-case power stays at
+   127.8 W, the layout holds 96 positions instead of 108, and the median power goes from 10.2 W to 17.0 W.
 3. To compare, press "Keep as reference" before the edit, or before loading another preset. The reference's
    figures appear under each row, with a sentence saying which layout is ahead and why. With the cube kept
    as the reference, "Eight coils on the corners" reads 84.6 W worst case, held at 100 of 125 positions:

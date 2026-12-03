@@ -120,7 +120,10 @@ export function verdict(card: Scorecard, reference: Scorecard): string {
   const power = (c: Scorecard) => (c.objective_W === null ? "no balance somewhere" : `${formatSignificant(c.objective_W, 3)} W`);
   const held = (c: Scorecard) => `${c.n_feasible} of ${c.n_positions}`;
   const coverage = ` It holds ${held(card)} positions within the limit, the reference ${held(reference)}.`;
-  if (order === 0) return `Level with the reference on worst-case power (${power(card)}).${coverage}`;
+  // A difference below the digits shown is not called ahead or behind.
+  if (order === 0 || power(card) === power(reference)) {
+    return `Level with the reference on worst-case power (${power(card)}).${coverage}`;
+  }
   return (
     `${order < 0 ? "Ahead of" : "Behind"} the reference on worst-case power: ${power(card)} against ` +
     `${power(reference)}.${coverage}`

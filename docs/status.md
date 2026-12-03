@@ -177,7 +177,7 @@ of them, cost three times the median power and have almost no reserve at the wor
 | Check | Result | How it is verified |
 |---|---|---|
 | Exit check: scorecards for the six-coil cube and one eight-coil layout | The table above, in the engine, over HTTP and in the UI | Gate G21, `api/tests/test_maps.py`, `web/e2e/score.spec.ts` |
-| Exit check: move a coil by hand and watch the score | With the top coil of the cube moved 30 mm outward the panel rescoring shows a higher median power (5.8 W to 14.8 W on 3 × 3 × 3 positions); the kept reference stays beside it with a verdict | `web/e2e/score.spec.ts` |
+| Exit check: move a coil by hand and watch the score | With the top coil of the cube moved 30 mm outward the panel shows "Rescoring" and then the new figures beside the kept reference, with a verdict. On 5 × 5 × 5 positions: held at 96 instead of 108, median power 17.0 W against 10.2 W, worst case unchanged at 127.8 W. On 3 × 3 × 3, which the browser test uses: median 14.8 W against 5.8 W | `web/e2e/score.spec.ts` |
 | Compare two scenes by scorecard | The cube kept as reference, then the eight-coil preset loaded: both sets of figures, the verdict and the flags of each | `web/e2e/score.spec.ts`, `web/tests/holdmap.test.ts` |
 | A map is the hold solve at its nodes | Every node of a 7 × 7 map equals a single solve there; the map has the mirror symmetry of the cube | Gate G20, `engine/tests/unit/test_holdmap.py` |
 | Continuation between neighbours | Each node is started from a solved neighbour, so the mirror solution with every current reversed is never picked next to its twin | `engine/tests/unit/test_holdmap.py` |

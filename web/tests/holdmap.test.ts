@@ -402,6 +402,7 @@ describe("scorecard: ranking", () => {
     );
     expect(verdict(cube, corners)).toContain("Behind the reference");
     expect(verdict(cube, cube)).toContain("Level with the reference on worst-case power (128 W).");
+    expect(verdict(scorecard({ objective_W: 127.9 }), cube)).toContain("Level with the reference on worst-case power (128 W).");
     expect(verdict(unbalanced, cube)).toContain("no balance somewhere against 128 W");
   });
 
