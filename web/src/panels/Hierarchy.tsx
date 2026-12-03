@@ -274,7 +274,7 @@ function SliceControls() {
         />
         Show arrows
       </label>
-      <Row label="Show">
+      <Row label="Quantity">
         <select
           value={arrows.quantity}
           onChange={(e) => setArrowView({ quantity: e.currentTarget.value as ArrowQuantity })}

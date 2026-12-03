@@ -6,26 +6,37 @@ and computational simulation.
 
 ## FluxLab
 
-FluxLab is the project's coil simulation and visualisation tool. Version 0.1 does one thing: it shows the
-static magnetic field of circular air-core coils in 3D, with numbers that can be checked.
+FluxLab is the project's coil simulation and visualisation tool. It shows the static magnetic field of
+circular air-core coils in 3D, and the force that field puts on a magnetic ball, with numbers that can be
+checked.
 
 - Place coils (inner and outer diameter, length, turns, current, polarity, position, axis) around a
   workspace, 4 in (101.6 mm) cubic by default.
 - See |B| on a slice plane, the direction of B as arrows on that plane or through the workspace, and field
   lines in 3D coloured by |B|. Read B at a probe point with each coil's contribution, and compare a coil's
   on-axis field with its closed-form solution.
-- Start from a preset: single coil, opposing pair, Helmholtz pair, anti-Helmholtz pair, or a six-coil cube
-  with selectable drive modes (gradient, or uniform along X, Y or Z).
+- Put a neodymium ball in the scene (12.7 mm N42 by default; diameter, Br or measured moment, density or
+  measured mass, free to turn or held in a direction). Read the magnetic force on it, its weight and the net
+  force in mN and in multiples of its weight, and the torque. The probe gives the gradient of B and the
+  force on the ball if it were centred there; arrows can show that force over the slice or the workspace.
+- Start from a preset: single coil, opposing pair, Helmholtz pair, anti-Helmholtz pair, a six-coil cube
+  with selectable drive modes (gradient, or uniform along X, Y or Z), or one coil above a ball.
 - Work in mm or inches, mT or gauss. The model is SI throughout.
 
 Every value is the magnetostatic field of the configured coils, modelled as uniform current density over
 their rectangular winding sections, in vacuum, with no background field. The accuracy target is 1e-4
 relative to that model. Points close to the copper are flagged as reduced accuracy, and points inside a
 winding have no value. Field lines are drawings of the field's shape, traced on an interpolated copy of it
-that is good to 1e-3; they stop at the copper. The assumptions are listed in the app (Assumptions button) and in
+that is good to 1e-3; they stop at the copper.
+
+A force is that of a point dipole at the ball's centre, which is exact for a uniformly magnetised sphere
+clear of the copper; no force is given where the ball would touch a winding. A net force of zero is a
+balance point, not a stable hold: with steady currents the ball leaves it in at least one direction
+(Earnshaw's theorem). The assumptions are listed in the app (Assumptions button) and in
 [docs/em-model.md](docs/em-model.md).
 
-FluxLab 0.1 does not compute forces, heating, electrical behaviour, dynamics or control.
+FluxLab does not yet compute the currents that hold the ball, stability, heating, electrical behaviour,
+dynamics or control.
 
 ### Run it
 
@@ -45,9 +56,15 @@ uv run fluxlab serve --open  # http://127.0.0.1:8000
 The app opens on a single coil: ID 60 mm, OD 100 mm, 30 mm long, 200 turns, 3 A. The probe at the centre
 reads 8.958 mT.
 
-Field arrows and field lines are off at first. Switch them on in the left panel: "Show B arrows" under
-Field arrows, "Show field lines" under Field lines. Field lines start from the coil bores, the slice plane
+Arrows and field lines are off at first. Switch them on in the left panel: "Show arrows" under
+Arrows, "Show field lines" under Field lines. Field lines start from the coil bores, the slice plane
 or a lattice in the workspace ("Start from"), and are coloured by |B| or plain ("Colour").
+
+To see a force, choose the preset "Coil above a ball": one coil with its near face 55.8 mm above a 12.7 mm
+ball. "Force on the ball" on the right shows the coil carrying 0.529 of the ball's weight at 3 A. Set the
+coil's current to 5.6706 A, the value the closed-form on-axis gradient gives, and the net force reads zero.
+Any scene takes a ball: "Add ball" in the scene tree. Under Arrows, "Quantity" selects the field, the net
+force on the ball or the magnetic force alone.
 
 ### Develop
 
@@ -75,7 +92,8 @@ pnpm --dir web test:e2e      # after `pnpm --dir web build`: the built UI agains
 
 After changing the API schema, regenerate the web client's types: `tools/gen-types.sh`.
 
-To use the engine without the server, see [examples/single_coil.py](examples/single_coil.py):
+To use the engine without the server, see [examples/single_coil.py](examples/single_coil.py) and, for the
+force on a ball, [examples/ball_force.py](examples/ball_force.py):
 
 ```python
 from fluxlab_engine import presets, probe
@@ -97,13 +115,13 @@ print(probe(scene.coils, [[0.0, 0.0, 0.0]]).B)  # tesla
 
 ### Status
 
-V0.1 is in progress. The engine, the API and the single-coil view are in place, along with multi-coil
-editing, the presets, arrow grids and field lines. Arbitrary slice planes, in-viewport handles and project
-save/load are not. [docs/status.md](docs/status.md) has the full list.
+Field visualisation (V0.1) is in place except for arbitrary slice planes, in-viewport handles and project
+save/load. [docs/status.md](docs/status.md) has the full list.
 
-The work after field visualisation is holding a neodymium ball in the work area: forces on the ball, the
-coil currents that balance it, then coil layouts and windings. None of it is implemented.
-[ADR 0003](docs/decisions/0003-ball-hold-problem.md) defines the problem and its default limits.
+The work after it is holding a neodymium ball in the work area, in the stages
+[ADR 0003](docs/decisions/0003-ball-hold-problem.md) defines. Stage 1, the force on the ball, is implemented.
+The coil currents that balance it, maps over the work area, and the search over coil layouts and windings
+are not.
 
 ## Licence
 
