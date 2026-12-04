@@ -13,14 +13,14 @@ from fluxlab_engine import presets as P
 
 UNIT_SUFFIXES = ("_m", "_A", "_T", "_ms", "_kg", "_kg_m3", "_A_m2", "_N", "_N_m", "_T_per_m", "_m_s2",
                  "_ohm", "_ohm_m", "_V", "_W", "_m2", "_A_per_m2", "_N_per_m", "_N_per_A", "_rad", "_K", "_C", "_H",
-                 "_W_per_m2_K", "_per_K", "_A_per_s")
+                 "_W_per_m2_K", "_per_K", "_A_per_s", "_m3")
 # Float-valued fields that are genuinely dimensionless.
 DIMENSIONLESS = {"u", "v", "orientation_quat_xyzw", "max_rel_deviation", "accuracy_target",
                  "reduced_accuracy_fraction", "tolerance", "field_line_accuracy_target", "moment_direction",
                  "fill_factor", "eigenvectors", "unstable_direction", "directions", "reserve_direction",
                  "frozen_reserve_direction", "direct_principal_directions", "turning_principal_directions",
                  "net_force_per_weight", "coverage", "reserve_requirement", "default_reserve_requirement", "fraction",
-                 "max_fill", "layers", "turns_per_layer"}
+                 "max_fill", "layers", "turns_per_layer", "phase_fraction", "peak_ratio"}
 # Figures of a statistic: the key that holds the statistic carries the unit.
 UNIT_IN_PARENT = {"worst", "median", "best"}
 

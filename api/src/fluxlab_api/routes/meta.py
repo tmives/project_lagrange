@@ -14,6 +14,7 @@ from fluxlab_engine import (
     COPPER_TEMPERATURE_COEFFICIENT,
     DEFAULT_GRAVITY,
     DEFAULT_RESERVE_REQUIREMENT,
+    NOMINAL_COIL_VOLTAGE,
     HeatModel,
     HoldLimits,
     MagneticSphere,
@@ -63,6 +64,10 @@ def model() -> S.ModelInfo:
         winding_assumptions=[S.AssumptionInfo(id=a.id, statement=a.statement, breaks_when=a.breaks_when)
                              for a in A.WINDING_ASSUMPTIONS],
         winding_statement=A.WINDING_STATEMENT,
+        guided_assumptions=[S.AssumptionInfo(id=a.id, statement=a.statement, breaks_when=a.breaks_when)
+                            for a in A.GUIDED_ASSUMPTIONS],
+        guided_statement=A.GUIDED_STATEMENT,
+        nominal_coil_voltage_V=NOMINAL_COIL_VOLTAGE,
         default_heat=heat_from_engine(HeatModel()),
         copper_temperature_coefficient_per_K=COPPER_TEMPERATURE_COEFFICIENT,
         copper_density_kg_m3=COPPER_DENSITY,

@@ -198,6 +198,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/jobs/guided": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Guided
+         * @description Start a guided design: the coils of least winding volume that hold
+         *     the ball within a watt budget; returns at once with the job to follow.
+         *
+         *     The objective is the winding volume of all coils. A design must hold
+         *     the ball at every position of the lattice with the force reserve, keep
+         *     every coil within the heat limit at any hold (each candidate is wound
+         *     for that), and take no more than `power_budget_W` at its worst
+         *     position, in the warm copper. A current and a voltage limit of the
+         *     drivers are kept if given; left open, the design is wound for a
+         *     nominal coil voltage and the result says what current and voltage it
+         *     needs. `search_poses` and `identical_coils` choose among four modes,
+         *     see `GuidedRequest`; the job reports its phases in `guided_progress`.
+         *
+         *     Designs are ranked first on what they meet, then on volume. The search
+         *     ranks with a bound on the hold; the designs it returns are scored like
+         *     a scene, by the hold map, and nothing is changed in any scene.
+         *
+         *     The request is checked before the job starts. One job runs at a time,
+         *     of either kind; another waits as "queued".
+         */
+        post: operations["start_guided_api_jobs_guided_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/jobs/optimise": {
         parameters: {
             query?: never;
@@ -1324,6 +1362,467 @@ export interface components {
             /** N Valid */
             n_valid: number;
         };
+        /**
+         * GuidedEstimate
+         * @description What the search knows of its best design while it runs: a bound on
+         *     its hold, as `OptimiseEstimate`. The figures of a finished design
+         *     replace it.
+         */
+        GuidedEstimate: {
+            /**
+             * Continuous Current A
+             * @description Current the coils are wound for
+             */
+            continuous_current_A: number | null;
+            /**
+             * Meets
+             * @description all: holds at every position with the reserve, within the budget; otherwise what the bound misses first. The bound can miss a reserve that the finished design has
+             * @enum {string}
+             */
+            meets: "all" | "reserve_short" | "over_budget" | "over_current" | "no_balance" | "collides" | "not_placed";
+            /** N Held */
+            n_held: number;
+            /** N Positions */
+            n_positions: number;
+            /**
+             * Supply Power W
+             * @description Worst-case power of the hold in the warm copper
+             */
+            supply_power_W: number | null;
+            /**
+             * Volume M3
+             * @description Winding volume of all coils
+             */
+            volume_m3: number | null;
+            /** Worst Peak A */
+            worst_peak_A: number | null;
+        };
+        /** GuidedLayout */
+        GuidedLayout: {
+            /**
+             * Beats Reference
+             * @description True if it ranks before the reference: on what it meets, then on volume
+             */
+            beats_reference: boolean | null;
+            clearance: components["schemas"]["LayoutClearance"];
+            /** Copper Mass Kg */
+            copper_mass_kg: number;
+            fine: components["schemas"]["Scorecard"] | null;
+            /**
+             * Hold Current A
+             * @description Largest current a coil carries in a hold of the lattice
+             */
+            hold_current_A: number | null;
+            /** @description The current limits the design is wound for and held within: the continuous current of the drivers as `max_current_A`, their largest as `peak_current_A` */
+            limits: components["schemas"]["HoldLimits"];
+            /**
+             * Meets
+             * @description What it is ranked on first: all: holds at every position, with the reserve, within the watt budget; reserve_short: without the reserve somewhere; over_budget: holds everywhere but takes more than the budget; not_covered: does not hold everywhere
+             * @enum {string}
+             */
+            meets: "all" | "reserve_short" | "over_budget" | "not_covered";
+            /**
+             * Peak Voltage V
+             * @description Steady voltage a channel must give: across the coil that needs most, at its heat limit, at the largest current
+             */
+            peak_voltage_V: number;
+            scene: components["schemas"]["Scene"];
+            /** @description Of the hold map of `scene` within `limits` on the request's lattice: what `/api/compute/hold-map` returns for it with the same settings */
+            scorecard: components["schemas"]["Scorecard"];
+            /**
+             * Supply Power W
+             * @description Worst-case power of the hold over the lattice, in the warm copper; null: holds nowhere
+             */
+            supply_power_W: number | null;
+            /**
+             * Volume M3
+             * @description Winding volume of all coils: what it is ranked on next
+             */
+            volume_m3: number;
+            /** @description The winding spec of its coils and what they ask of the drivers */
+            winding: components["schemas"]["WindingReport"];
+            /**
+             * Within Budget
+             * @description Null: no budget was given
+             */
+            within_budget: boolean | null;
+        };
+        /** GuidedProgress */
+        GuidedProgress: {
+            /** @description The best design so far */
+            best: components["schemas"]["GuidedEstimate"] | null;
+            /** @description That design as a scene */
+            best_scene: components["schemas"]["Scene"] | null;
+            /**
+             * Evaluations
+             * @description Designs scored so far
+             */
+            evaluations: number;
+            /**
+             * Fraction
+             * @description Share of the whole job that is done, 0 to 1
+             */
+            fraction: number;
+            /** Generation */
+            generation: number;
+            /** Generations */
+            generations: number;
+            /** Island */
+            island: number;
+            /** Islands */
+            islands: number;
+            /**
+             * Mode
+             * @description What the job does, as in its result
+             * @enum {string}
+             */
+            mode: "size" | "size_each" | "layout_then_size" | "joint";
+            /**
+             * Phase
+             * @description Part of the job that is running, from 1
+             */
+            phase: number;
+            /**
+             * Phase Fraction
+             * @description Share of this part that is done, 0 to 1
+             */
+            phase_fraction: number;
+            /**
+             * Phase Key
+             * @description layout: the search of the places; size: the search of the coil sizes; joint: both as one search; score: the hold maps of the designs found
+             * @enum {string}
+             */
+            phase_key: "layout" | "size" | "joint" | "score";
+            /** Phases */
+            phases: number;
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "search" | "polish" | "score";
+        };
+        /** GuidedReference */
+        GuidedReference: {
+            /** Copper Mass Kg */
+            copper_mass_kg: number;
+            fine: components["schemas"]["Scorecard"] | null;
+            /**
+             * Hold Current A
+             * @description Largest current a coil carries in a hold of the lattice
+             */
+            hold_current_A: number | null;
+            /** @description The current limits the design is wound for and held within: the continuous current of the drivers as `max_current_A`, their largest as `peak_current_A` */
+            limits: components["schemas"]["HoldLimits"];
+            /**
+             * Meets
+             * @description What it is ranked on first: all: holds at every position, with the reserve, within the watt budget; reserve_short: without the reserve somewhere; over_budget: holds everywhere but takes more than the budget; not_covered: does not hold everywhere
+             * @enum {string}
+             */
+            meets: "all" | "reserve_short" | "over_budget" | "not_covered";
+            /** Name */
+            name: string;
+            /**
+             * Peak Voltage V
+             * @description Steady voltage a channel must give: across the coil that needs most, at its heat limit, at the largest current
+             */
+            peak_voltage_V: number;
+            scene: components["schemas"]["Scene"];
+            /** @description Of the hold map of `scene` within `limits` on the request's lattice: what `/api/compute/hold-map` returns for it with the same settings */
+            scorecard: components["schemas"]["Scorecard"];
+            /**
+             * Supply Power W
+             * @description Worst-case power of the hold over the lattice, in the warm copper; null: holds nowhere
+             */
+            supply_power_W: number | null;
+            /**
+             * Volume M3
+             * @description Winding volume of all coils: what it is ranked on next
+             */
+            volume_m3: number;
+            /** @description The winding spec of its coils and what they ask of the drivers */
+            winding: components["schemas"]["WindingReport"];
+            /**
+             * Within Budget
+             * @description Null: no budget was given
+             */
+            within_budget: boolean | null;
+        };
+        /**
+         * GuidedRequest
+         * @description Design coils that hold the scene's ball over the whole ball-centre
+         *     region, with the force reserve, and have the least winding volume.
+         *
+         *     Every candidate is wound so that no coil settles above the heat limit
+         *     at any hold. `power_budget_W` bounds what the supply must deliver
+         *     without end. `max_current_A` and `max_voltage_V` bound what a driver
+         *     channel must give; either left null is free, and the result says what
+         *     the design needs.
+         *
+         *     Two switches give four modes (`GuidedResult.mode`):
+         *
+         *     - `search_poses` false: the scene's coils keep their layout. Each
+         *       stays on its line from the centre of the workspace, with its axis and
+         *       its standoff from the coil keep-out, and moves along that line as
+         *       its size changes. `identical_coils` true is mode "size": one shape
+         *       for all coils. False is "size_each": a shape for each set of coils
+         *       that the layout's own symmetry maps onto each other, or for each
+         *       coil if it has none.
+         *     - `search_poses` true: the places are searched as in the layout search
+         *       (`OptimiseRequest`), with `coil_count`, `symmetry`, `on_axis` and
+         *       `openings`. `identical_coils` true is "layout_then_size": first the
+         *       places, for the least worst-case power with coils of the scene's
+         *       first shape, then one shape for the coils of each layout found.
+         *       False is "joint": places and a shape per symmetry set as one search,
+         *       the longest of the four.
+         */
+        GuidedRequest: {
+            /**
+             * Build M
+             * @description Range of the outer radius minus the inner radius
+             * @default [
+             *       0.008,
+             *       0.05
+             *     ]
+             */
+            build_m: [
+                number,
+                number
+            ];
+            /**
+             * Coil Count
+             * @description Coils of a layout that is searched; null: as many as the scene has
+             */
+            coil_count?: number | null;
+            /**
+             * Counts
+             * @default [
+             *       5,
+             *       5,
+             *       5
+             *     ]
+             */
+            counts: [
+                number,
+                number,
+                number
+            ];
+            /**
+             * Detect Jumps
+             * @default true
+             */
+            detect_jumps: boolean;
+            /**
+             * Effort
+             * @default standard
+             * @enum {string}
+             */
+            effort: "quick" | "standard" | "thorough";
+            /**
+             * Fine Counts
+             * @description Finer lattice on which the designs found are checked; null: no check
+             */
+            fine_counts?: [
+                number,
+                number,
+                number
+            ] | null;
+            /** Generations */
+            generations?: number | null;
+            heat?: components["schemas"]["HeatModel"];
+            /**
+             * Identical Coils
+             * @description One shape for all coils; false: a shape per coil (per symmetry set)
+             * @default true
+             */
+            identical_coils: boolean;
+            /**
+             * Inner Radius M
+             * @description Range of the bore radius
+             * @default [
+             *       0.01,
+             *       0.05
+             *     ]
+             */
+            inner_radius_m: [
+                number,
+                number
+            ];
+            /** Islands */
+            islands?: number | null;
+            /**
+             * Length M
+             * @description Range of the winding's length
+             * @default [
+             *       0.01,
+             *       0.07
+             *     ]
+             */
+            length_m: [
+                number,
+                number
+            ];
+            /**
+             * Max Current A
+             * @description Most current a driver channel gives, for a short time; holds are kept within this over `peak_ratio`. Null: free, the result says what is needed
+             */
+            max_current_A?: number | null;
+            /**
+             * Max Fill
+             * @description Largest share of the section that is copper
+             * @default 0.6
+             */
+            max_fill: number;
+            /**
+             * Max Standoff M
+             * @default 0.06
+             */
+            max_standoff_m: number;
+            /**
+             * Max Tilt Rad
+             * @default 1.0471975511965976
+             */
+            max_tilt_rad: number;
+            /**
+             * Max Voltage V
+             * @description Most steady voltage across a coil at its heat limit carrying the largest current; null: free, the result says what is needed
+             */
+            max_voltage_V?: number | null;
+            /**
+             * Min Field T
+             * @description Smallest |B| at the ball
+             * @default 0.0005
+             */
+            min_field_T: number;
+            /**
+             * Min Gap M
+             * @description Least gap between two windings
+             * @default 0.002
+             */
+            min_gap_m: number;
+            /**
+             * On Axis
+             * @default 0
+             */
+            on_axis: number;
+            /** Openings */
+            openings?: components["schemas"]["OptimiseOpening"][];
+            /**
+             * Peak Ratio
+             * @description Largest current of a channel over the current it gives without end: the force reserve is taken within the larger, the holds within the smaller
+             * @default 1.5
+             */
+            peak_ratio: number;
+            /** Polish Evaluations */
+            polish_evaluations?: number | null;
+            /** Population */
+            population?: number | null;
+            /**
+             * Power Budget W
+             * @description Most power the hold may take at any position, in the warm copper, each coil at its own steady temperature; null: no budget
+             * @default 100
+             */
+            power_budget_W: number | null;
+            /** @description The limits the scene's own coils are held within for the comparison, where no current limit is given; with one, they are held within it like the designs */
+            reference_limits?: components["schemas"]["HoldLimits"];
+            /**
+             * Reserve Requirement
+             * @description Force reserve a hold must have in every direction, as a multiple of the ball's weight; 0: none is asked for
+             * @default 0.5
+             */
+            reserve_requirement: number;
+            /**
+             * Results
+             * @description Distinct designs to return
+             * @default 3
+             */
+            results: number;
+            scene: components["schemas"]["Scene"];
+            /**
+             * Search Poses
+             * @description Search where the coils stand; false: keep the layout
+             * @default false
+             */
+            search_poses: boolean;
+            /**
+             * Seed
+             * @default 0
+             */
+            seed: number;
+            /**
+             * Symmetry
+             * @description Of a layout that is searched, as in `OptimiseRequest`
+             * @default rot4
+             * @enum {string}
+             */
+            symmetry: "none" | "mirror" | "mirror2" | "rot2" | "rot3" | "rot4";
+            /**
+             * Wire
+             * @default awg
+             * @enum {string}
+             */
+            wire: "awg" | "ideal";
+        };
+        /**
+         * GuidedResult
+         * @description The designs found, best first, each scored like a scene.
+         */
+        GuidedResult: {
+            /** Counts */
+            counts: [
+                number,
+                number,
+                number
+            ];
+            /** Detect Jumps */
+            detect_jumps: boolean;
+            /** Elapsed Ms */
+            elapsed_ms: number;
+            /** Evaluations */
+            evaluations: number;
+            /** Fine Counts */
+            fine_counts: [
+                number,
+                number,
+                number
+            ] | null;
+            heat: components["schemas"]["HeatModel"];
+            /** Layouts */
+            layouts: components["schemas"]["GuidedLayout"][];
+            /** Max Current A */
+            max_current_A: number | null;
+            /** Max Voltage V */
+            max_voltage_V: number | null;
+            /** Min Field T */
+            min_field_T: number;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "size" | "size_each" | "layout_then_size" | "joint";
+            /** Peak Ratio */
+            peak_ratio: number;
+            /** Power Budget W */
+            power_budget_W: number | null;
+            /** @description The scene's own coils as they are wound, held within the current limit given (5 A if free); null: the scene has no coils */
+            reference: components["schemas"]["GuidedReference"] | null;
+            /** Reserve Count */
+            reserve_count: number;
+            /** Reserve Requirement */
+            reserve_requirement: number;
+            /** Reserve Stride */
+            reserve_stride: number;
+            /**
+             * Shape Count
+             * @description Sizes a design has: 1 with identical coils
+             */
+            shape_count: number;
+            /**
+             * Symmetry
+             * @description Of the layouts: the one searched with, or the one a kept layout has
+             * @enum {string}
+             */
+            symmetry: "none" | "mirror" | "mirror2" | "rot2" | "rot3" | "rot4";
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -1904,24 +2403,31 @@ export interface components {
                 number
             ] | null;
         };
-        /** JobStatus */
+        /**
+         * JobStatus
+         * @description A job. `progress` and `result` are of the kind of the job: those of
+         *     the layout search for "optimise", `guided_progress` and `guided_result`
+         *     for "guided"; the two of the other kind are null.
+         */
         JobStatus: {
             /** Elapsed Ms */
             elapsed_ms: number;
             /** Error */
             error: string | null;
+            guided_progress?: components["schemas"]["GuidedProgress"] | null;
+            guided_result?: components["schemas"]["GuidedResult"] | null;
             /** Id */
             id: string;
             /**
              * Kind
-             * @constant
+             * @enum {string}
              */
-            kind: "optimise";
+            kind: "optimise" | "guided";
             progress: components["schemas"]["OptimiseProgress"] | null;
             result: components["schemas"]["OptimiseResult"] | null;
             /**
              * State
-             * @description queued: waiting for a job before it; running; done: `result` is there; failed: `error` says why; cancelled
+             * @description queued: waiting for a job before it; running; done: the result is there; failed: `error` says why; cancelled
              * @enum {string}
              */
             state: "queued" | "running" | "done" | "failed" | "cancelled";
@@ -2004,6 +2510,13 @@ export interface components {
                 number
             ];
             /**
+             * Guided Assumptions
+             * @description What is assumed, on top of those of the search and the windings, when a guided design is run
+             */
+            guided_assumptions: components["schemas"]["AssumptionInfo"][];
+            /** Guided Statement */
+            guided_statement: string;
+            /**
              * Hold Assumptions
              * @description What is assumed, on top of the above, when a hold solve is shown
              */
@@ -2017,6 +2530,11 @@ export interface components {
             map_assumptions: components["schemas"]["AssumptionInfo"][];
             /** Map Statement */
             map_statement: string;
+            /**
+             * Nominal Coil Voltage V
+             * @description Steady voltage across a coil at its heat limit and largest current that a guided design winds for when neither a current nor a voltage limit is given
+             */
+            nominal_coil_voltage_V: number;
             quadrature: components["schemas"]["QuadratureInfo"];
             /**
              * Reduced Accuracy Fraction
@@ -3383,6 +3901,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobStatus"][];
+                };
+            };
+        };
+    };
+    start_guided_api_jobs_guided_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GuidedRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
