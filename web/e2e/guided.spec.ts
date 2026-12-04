@@ -68,6 +68,12 @@ test("the two switches of the guided design name the four modes", async ({ page 
   await id(page, "guided-max-current").fill("");
   await expect(id(page, "guided-limits-text")).toContainText("wound for a nominal 12 V");
 
+  // The lattice is finer than the layout search's, and the designs are checked on a finer one still.
+  await expect(id(page, "guided-nodes")).toHaveValue("7");
+  await expect(id(page, "guided-fine")).toBeChecked();
+  await expect(id(page, "guided-fine").locator("xpath=..")).toContainText("9 × 9 × 9");
+  await expect(id(page, "guided-lattice-hint")).toContainText("only just hold the positions they are searched on");
+
   // A layout that cannot be searched is refused before anything is asked of the server.
   await id(page, "guided-count").selectOption("8");
   await id(page, "guided-symmetry").selectOption("rot3");
@@ -79,7 +85,7 @@ test("the two switches of the guided design name the four modes", async ({ page 
   // What the guided design assumes is stated by the engine.
   await id(page, "assumptions-button").click();
   await expect(id(page, "guided-statement")).toContainText("does not change the scene until a design is applied");
-  await expect(id(page, "guided-assumptions").locator("tbody tr")).toHaveCount(6);
+  await expect(id(page, "guided-assumptions").locator("tbody tr")).toHaveCount(7);
 });
 
 test("a guided design runs under the banner, leaves the scene alone, and is applied and taken back", async ({ page }) => {
@@ -173,7 +179,7 @@ test("a joint search is cancelled from the banner, and its best design is kept",
   await id(page, "guided-start").click();
 
   await expect(id(page, "job-banner-title")).toContainText("Joint layout & coil sizing", { timeout: 60_000 });
-  await expect(id(page, "job-banner-phase")).toContainText(/Phase \d of 3/);
+  await expect(id(page, "job-banner-phase")).toContainText(/Phase \d of 4/);
   await expect(id(page, "job-banner-best")).toContainText("cm³", { timeout: 150_000 });
 
   await id(page, "job-banner-cancel").click();

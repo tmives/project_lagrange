@@ -26,7 +26,7 @@ import {
 } from "./optimise";
 import { DEFAULT_HEAT, windingGroups, windingShort } from "./winding";
 
-/** What only the guided design asks; the lattice, the effort and the rules of placement are the search's. */
+/** What only the guided design asks; the effort and the rules of placement are the layout search's. */
 export interface GuidedSettings {
   /** Search where the coils stand; false: the scene's coils keep their layout. */
   searchPoses: boolean;
@@ -46,6 +46,14 @@ export interface GuidedSettings {
   length_m: Range;
   maxFill: number;
   wire: "awg" | "ideal";
+  /**
+   * Positions per side of the lattice the designs are searched on. Finer than the layout search's: the
+   * smallest coils only just hold the positions sampled, and a coarse lattice leaves bands between them
+   * that are not held.
+   */
+  nodes: number;
+  /** Check the designs found on a lattice two positions per side finer; a design that fails it is ranked so. */
+  fineCheck: boolean;
 }
 
 export const DEFAULT_GUIDED: GuidedSettings = {
@@ -60,7 +68,12 @@ export const DEFAULT_GUIDED: GuidedSettings = {
   length_m: [0.01, 0.07],
   maxFill: 0.6,
   wire: "awg",
+  nodes: 7,
+  fineCheck: true,
 };
+
+/** Positions per side a guided design can be searched on: the check on two more stays within the largest map. */
+export const GUIDED_NODES = [3, 5, 7] as const;
 
 /** The mode the two switches choose. The engine's rule. */
 export function guidedMode(settings: Pick<GuidedSettings, "searchPoses" | "identical">): GuidedMode {
@@ -84,10 +97,12 @@ const MODE_TEXT: Record<GuidedMode, string> = {
     "other share a size, so the layout keeps its symmetry.",
   layout_then_size:
     "Two steps: first where the coils stand, for the least power with coils of the present size; then one " +
-    "size for the coils of each layout found.",
+    "size for the coils of each layout found, and of the layout in the scene.",
   joint:
-    "Places and sizes are searched together, as one problem with many more unknowns. It can find what the " +
-    "two-step search cannot, and it runs much longer: expect several times the runtime of a layout search.",
+    "The two-step search first; then a size per set of coils on each layout found; then places and sizes " +
+    "together from those designs, as one problem with many more unknowns. It returns nothing worse than " +
+    "the two steps and can find what they cannot, and it runs much longer: expect about twice the runtime " +
+    "of the two-step search.",
 };
 
 export function modeText(mode: GuidedMode): string {
@@ -146,7 +161,7 @@ export function guidedRequest(
   limits: HoldLimits,
   heat: HeatModel = DEFAULT_HEAT,
 ): GuidedRequest {
-  const fine = search.nodes + 2;
+  const fine = settings.nodes + 2;
   return {
     scene,
     search_poses: settings.searchPoses,
@@ -171,8 +186,8 @@ export function guidedRequest(
     max_tilt_rad: (search.maxTilt_deg * Math.PI) / 180,
     reserve_requirement: search.reserve,
     reference_limits: limits,
-    counts: [search.nodes, search.nodes, search.nodes],
-    fine_counts: search.fineCheck ? [fine, fine, fine] : null,
+    counts: [settings.nodes, settings.nodes, settings.nodes],
+    fine_counts: settings.fineCheck ? [fine, fine, fine] : null,
     detect_jumps: true,
     effort: search.effort,
     results: search.results,
@@ -235,6 +250,7 @@ const MEETS_TEXT: Record<GuidedMeets, string> = {
   all: "meets everything",
   reserve_short: "short of the force reserve",
   over_budget: "over the watt budget",
+  check_short: "does not hold between the positions searched",
   not_covered: "does not hold everywhere",
 };
 
@@ -337,6 +353,28 @@ export function designLabel(index: number, layout: GuidedLayout): string {
   return `Guided design ${index + 1}, ${count} coil${count === 1 ? "" : "s"}`;
 }
 
+/**
+ * How far a design is from holding the positions of the finer check it misses: the current the hardest of
+ * them needs against the continuous current it is wound for and the largest its drivers give.
+ */
+function checkMiss(design: GuidedLayout): string {
+  const needed = design.fine?.peak_current_A.worst;
+  const continuous = design.limits.max_current_A;
+  if (needed === null || needed === undefined || !(continuous > 0) || !(needed > continuous)) return "";
+  const peak = design.limits.peak_current_A;
+  const within =
+    peak !== null && peak !== undefined && needed <= peak
+      ? `, within the ${figure(peak)} A its drivers give at most: held there for a while, not without end`
+      : peak !== null && peak !== undefined
+        ? `, more than the ${figure(peak)} A its drivers give`
+        : "";
+  const ratio = needed / continuous;
+  return (
+    ` (the hardest of the others needs ${figure(needed)} A, ${trimNumber(ratio, 2)} × the continuous current ` +
+    `and about ${trimNumber(ratio * ratio, 1)} × the heat${within})`
+  );
+}
+
 /** The outcome of a finished guided design, in a sentence: what its best design meets and how big it is. */
 export function guidedSummary(result: GuidedResult): string {
   const best = result.layouts[0];
@@ -358,9 +396,22 @@ export function guidedSummary(result: GuidedResult): string {
     over_budget:
       `it holds the ball everywhere but takes ${figure(best.supply_power_W)} W at its worst position, over the ` +
       `budget of ${trimNumber(result.power_budget_W ?? 0, 1)} W`,
+    check_short:
+      `it holds the ball at all ${best.scorecard.n_positions} positions it was searched on, but at ` +
+      `${best.fine?.n_feasible ?? 0} of ${best.fine?.n_positions ?? 0} positions of the finer check` +
+      checkMiss(best),
     not_covered: `it holds the ball at ${best.scorecard.n_feasible} of ${best.scorecard.n_positions} positions`,
   };
-  return `No design meets everything. The closest: ${why[best.meets]}; ${size}. Widen the size ranges, raise the budget or the limits, or search the coil poses.`;
+  const finer =
+    Math.max(...result.counts) < Math.max(...GUIDED_NODES) ? "Search with more positions per side, or lower" : "Lower";
+  const advice =
+    best.meets === "check_short"
+      ? "The smallest coils only just hold the positions they were searched on, and a harder position " +
+        `between them is then not held within the heat limit. ${finer} the largest rise of the heat limit: ` +
+        "the design is then rated below what its coils can shed, which leaves heat to spare for such positions " +
+        "(the check, made at the design's own rating, still reports them)."
+      : "Widen the size ranges, raise the budget or the limits, or search the coil poses.";
+  return `No design meets everything. The closest: ${why[best.meets]}; ${size}. ${advice}`;
 }
 
 /** The conditions a guided result was found under, in a sentence. */

@@ -5,6 +5,7 @@ import {
   designCount,
   guidedConditions,
   guidedError,
+  GUIDED_NODES,
   guidedMeetsText,
   guidedMode,
   type GuidedRow,
@@ -22,7 +23,6 @@ import {
   hasAxis,
   layoutShapeError,
   MAX_OPTIMISE_COILS,
-  OPTIMISE_NODES,
   type Range,
   SYMMETRY_LABELS,
 } from "../state/optimise";
@@ -117,7 +117,7 @@ function Setup({ scene, disabled }: { scene: Scene; disabled: boolean }) {
   const { setGuidedSettings: set, setOptimiseSettings: setSearch, setHoldLimits, setHeat } = useApp.getState();
   const mode = guidedMode(guided);
   const fits = (symmetry: Symmetry) => [0, 1, 2].some((axis) => layoutShapeError(search.coilCount, symmetry, axis) === null);
-  const fine = search.nodes + 2;
+  const fine = guided.nodes + 2;
 
   return (
     <fieldset className="plain" disabled={disabled} data-testid="guided-setup">
@@ -438,11 +438,11 @@ function Setup({ scene, disabled }: { scene: Scene; disabled: boolean }) {
       <h3>5 · Search</h3>
       <Row label="Positions">
         <select
-          value={search.nodes}
-          onChange={(e) => setSearch({ nodes: Number(e.currentTarget.value) })}
+          value={guided.nodes}
+          onChange={(e) => set({ nodes: Number(e.currentTarget.value) })}
           data-testid="guided-nodes"
         >
-          {OPTIMISE_NODES.map((n) => (
+          {GUIDED_NODES.map((n) => (
             <option key={n} value={n}>
               {n} × {n} × {n} ({n ** 3})
             </option>
@@ -452,12 +452,16 @@ function Setup({ scene, disabled }: { scene: Scene; disabled: boolean }) {
       <label className="check">
         <input
           type="checkbox"
-          checked={search.fineCheck}
-          onChange={(e) => setSearch({ fineCheck: e.currentTarget.checked })}
+          checked={guided.fineCheck}
+          onChange={(e) => set({ fineCheck: e.currentTarget.checked })}
           data-testid="guided-fine"
         />
         Check the designs found on {fine} × {fine} × {fine} positions
       </label>
+      <p className="hint" data-testid="guided-lattice-hint">
+        The smallest coils only just hold the positions they are searched on. On a coarse lattice the ball is then
+        not held in bands between them: the check shows it, and a design that fails it is listed as such.
+      </p>
       <Row label="Effort">
         <select
           value={search.effort}
@@ -601,7 +605,8 @@ function Results({ result, job }: { result: GuidedResult; job: JobStatus }) {
         <tbody>
           {line(
             "Meets",
-            "What the design meets: the hold at every position, the force reserve, the heat limit and the watt budget",
+            "What the design meets: the hold at every position, the force reserve, the heat limit, the watt budget and, " +
+              "if it was asked for, the hold on the finer lattice of the check",
             "meets",
             (row) => guidedMeetsText(row.meets),
             (row) => (row.meets === "all" ? "met" : "over"),

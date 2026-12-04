@@ -14,6 +14,7 @@ import {
   DEFAULT_GUIDED,
   guidedConditions,
   guidedError,
+  guidedMeetsText,
   guidedMode,
   guidedRequest,
   guidedRows,
@@ -160,7 +161,8 @@ describe("the request of a guided design", () => {
       coil_count: null,
       reserve_requirement: DEFAULT_OPTIMISE.reserve,
       reference_limits: LIMITS,
-      counts: [DEFAULT_OPTIMISE.nodes, DEFAULT_OPTIMISE.nodes, DEFAULT_OPTIMISE.nodes],
+      counts: [7, 7, 7],
+      fine_counts: [9, 9, 9],
       effort: DEFAULT_OPTIMISE.effort,
     });
     expect(request.scene.coils).toHaveLength(6);
@@ -169,8 +171,17 @@ describe("the request of a guided design", () => {
   it("asks for the coil count and the rules of placement when the poses are searched", () => {
     const request = guidedRequest(
       scene(6),
-      { ...DEFAULT_GUIDED, searchPoses: true, identical: false, budget_W: null, maxCurrent_A: 6, maxVoltage_V: 24 },
-      { ...DEFAULT_OPTIMISE, coilCount: 8, symmetry: "rot4", onAxis: 0, openings: ["+z"], maxTilt_deg: 90, fineCheck: false },
+      {
+        ...DEFAULT_GUIDED,
+        searchPoses: true,
+        identical: false,
+        budget_W: null,
+        maxCurrent_A: 6,
+        maxVoltage_V: 24,
+        nodes: 5,
+        fineCheck: false,
+      },
+      { ...DEFAULT_OPTIMISE, coilCount: 8, symmetry: "rot4", onAxis: 0, openings: ["+z"], maxTilt_deg: 90 },
       LIMITS,
     );
     expect(request).toMatchObject({
@@ -182,6 +193,7 @@ describe("the request of a guided design", () => {
       coil_count: 8,
       symmetry: "rot4",
       on_axis: 0,
+      counts: [5, 5, 5],
       fine_counts: null,
     });
     expect(request.openings).toEqual([{ face: "+z", width_m: DEFAULT_OPTIMISE.openingWidth_m }]);
@@ -215,8 +227,8 @@ describe("reading a guided design", () => {
     expect(phaseText(null)).toBe("Starting…");
     expect(phaseText(guidedProgress())).toBe("Phase 2 of 3 · Coil sizing");
     expect(phaseText(guidedProgress({ phase: 1, phases: 3, phase_key: "layout" }))).toBe("Phase 1 of 3 · Layout search");
-    expect(phaseText(guidedProgress({ phase: 2, phases: 3, phase_key: "joint" }))).toBe(
-      "Phase 2 of 3 · Joint layout & coil sizing",
+    expect(phaseText(guidedProgress({ phase: 3, phases: 4, phase_key: "joint" }))).toBe(
+      "Phase 3 of 4 · Joint layout & coil sizing",
     );
     expect(phaseDetail(guidedProgress())).toBe("Start 1 of 1, generation 9 of 26");
     expect(phaseDetail(guidedProgress({ stage: "polish" }))).toBe("Refining the best designs");
@@ -269,6 +281,27 @@ describe("reading a guided design", () => {
     expect(guidedSummary(over)).toContain("takes 120 W at its worst position, over the budget of 100 W");
     expect(guidedSummary(guidedResult({ layouts: [design({ meets: "not_covered", scorecard: scorecard(113, 55) })] }))).toContain(
       "holds the ball at 113 of 125 positions",
+    );
+    const between = guidedResult({
+      layouts: [design({ meets: "check_short", fine: scorecard(294, 68.8, { n_positions: 343, full_coverage: false }) })],
+    });
+    expect(guidedMeetsText("check_short")).toBe("does not hold between the positions searched");
+    expect(guidedSummary(between)).toContain(
+      "holds the ball at all 125 positions it was searched on, but at 294 of 343 positions of the finer check",
+    );
+    expect(guidedSummary(between)).toContain("Search with more positions per side, or lower the largest rise of the heat limit");
+    expect(guidedSummary({ ...between, counts: [7, 7, 7] })).toContain("heat limit. Lower the largest rise of the heat limit");
+    const hard = guidedResult({
+      layouts: [
+        design({
+          meets: "check_short",
+          fine: scorecard(294, 68.8, { n_positions: 343, full_coverage: false, peak_current_A: statistic(2.51) }),
+        }),
+      ],
+    });
+    expect(guidedSummary(hard)).toContain(
+      "(the hardest of the others needs 2.51 A, 1.35 × the continuous current and about 1.8 × the heat, within the 2.78 A its drivers " +
+        "give at most: held there for a while, not without end)",
     );
     expect(guidedSummary(guidedResult({ layouts: [] }))).toBe("No design was found.");
     expect(guidedConditions(guidedResult())).toBe(
