@@ -207,7 +207,7 @@ class OptimiseResult(WireModel):
 
 GuidedMode = Literal["size", "size_each", "layout_then_size", "joint"]
 GuidedPhase = Literal["layout", "size", "joint", "score"]
-GuidedMeets = Literal["all", "reserve_short", "over_budget", "not_covered"]
+GuidedMeets = Literal["all", "reserve_short", "over_budget", "check_short", "not_covered"]
 GuidedEstimateMeets = Literal["all", "reserve_short", "over_budget", "over_current", "no_balance", "collides",
                               "not_placed"]
 
@@ -235,9 +235,12 @@ class GuidedRequest(WireModel):
       (`OptimiseRequest`), with `coil_count`, `symmetry`, `on_axis` and
       `openings`. `identical_coils` true is "layout_then_size": first the
       places, for the least worst-case power with coils of the scene's
-      first shape, then one shape for the coils of each layout found.
-      False is "joint": places and a shape per symmetry set as one search,
-      the longest of the four.
+      first shape, then one shape for the coils of each layout found and
+      of the scene's own layout, if it is one of those searched. False is
+      "joint": those two steps; then a shape per symmetry set on each
+      layout, from the one shape found for it; then places and shapes as
+      one search that starts from all of these designs and returns
+      nothing worse. The longest of the four.
     """
 
     scene: Scene
@@ -280,9 +283,15 @@ class GuidedRequest(WireModel):
         default_factory=HoldLimits,
         description="The limits the scene's own coils are held within for the comparison, where no current "
                     "limit is given; with one, they are held within it like the designs")
-    counts: tuple[MapCount, MapCount, MapCount] = (5, 5, 5)
+    counts: tuple[MapCount, MapCount, MapCount] = Field(
+        default=(7, 7, 7),
+        description="Lattice of ball-centre positions the designs are searched on. Finer by default than the "
+                    "layout search's: the smallest coils only just hold the positions sampled, and on a "
+                    "coarse lattice the ball is then not held in bands between them")
     fine_counts: tuple[MapCount, MapCount, MapCount] | None = Field(
-        default=None, description="Finer lattice on which the designs found are checked; null: no check")
+        default=(9, 9, 9),
+        description="Finer lattice on which the designs found are checked; null: no check. A design that "
+                    "holds on `counts` and not on this is ranked `check_short`")
     detect_jumps: bool = True
     effort: Effort = "standard"
     islands: Annotated[int, Field(ge=1, le=16)] | None = None
@@ -352,8 +361,11 @@ class GuidedDesign(WireModel):
                     "the drivers as `max_current_A`, their largest as `peak_current_A`")
     meets: GuidedMeets = Field(
         description="What it is ranked on first: all: holds at every position, with the reserve, within the "
-                    "watt budget; reserve_short: without the reserve somewhere; over_budget: holds everywhere "
-                    "but takes more than the budget; not_covered: does not hold everywhere")
+                    "watt budget, and at every position of the finer lattice if `fine_counts` asked for the "
+                    "check; reserve_short: without the reserve somewhere; over_budget: holds everywhere but "
+                    "takes more than the budget; check_short: holds at every position of the request's "
+                    "lattice and not at every position of the finer one; not_covered: does not hold "
+                    "everywhere on the request's lattice")
     volume_m3: float = Field(description="Winding volume of all coils: what it is ranked on next")
     copper_mass_kg: float
     supply_power_W: float | None = Field(

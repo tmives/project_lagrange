@@ -7,10 +7,11 @@ import time
 import pytest
 
 from fluxlab_api.encoding import decode_frame
+from fluxlab_api.schema import GuidedRequest
 
 # Small enough for a test: the six-coil cube on a 3 x 3 x 3 lattice, a few designs per generation.
-SMALL = {"counts": [3, 3, 3], "detect_jumps": False, "islands": 1, "population": 8, "generations": 3,
-         "polish_evaluations": 16, "results": 2}
+SMALL = {"counts": [3, 3, 3], "fine_counts": None, "detect_jumps": False, "islands": 1, "population": 8,
+         "generations": 3, "polish_evaluations": 16, "results": 2}
 SIX = {"coil_count": 6, "symmetry": "rot4", "on_axis": 2}
 
 
@@ -54,7 +55,7 @@ def test_a_kept_layout_is_sized_as_a_job_and_a_design_says_what_it_needs(client,
         ([3, 3, 3], None, 2, 6)
     layouts = result["layouts"]
     assert 1 <= len(layouts) <= 2
-    order = ["all", "reserve_short", "over_budget", "not_covered"]
+    order = ["all", "reserve_short", "over_budget", "check_short", "not_covered"]
     keys = [(order.index(layout["meets"]), layout["volume_m3"]) for layout in layouts]
     assert keys == sorted(keys)
 
@@ -116,7 +117,7 @@ def test_a_kept_layout_is_sized_as_a_job_and_a_design_says_what_it_needs(client,
 @pytest.mark.parametrize("poses, same, mode, phases, shapes", [
     (False, False, "size_each", ["size", "score"], 3),
     (True, True, "layout_then_size", ["layout", "size", "score"], 1),
-    (True, False, "joint", ["size", "joint", "score"], 3),
+    (True, False, "joint", ["layout", "size", "joint", "score"], 3),
 ])
 def test_the_two_switches_choose_the_mode_and_the_events_name_its_phases(client, cube, poses, same, mode, phases,
                                                                         shapes):
@@ -152,6 +153,28 @@ def test_the_two_switches_choose_the_mode_and_the_events_name_its_phases(client,
     sizes = {(c["geometry"]["inner_radius_m"], c["geometry"]["outer_radius_m"], c["geometry"]["length_m"])
              for c in layout["scene"]["coils"]}
     assert len(sizes) == 1 if same else len(sizes) <= 3
+
+
+def test_a_design_is_checked_on_a_finer_lattice_and_ranked_on_it(client, cube):
+    # The smallest coils only just hold the positions searched; what lies between them is the check's to find.
+    asked = GuidedRequest.model_validate({"scene": cube})
+    assert asked.counts == (7, 7, 7) and asked.fine_counts == (9, 9, 9)
+    started = client.post("/api/jobs/guided", json={"scene": cube, **SMALL, "fine_counts": [5, 5, 5]})
+    assert started.status_code == 202, started.text
+    result = _finished(client, started.json()["id"])["guided_result"]
+    assert result["counts"] == [3, 3, 3] and result["fine_counts"] == [5, 5, 5]
+    order = ["all", "reserve_short", "over_budget", "check_short", "not_covered"]
+    for entry in (*result["layouts"], result["reference"]):
+        card, fine = entry["scorecard"], entry["fine"]
+        assert fine["n_positions"] == 125 and card["n_positions"] == 27
+        if not card["full_coverage"]:
+            assert entry["meets"] == "not_covered"
+        elif not fine["full_coverage"]:
+            assert entry["meets"] == "check_short"
+        else:
+            assert entry["meets"] in order[:3]
+    keys = [(order.index(layout["meets"]), layout["volume_m3"]) for layout in result["layouts"]]
+    assert keys == sorted(keys)
 
 
 def test_a_running_guided_design_can_be_cancelled_and_keeps_its_best(client, cube):
@@ -193,6 +216,6 @@ def test_requests_that_cannot_be_designed_are_refused_before_a_job_starts(client
 
 def test_model_info_states_what_a_guided_design_assumes(client):
     model = client.get("/api/model").json()
-    assert [a["id"] for a in model["guided_assumptions"]] == ["V1", "V2", "V3", "V4", "V5", "V6"]
+    assert [a["id"] for a in model["guided_assumptions"]] == ["V1", "V2", "V3", "V4", "V5", "V6", "V7"]
     assert "does not change the scene until a design is applied" in model["guided_statement"]
     assert model["nominal_coil_voltage_V"] == 12.0

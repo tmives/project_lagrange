@@ -1822,11 +1822,12 @@
             "description": "The current limits the design is wound for and held within: the continuous current of the drivers as `max_current_A`, their largest as `peak_current_A`"
           },
           "meets": {
-            "description": "What it is ranked on first: all: holds at every position, with the reserve, within the watt budget; reserve_short: without the reserve somewhere; over_budget: holds everywhere but takes more than the budget; not_covered: does not hold everywhere",
+            "description": "What it is ranked on first: all: holds at every position, with the reserve, within the watt budget, and at every position of the finer lattice if `fine_counts` asked for the check; reserve_short: without the reserve somewhere; over_budget: holds everywhere but takes more than the budget; check_short: holds at every position of the request's lattice and not at every position of the finer one; not_covered: does not hold everywhere on the request's lattice",
             "enum": [
               "all",
               "reserve_short",
               "over_budget",
+              "check_short",
               "not_covered"
             ],
             "title": "Meets",
@@ -2047,11 +2048,12 @@
             "description": "The current limits the design is wound for and held within: the continuous current of the drivers as `max_current_A`, their largest as `peak_current_A`"
           },
           "meets": {
-            "description": "What it is ranked on first: all: holds at every position, with the reserve, within the watt budget; reserve_short: without the reserve somewhere; over_budget: holds everywhere but takes more than the budget; not_covered: does not hold everywhere",
+            "description": "What it is ranked on first: all: holds at every position, with the reserve, within the watt budget, and at every position of the finer lattice if `fine_counts` asked for the check; reserve_short: without the reserve somewhere; over_budget: holds everywhere but takes more than the budget; check_short: holds at every position of the request's lattice and not at every position of the finer one; not_covered: does not hold everywhere on the request's lattice",
             "enum": [
               "all",
               "reserve_short",
               "over_budget",
+              "check_short",
               "not_covered"
             ],
             "title": "Meets",
@@ -2127,7 +2129,7 @@
       },
       "GuidedRequest": {
         "additionalProperties": false,
-        "description": "Design coils that hold the scene's ball over the whole ball-centre\nregion, with the force reserve, and have the least winding volume.\n\nEvery candidate is wound so that no coil settles above the heat limit\nat any hold. `power_budget_W` bounds what the supply must deliver\nwithout end. `max_current_A` and `max_voltage_V` bound what a driver\nchannel must give; either left null is free, and the result says what\nthe design needs.\n\nTwo switches give four modes (`GuidedResult.mode`):\n\n- `search_poses` false: the scene's coils keep their layout. Each\n  stays on its line from the centre of the workspace, with its axis and\n  its standoff from the coil keep-out, and moves along that line as\n  its size changes. `identical_coils` true is mode \"size\": one shape\n  for all coils. False is \"size_each\": a shape for each set of coils\n  that the layout's own symmetry maps onto each other, or for each\n  coil if it has none.\n- `search_poses` true: the places are searched as in the layout search\n  (`OptimiseRequest`), with `coil_count`, `symmetry`, `on_axis` and\n  `openings`. `identical_coils` true is \"layout_then_size\": first the\n  places, for the least worst-case power with coils of the scene's\n  first shape, then one shape for the coils of each layout found.\n  False is \"joint\": places and a shape per symmetry set as one search,\n  the longest of the four.",
+        "description": "Design coils that hold the scene's ball over the whole ball-centre\nregion, with the force reserve, and have the least winding volume.\n\nEvery candidate is wound so that no coil settles above the heat limit\nat any hold. `power_budget_W` bounds what the supply must deliver\nwithout end. `max_current_A` and `max_voltage_V` bound what a driver\nchannel must give; either left null is free, and the result says what\nthe design needs.\n\nTwo switches give four modes (`GuidedResult.mode`):\n\n- `search_poses` false: the scene's coils keep their layout. Each\n  stays on its line from the centre of the workspace, with its axis and\n  its standoff from the coil keep-out, and moves along that line as\n  its size changes. `identical_coils` true is mode \"size\": one shape\n  for all coils. False is \"size_each\": a shape for each set of coils\n  that the layout's own symmetry maps onto each other, or for each\n  coil if it has none.\n- `search_poses` true: the places are searched as in the layout search\n  (`OptimiseRequest`), with `coil_count`, `symmetry`, `on_axis` and\n  `openings`. `identical_coils` true is \"layout_then_size\": first the\n  places, for the least worst-case power with coils of the scene's\n  first shape, then one shape for the coils of each layout found and\n  of the scene's own layout, if it is one of those searched. False is\n  \"joint\": those two steps; then a shape per symmetry set on each\n  layout, from the one shape found for it; then places and shapes as\n  one search that starts from all of these designs and returns\n  nothing worse. The longest of the four.",
         "properties": {
           "build_m": {
             "default": [
@@ -2168,10 +2170,11 @@
           },
           "counts": {
             "default": [
-              5,
-              5,
-              5
+              7,
+              7,
+              7
             ],
+            "description": "Lattice of ball-centre positions the designs are searched on. Finer by default than the layout search's: the smallest coils only just hold the positions sampled, and on a coarse lattice the ball is then not held in bands between them",
             "maxItems": 3,
             "minItems": 3,
             "prefixItems": [
@@ -2237,7 +2240,12 @@
                 "type": "null"
               }
             ],
-            "description": "Finer lattice on which the designs found are checked; null: no check",
+            "default": [
+              9,
+              9,
+              9
+            ],
+            "description": "Finer lattice on which the designs found are checked; null: no check. A design that holds on `counts` and not on this is ranked `check_short`",
             "title": "Fine Counts"
           },
           "generations": {
