@@ -15,7 +15,14 @@ from fluxlab_engine.analysis.copper import (
     winding_copper,
     winding_resistance,
 )
-from fluxlab_engine.analysis.design import DesignSpace, ShapeRange
+from fluxlab_engine.analysis.design import (
+    DesignSpace,
+    ShapeRange,
+    coils_volume,
+    kept_design,
+    kept_layout,
+    winding_volume,
+)
 from fluxlab_engine.analysis.fieldlines import (
     FieldLines,
     LineEnd,
@@ -35,6 +42,13 @@ from fluxlab_engine.analysis.force import (
     target_force,
 )
 from fluxlab_engine.analysis.grids import BoxGrid, NodeGrid, PlaneGrid
+from fluxlab_engine.analysis.guided import (
+    GUIDED_MODES,
+    GuidedProgress,
+    GuidedResult,
+    GuidedSettings,
+    guided_design,
+)
 from fluxlab_engine.analysis.hold import (
     DEFAULT_MAX_CURRENT,
     DEFAULT_MIN_FIELD,
@@ -61,15 +75,20 @@ from fluxlab_engine.analysis.holdmap import (
 )
 from fluxlab_engine.analysis.layout import FACES, SYMMETRIES, LayoutCheck, LayoutSpace, Opening, Winding
 from fluxlab_engine.analysis.optimise import (
+    MEETS,
     LayoutEstimate,
     OptimiseCancelled,
     OptimisedLayout,
     OptimiseResult,
+    ScoredReference,
     SearchProgress,
     SearchSettings,
     design_key,
     layout_distance,
+    map_supply_power,
     optimise_layout,
+    result_key,
+    score_design,
     score_layout,
 )
 from fluxlab_engine.analysis.probe import ProbeResult, probe
@@ -94,13 +113,16 @@ from fluxlab_engine.analysis.thermal import (
     continuous_power,
     steady_rise,
     surface_area,
+    warm_power,
     winding_heat,
     winding_surface,
 )
 from fluxlab_engine.analysis.wire import (
     AWG_GAUGES,
     COPPER_DENSITY,
+    NOMINAL_COIL_VOLTAGE,
     STANDARD_SUPPLIES,
+    DriveLimits,
     DriverRequirements,
     WindingReport,
     WindingRule,
@@ -274,4 +296,21 @@ __all__ = [
     "winding_copper",
     "winding_gap",
     "winding_resistance",
+    "coils_volume",
+    "kept_design",
+    "kept_layout",
+    "winding_volume",
+    "GUIDED_MODES",
+    "GuidedProgress",
+    "GuidedResult",
+    "GuidedSettings",
+    "guided_design",
+    "MEETS",
+    "ScoredReference",
+    "map_supply_power",
+    "result_key",
+    "score_design",
+    "warm_power",
+    "NOMINAL_COIL_VOLTAGE",
+    "DriveLimits",
 ]

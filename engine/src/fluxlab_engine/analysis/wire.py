@@ -96,6 +96,8 @@ class WindingRule:
     max_ampere_turns: float | None = None  # budget per coil at the peak current; None: what the heat allows
     gauges: tuple[int, ...] = AWG_GAUGES
     resistivity: float = COPPER_RESISTIVITY_20C
+    # [V] largest steady voltage across a coil at the heat limit carrying the peak current (ADR 0007); None: any
+    max_voltage: float | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "gauges", tuple(self.gauges))
@@ -113,6 +115,8 @@ class WindingRule:
         if self.max_ampere_turns is not None and not (
                 math.isfinite(self.max_ampere_turns) and self.max_ampere_turns > 0):
             raise ValueError("the ampere-turn budget must be > 0")
+        if self.max_voltage is not None and not (math.isfinite(self.max_voltage) and self.max_voltage > 0):
+            raise ValueError("the voltage limit must be > 0")
 
     @property
     def peak(self) -> float:
@@ -129,6 +133,60 @@ class WindingRule:
         if min_field is None:
             return HoldLimits(self.continuous_current, peak_current=self.peak_current)
         return HoldLimits(self.continuous_current, min_field, self.peak_current)
+
+
+#: Steady voltage [V] across a warm coil at the peak current that coils are wound for when neither a
+#: current nor a voltage limit is given (ADR 0007, V-5): half a 24 V supply, by `SUPPLY_HEADROOM`.
+NOMINAL_COIL_VOLTAGE = 12.0
+
+
+@dataclass(frozen=True)
+class DriveLimits:
+    """What a driver channel gives a coil (ADR 0007). Either limit may be
+    left open; the design then says what it needs.
+
+    `max_current` is the most a channel gives, for however short a time. A
+    hold is kept within `max_current / peak_ratio`, the continuous current
+    that the coils are wound to carry without end, and the rest is there
+    for the force reserve. `max_voltage` is the steady voltage across a coil
+    at the heat limit that carries the largest current.
+    """
+
+    max_current: float | None = None  # [A]; None: free, the design reports the current it needs
+    max_voltage: float | None = None  # [V]; None: free, the design reports the voltage it needs
+    peak_ratio: float = 1.0  # largest current / continuous current
+
+    def __post_init__(self) -> None:
+        for label, value in (("current limit", self.max_current), ("voltage limit", self.max_voltage)):
+            if value is not None and not (math.isfinite(value) and value > 0):
+                raise ValueError(f"the {label} must be > 0, or left open")
+        if not (math.isfinite(self.peak_ratio) and self.peak_ratio >= 1):
+            raise ValueError("the largest current is at least the continuous current: a ratio >= 1")
+
+    def continuous_current(self, sections: Sequence[tuple[float, float, float]], heat: HeatModel) -> float:
+        """The continuous current [A] that coils of `sections` (inner radius,
+        outer radius, length [m] each) are wound for.
+
+        With a current limit it is that limit over the peak ratio. Without,
+        it is the smallest current at which no coil needs more than the
+        voltage limit (`NOMINAL_COIL_VOLTAGE` if that is open too) to carry
+        the largest current at its heat limit: a coil wound to reach the heat
+        limit at a current I takes the voltage P_hot / I there, so the coil
+        that sheds the most heat sets the current.
+        """
+        if self.max_current is not None:
+            return self.max_current / self.peak_ratio
+        voltage = NOMINAL_COIL_VOLTAGE if self.max_voltage is None else self.max_voltage
+        hot = heat.resistance_factor(heat.max_rise)
+        allowed = max(continuous_power(winding_surface(*section), heat) for section in sections)
+        return self.peak_ratio * hot * allowed / voltage
+
+    def rule(self, base: WindingRule, sections: Sequence[tuple[float, float, float]]) -> WindingRule:
+        """`base` with the currents and the voltage limit of these drivers, for coils of `sections`."""
+        current = self.continuous_current(sections, base.heat)
+        return replace(base, continuous_current=current,
+                       peak_current=None if self.peak_ratio == 1.0 else current * self.peak_ratio,
+                       max_voltage=self.max_voltage)
 
 
 @dataclass(frozen=True)
@@ -154,24 +212,28 @@ def wind(inner_radius: float, outer_radius: float, length: float, rule: WindingR
     # Turns the heat allows per square metre of wire: I^2 rho (N l / a) <= P, at 20 degree resistance.
     heat_per_area = allowed / (rule.continuous_current**2 * rule.resistivity * turn_length)
     budget = math.inf if rule.max_ampere_turns is None else rule.max_ampere_turns / rule.peak
+    # Turns the voltage limit allows per square metre of wire: I_peak rho_hot (N l / a) <= U.
+    volts_per_area = math.inf if rule.max_voltage is None else rule.max_voltage / (
+        rule.peak * rule.resistivity * rule.heat.resistance_factor(rule.heat.max_rise) * turn_length)
     slack = 1e-9  # a count within rounding of a whole number is that number
 
     if rule.wire == "ideal":
         # The wire that fills the section with exactly the turns the heat allows.
         by_heat = math.sqrt(heat_per_area * rule.max_fill * section)
-        turns = math.floor(min(by_heat, budget) * (1 + slack))
+        by_volts = math.sqrt(volts_per_area * rule.max_fill * section)
+        turns = math.floor(min(by_heat, budget, by_volts) * (1 + slack))
         if turns < 1:
             return None
-        return Wound(turns, rule.max_fill, rule.max_fill * section / turns, None, by_heat <= budget)
+        return Wound(turns, rule.max_fill, rule.max_fill * section / turns, None, by_heat <= min(budget, by_volts))
 
     best: tuple[int, float, int, bool] | None = None
     for gauge in rule.gauges:
         area = awg_area(gauge)
-        by_room, by_heat = rule.max_fill * section / area, heat_per_area * area
-        turns = math.floor(min(by_room, by_heat, budget) * (1 + slack))
+        by_room, by_heat, by_volts = rule.max_fill * section / area, heat_per_area * area, volts_per_area * area
+        turns = math.floor(min(by_room, by_heat, budget, by_volts) * (1 + slack))
         # The most turns; among equals the thickest wire, which wastes the least power.
         if turns >= 1 and (best is None or (turns, area) > (best[0], best[1])):
-            best = (turns, area, gauge, by_heat <= min(by_room, budget))
+            best = (turns, area, gauge, by_heat <= min(by_room, budget, by_volts))
     if best is None:
         return None
     turns, area, gauge, heat_limited = best

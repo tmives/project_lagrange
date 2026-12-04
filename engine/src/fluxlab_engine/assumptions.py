@@ -214,6 +214,61 @@ WINDING_ASSUMPTIONS: tuple[Assumption, ...] = (
                "36 and 48 V with twice the largest resistive voltage; it is a starting point."),
 )
 
+#: What is assumed, on top of the search's and the windings' assumptions, when a guided design is run.
+GUIDED_ASSUMPTIONS: tuple[Assumption, ...] = (
+    Assumption("V1", "A guided design looks for the least winding volume of all coils together (the section of "
+                     "each winding turned about its axis) among the designs that hold the ball at every node "
+                     "of the lattice, with the force reserve, within the limits below. Volume stands for size, "
+                     "copper and cost: at a given fill factor the copper mass follows it.",
+               "Formers, mounts, leads and the room between the coils are not volume. The least volume lies "
+               "on a limit by its nature: a design returned has no margin on the limit that decided it, so "
+               "ask for the margin you want (a lower budget, a larger reserve) rather than adding it after."),
+    Assumption("V2", "The watt budget bounds the power of the hold at its worst node: the copper power of all "
+                     "coils, each at the steady temperature it reaches there (so above the 20 °C figure of the "
+                     "scorecard by up to the heat model's factor). It is what a supply must deliver without end.",
+               "The force reserve is taken for seconds and is not counted, nor are the losses of the drivers "
+               "and the supply. A hold between the nodes can take more."),
+    Assumption("V3", "Heat is always a limit: every coil of every candidate is wound so that the continuous "
+                     "current of the drivers is its heat limit (W3), so no hold can overheat a coil. A current "
+                     "limit is the most a driver channel gives; holds are kept within that limit over the "
+                     "peak ratio (1.5 unless set) and the rest is for the force reserve. A voltage limit is the "
+                     "steady voltage across a coil at its heat limit carrying the largest current.",
+               "The voltage to change a current quickly comes on top of the steady one and is not in the "
+               "limit: the winding spec gives the rate a supply reaches (W5). All coils share one driver "
+               "current, so a small coil beside a large one is not driven to its own best."),
+    Assumption("V4", "Left open, the current is not a variable of the search: the field, the copper power and "
+                     "the volume of a winding depend on its ampere-turns and its section, and the turn count "
+                     "only trades current for voltage. A design is wound so that its most loaded coil takes "
+                     "the voltage limit (12 V if that is open too) at the largest current, and reports the "
+                     "current and the voltage it needs.",
+               "With a wire table the trade is in steps of a gauge, so a design wound for another current "
+               "differs by a few percent. Wire thinner than AWG 40 or thicker than AWG 10 is not offered."),
+    Assumption("V5", "A layout that is kept is kept as lines: each coil stays on the line from the workspace "
+                     "centre through its own centre, with its axis and its standoff from the coil keep-out, "
+                     "and moves along that line as its size changes. Coils that the layout's own symmetry "
+                     "maps onto each other get one size; \"a size per coil\" is a size per such set, and "
+                     "every coil its own where the layout has no symmetry.",
+               "A scene whose coils were placed for other reasons than standoff (around a fixture, say): a "
+               "resized coil may then stand where it cannot. The least gap between windings is kept; "
+               "nothing else of the build is known."),
+    Assumption("V6", "The designs returned are scored by the hold map, like a scene, and ranked on that: first "
+                     "on what they meet (everything; all but the reserve somewhere; all but the budget; not "
+                     "every node), then on volume. The reserve of the hold map is a lower bound found by a "
+                     "local search.",
+               "Close to its limits a design can come out short of the reserve at a node where the reserve "
+               "is in fact there; the search's own bound, which builds the currents, found it. Such a design "
+               "is listed as short of the reserve, after those the map confirms."),
+)
+
+GUIDED_STATEMENT = (
+    "A guided design returns coils wound for the drivers, ordered first by what they meet (the ball held at every "
+    "node with the force reserve, within the watt budget and the driver limits), then by winding volume, each with "
+    "the scorecard its scene gets, the power in the warm copper and the current and voltage it asks of a driver "
+    "channel. It does not change the scene until a design is applied, and it does not show that no smaller "
+    "design exists."
+)
+
+
 MAP_STATEMENT = (
     "A map shows the hold solve at each node of a lattice of ball-centre positions, each with the limits of the "
     "hold panel; a scorecard gives the worst and the median over the nodes of the ball-centre region. A position "

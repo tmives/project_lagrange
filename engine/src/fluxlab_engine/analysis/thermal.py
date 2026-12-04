@@ -113,6 +113,22 @@ def steady_rise(power_20c, surface, heat: HeatModel | None = None) -> np.ndarray
     return np.where(np.isnan(power), np.nan, rise)
 
 
+def warm_power(power_20c, surface, heat: HeatModel | None = None) -> np.ndarray:
+    """Copper power [W] of a winding at its steady temperature: `power_20c`
+    [W], the figure at 20 degree resistance, times the resistance factor at
+    the rise it settles at. Infinite where the coil has no steady
+    temperature. Arrays broadcast. This is what a supply delivers to a coil
+    that is kept at a current: with the default air temperature and heat
+    limit it is 2 to 18 % above the 20 degree figure.
+    """
+    heat = heat or HeatModel()
+    power = np.asarray(power_20c, dtype=float)
+    rise = steady_rise(power, surface, heat)
+    with np.errstate(invalid="ignore"):
+        warm = power * (heat.ambient_factor + heat.temperature_coefficient * np.where(np.isfinite(rise), rise, 0.0))
+    return np.where(np.isinf(rise), np.inf, warm)
+
+
 def continuous_power(surface: float, heat: HeatModel | None = None) -> float:
     """Largest copper power [W], at 20 degree resistance, that a winding of
     `surface` [m^2] may make without end within the heat limit."""
