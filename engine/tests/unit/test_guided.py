@@ -1,6 +1,7 @@
 """The parts of the guided design: drive limits, kept layouts, the volume goal and its phases."""
 
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -280,7 +281,7 @@ def test_results_are_ranked_on_what_they_meet_then_on_volume():
     powers = found.currents.reshape(-1, 6)[held] ** 2 * resistance
     assert supply == pytest.approx(float(warm_power(powers, surface, HEAT).sum(axis=1).max()), rel=1e-9)
 
-    assert MEETS == ("all", "reserve_short", "over_budget", "not_covered")
+    assert MEETS == ("all", "reserve_short", "over_budget", "check_short", "not_covered")
     assert result_key(card, 2e-3, 50.0, settings) == (0.0, 2e-3)
     assert result_key(card, 1e-3, 61.0, settings) == (2.0, 1e-3)
     assert result_key(card, 1e-3, math.nan, settings)[0] == 2.0
@@ -288,9 +289,18 @@ def test_results_are_ranked_on_what_they_meet_then_on_volume():
     weak = space.decode(np.array([0.015, 0.010, 0.015]), exact=True)
     assert weak is not None
     weak_map = hold_map(weak, BALL, grid, space.limits_of(np.array([0.015, 0.010, 0.015])), detect_jumps=False)
-    assert result_key(weak_map.scorecard(0.5), 1e-4, 1.0, settings)[0] == 3.0
-    keys = [(3.0, 1e-4), (0.0, 2e-3), (2.0, 1e-3), (0.0, 1.5e-3), (1.0, 1e-3)]
-    assert sorted(keys) == [(0.0, 1.5e-3), (0.0, 2e-3), (1.0, 1e-3), (2.0, 1e-3), (3.0, 1e-4)]
+    weak_card = weak_map.scorecard(0.5)
+    assert result_key(weak_card, 1e-4, 1.0, settings)[0] == 4.0
+    # A design that holds on the search's lattice and not on the finer one of the check ranks after every
+    # design that holds on both, whatever else it meets, and before one that does not hold on its own lattice.
+    assert result_key(card, 2e-3, 50.0, settings, card) == (0.0, 2e-3)
+    assert result_key(card, 2e-3, 50.0, settings, weak_card) == (3.0, 2e-3)
+    assert result_key(card, 1e-3, 61.0, settings, weak_card) == (3.0, 1e-3)
+    assert result_key(weak_card, 1e-4, 1.0, settings, card)[0] == 4.0
+    # The layout search's own ranking does not look at the check.
+    assert result_key(card, 2e-3, 50.0, replace(settings, goal="power", power_budget=None), weak_card)[0] == 0.0
+    keys = [(4.0, 1e-4), (0.0, 2e-3), (2.0, 1e-3), (0.0, 1.5e-3), (3.0, 5e-4), (1.0, 1e-3)]
+    assert sorted(keys) == [(0.0, 1.5e-3), (0.0, 2e-3), (1.0, 1e-3), (2.0, 1e-3), (3.0, 5e-4), (4.0, 1e-4)]
 
 
 def test_the_two_switches_name_the_four_modes():
@@ -312,7 +322,7 @@ SIX = {"count": 6, "symmetry": "rot4", "on_axis": 2}
     (False, True, "size", ["size", "score"]),
     (False, False, "size_each", ["size", "score"]),
     (True, True, "layout_then_size", ["layout", "size", "score"]),
-    (True, False, "joint", ["size", "joint", "score"]),
+    (True, False, "joint", ["layout", "size", "joint", "score"]),
 ])
 def test_every_mode_runs_its_phases_in_order_and_reports_progress_that_only_grows(poses, same, mode, keys):
     guided = GuidedSettings(search_poses=poses, identical=same, power_budget=100.0, drive=DriveLimits(None, None, 1.5),
@@ -374,6 +384,35 @@ def test_a_guided_design_is_reproducible_stops_when_asked_and_refuses_what_it_ca
     fixed = GuidedSettings(search_poses=False, shapes=ShapeRange((0.03, 0.03), (0.02, 0.02), (0.03, 0.03)))
     with pytest.raises(ValueError, match="nothing is left to vary"):
         guided_design(WORKSPACE, BALL, CUBE, fixed, SMALL)
+
+
+def test_the_joint_search_returns_nothing_worse_than_the_two_steps_it_starts_from():
+    # With the same seed the first two phases of "joint" are those of "layout_then_size", and their designs
+    # are scored beside what the joint search finds.
+    def run(same: bool):
+        guided = GuidedSettings(search_poses=True, identical=same, power_budget=100.0,
+                                drive=DriveLimits(None, None, 1.5), shapes=RANGE, **SIX)
+        return guided_design(WORKSPACE, BALL, CUBE, guided, SMALL, seeds=[CUBE]).result
+
+    stepped, joint = run(True), run(False)
+    assert joint.layouts[0].key <= stepped.layouts[0].key
+    assert joint.evaluations > stepped.evaluations
+    assert len(joint.layouts) <= SMALL.results and len(stepped.layouts) <= SMALL.results
+
+
+def test_searching_the_places_sizes_the_scene_s_own_layout_too():
+    # One layout is asked for; the cube is sized beside it, and a scene of another count is not.
+    one = replace(SMALL, results=1)
+    guided = GuidedSettings(search_poses=True, identical=True, drive=DriveLimits(6.0, None, 1.5), shapes=RANGE, **SIX)
+    seen: list = []
+    guided_design(WORKSPACE, BALL, CUBE, guided, one, progress=seen.append)
+    with_cube = max(at.evaluations for at in seen if at.key == "size") \
+        - max(at.evaluations for at in seen if at.key == "layout")
+    seen.clear()
+    guided_design(WORKSPACE, BALL, CUBE[:4], guided, one, progress=seen.append)
+    without = max(at.evaluations for at in seen if at.key == "size") \
+        - max(at.evaluations for at in seen if at.key == "layout")
+    assert with_cube > 1.5 * without
 
 
 def test_a_layout_search_keeps_its_shape_while_the_places_are_searched():

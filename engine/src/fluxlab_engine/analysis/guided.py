@@ -25,9 +25,12 @@ layout kept     "size": one shape for all     "size_each": a shape for each
                                               symmetry maps onto each other
 layout searched "layout_then_size": the       "joint": places and shapes as
                 places first, for the least   one vector, for the least
-                worst-case power in the       volume. The longest search. It
-                starting shape, then one      starts from the layouts given,
-                shape for each layout found   each sized where it stands
+                worst-case power in the       volume. The longest search: it
+                starting shape, then one      runs the two steps on the left
+                shape for each layout found   first, sizes each of their
+                and for the scene's own       designs per set, and starts
+                                              from all of those, so that it
+                                              returns nothing worse
 ==============  ============================  ================================
 
 A kept layout is not a set of frozen centres. A coil keeps the line from
@@ -45,6 +48,8 @@ import math
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
+
+import numpy as np
 
 from fluxlab_engine.analysis.design import DesignSpace, ShapeRange, coils_volume, kept_design
 from fluxlab_engine.analysis.hold import HoldLimits
@@ -82,6 +87,7 @@ PHASES = ("layout", "size", "joint", "score")
 DEFAULT_SHAPES = ShapeRange((0.010, 0.050), (0.008, 0.050), (0.010, 0.070))
 
 _SCORE_SHARE = 0.1  # of the whole that is the scorecards
+_NEAR = 0.04  # of a variable's range: how far the joint search's first population stands from its starts
 
 
 @dataclass(frozen=True)
@@ -159,6 +165,40 @@ def _sizing(settings: SearchSettings, variables: int, results: int) -> SearchSet
     )
 
 
+def _same(first: Sequence[CircularCoil], second: Sequence[CircularCoil]) -> bool:
+    """True if two designs of one layout space are the same coils at the same places."""
+    return len(first) == len(second) and all(
+        bool(np.allclose(a.pose.position, b.pose.position, rtol=0.0, atol=1e-6))
+        and abs(float(a.axis @ b.axis)) > 1 - 1e-9
+        and math.isclose(a.inner_radius, b.inner_radius, abs_tol=1e-9)
+        and math.isclose(a.outer_radius, b.outer_radius, abs_tol=1e-9)
+        and math.isclose(a.length, b.length, abs_tol=1e-9) and a.turns == b.turns
+        for a, b in zip(first, second, strict=True))
+
+
+def _around(space: DesignSpace, starts: Sequence[Sequence[CircularCoil]], count: int,
+            seed: int) -> list[tuple[CircularCoil, ...]]:
+    """Up to `count` designs of `space` near `starts`: each a start with every
+    variable moved by a few percent of its range. A search whose first
+    population is the starts and these looks around the starts first, which
+    a population spread over the whole space does not."""
+    encoded = [x for x in (space.encode(coils) for coils in starts) if x is not None]
+    near: list[tuple[CircularCoil, ...]] = []
+    if not encoded:
+        return near
+    lower, upper = space.bounds
+    rng = np.random.default_rng([seed, len(encoded)])
+    for k in range(4 * count):
+        if len(near) >= count:
+            break
+        x = encoded[k % len(encoded)]
+        moved = np.clip(x + rng.normal(0.0, _NEAR, x.size) * (upper - lower), lower, upper)
+        coils = space.decode(moved)
+        if coils is not None and space.encode(coils) is not None:
+            near.append(coils)
+    return near
+
+
 def _work(settings: SearchSettings) -> float:
     """Designs a search with `settings` scores, about: what its share of the progress goes by."""
     return settings.islands * settings.population * (settings.generations + 1) \
@@ -173,9 +213,11 @@ def guided_design(workspace: Workspace, target: MagneticSphere, coils: Sequence[
                   should_stop: Callable[[], bool] | None = None) -> GuidedResult:
     """Design coils for `target` in `workspace` as the module docstring describes.
 
-    `coils` are the scene's: the layout that is kept, where it is, and
-    otherwise the first of them gives the shape the layout search starts
-    in (the placeholder winding if there is none). `settings` gives the
+    `coils` are the scene's: the layout that is kept, where it is.
+    Otherwise the first of them gives the shape the layout search starts
+    in (the placeholder winding if there is none), and their layout is
+    sized beside those the search finds if it is a layout of the space
+    searched (as many coils, with its symmetry). `settings` gives the
     lattice, the field floor (`limits.min_field`; its currents are not
     used), the reserve, the heat model and the effort; its goal and budget
     are replaced by those of `guided`.
@@ -217,7 +259,7 @@ def guided_design(workspace: Workspace, target: MagneticSphere, coils: Sequence[
         if phase <= len(plan):
             before = sum(weight for _, weight in plan[:phase - 1])
             total = sum(weight for _, weight in plan)
-            fraction = (1 - _SCORE_SHARE) * (before + plan[phase - 1][1] * phase_fraction) / total
+            fraction = (1 - _SCORE_SHARE) * min((before + plan[phase - 1][1] * phase_fraction) / total, 1.0)
         else:
             fraction = (1 - _SCORE_SHARE) + _SCORE_SHARE * phase_fraction
         estimate, layout = best if best is not None else (None, None)
@@ -252,6 +294,14 @@ def guided_design(workspace: Workspace, target: MagneticSphere, coils: Sequence[
 
     found: list[tuple[Objective, Candidate]] = []
     crew: _Crew | None = None
+
+    def shut() -> None:
+        """Let the processes of the last search go, before those of the next are started."""
+        nonlocal crew
+        if crew is not None:
+            crew.close()
+            crew = None
+
     try:
         if not guided.search_poses:
             if not coils:
@@ -267,50 +317,64 @@ def guided_design(workspace: Workspace, target: MagneticSphere, coils: Sequence[
             layout = LayoutSpace(workspace, windings, guided.symmetry, guided.on_axis, guided.openings,
                                  guided.min_gap, guided.max_standoff, guided.max_tilt)
             symmetry = guided.symmetry
-            if mode == "joint":
-                space = DesignSpace(layout, rule, guided.shapes, True, guided.drive)
-                shapes = space.groups
-                # The layouts given are sized where they stand first: the joint search then starts from
-                # designs that hold, and what it returns is no worse than the best of them.
-                starts = [(start, x) for start in seeds if (x := space.encode(start)) is not None]
-                sizing = _sizing(settings, space.size - layout.size, 1)
-                if starts:
-                    plan.append(("size", len(starts) * _work(sizing)))
+            searching = replace(settings, goal="power", power_budget=None)
+            sizing = _sizing(settings, len(guided.shapes.varied), 1)
+            start = windings[0]
+            inner, build, length = guided.shapes.clip(start.inner_radius, start.outer_radius - start.inner_radius,
+                                                      start.length)
+            placing = DesignSpace(layout, rule, ShapeRange((inner, inner), (build, build), (length, length)),
+                                  False, guided.drive)
+            # The scene's own layout is sized beside those the search finds, where it is a layout of this
+            # space: searching the places then starts from what keeping them gives.
+            own = placing.encode(coils) if coils else None
+            together = DesignSpace(layout, rule, guided.shapes, True, guided.drive) if mode == "joint" else None
+            shapes = 1 if together is None else together.groups
+            # The joint search sizes each layout twice: one shape for all its coils, then a shape per set
+            # from there.
+            sizing_each = None if together is None else _sizing(settings, together.size - layout.size, 1)
+            each_layout = _work(sizing) + (0.0 if sizing_each is None else _work(sizing_each))
+            plan += [("layout", _work(searching)), ("size", (settings.results + (own is not None)) * each_layout)]
+            if together is not None:
                 plan.append(("joint", _work(settings)))
-                sized = []
-                for k, (start, x) in enumerate(starts):
-                    held = DesignSpace(layout, rule, guided.shapes, True, guided.drive,
-                                       tuple(x[:layout.size].tolist()))
-                    try:
-                        crew, kept = search(held, sizing, [start], 1, "size", (k, len(starts)))
-                    except ValueError:
-                        continue  # no size of its coils stands clear: the joint search starts without it
-                    sized.append(kept[0].coils)
-                    crew.close()
-                    crew = None
-                crew, kept = search(space, settings, [*sized, *(start for start, _ in starts)], len(plan), "joint")
+
+            crew, layouts = search(placing, searching, seeds, 1, "layout")
+            places = [(tuple(placed.x[:layout.size].tolist()), placed.coils) for placed in layouts]
+            if own is not None and not any(np.allclose(own[:layout.size], at) for at, _ in places):
+                places.append((tuple(own[:layout.size].tolist()), coils))
+            steps = 1 if sizing_each is None else 2
+            for k, (at, placed) in enumerate(places):
+                shut()
+                space = DesignSpace(layout, rule, guided.shapes, False, guided.drive, at)
+                try:
+                    crew, kept = search(space, sizing, [placed], 2, "size", (steps * k, steps * len(places)))
+                except ValueError:
+                    continue  # no size of its coils stands clear at these places
+                found.append((crew.objective, kept[0]))
+                if sizing_each is None:
+                    continue
+                shut()
+                space = DesignSpace(layout, rule, guided.shapes, True, guided.drive, at)
+                crew, kept = search(space, sizing_each, [found[-1][1].coils], 2, "size",
+                                    (steps * k + 1, steps * len(places)))
+                if not _same(kept[0].coils, found[-1][1].coils):
+                    found.append((crew.objective, kept[0]))
+            if not found:
+                raise ValueError("no size in the ranges given stands clear on any layout found")
+            if together is not None:
+                # Places and sizes as one search. Its first start begins on the designs of the steps before
+                # and on designs near them, its other starts anywhere. Those designs are scored beside
+                # what it finds, so that what is returned is no worse than the best of them.
+                shut()
+                stepped = found
+                starts = [candidate.coils for _, candidate in stepped]
+                starts += _around(together, starts, settings.population - len(starts), settings.seed)
+                crew, kept = search(together, settings, starts, 3, "joint")
                 found = [(crew.objective, candidate) for candidate in kept]
-            else:
-                shapes = 1
-                searching = replace(settings, goal="power", power_budget=None)
-                sizing = _sizing(settings, len(guided.shapes.varied), 1)
-                plan += [("layout", _work(searching)), ("size", settings.results * _work(sizing))]
-                start = windings[0]
-                inner, build, length = guided.shapes.clip(start.inner_radius, start.outer_radius - start.inner_radius,
-                                                          start.length)
-                placing = DesignSpace(layout, rule, ShapeRange((inner, inner), (build, build), (length, length)),
-                                      False, guided.drive)
-                crew, layouts = search(placing, searching, seeds, 1, "layout")
-                crew.close()
-                crew = None
-                for k, placed in enumerate(layouts):
-                    space = DesignSpace(layout, rule, guided.shapes, False, guided.drive,
-                                        tuple(placed.x[:layout.size].tolist()))
-                    crew, kept = search(space, sizing, [placed.coils], 2, "size", (k, len(layouts)))
-                    found += [(crew.objective, candidate) for candidate in kept[:1]]
-                    if k + 1 < len(layouts):
-                        crew.close()
-                        crew = None
+                found += [(objective, candidate) for objective, candidate in stepped
+                          if not any(_same(candidate.coils, other.coils) for other in kept)]
+            elif crew is None:
+                # The scorecards need the lattice and the ball only, which every objective here shares.
+                crew = _Crew(found[0][0], should_stop)
 
         # The scorecards: of each design and of the reference, on the search's lattice and on the finer one.
         assert crew is not None
@@ -340,8 +404,10 @@ def guided_design(workspace: Workspace, target: MagneticSphere, coils: Sequence[
         volume = coils_volume(candidate.coils)
         designs.append(OptimisedLayout(
             candidate.coils, candidate.x, objective.estimate(candidate.coils, at), card, fine,
-            objective.space.check(candidate.coils), at, volume, supply, result_key(card, volume, supply, settings)))
+            objective.space.check(candidate.coils), at, volume, supply,
+            result_key(card, volume, supply, settings, fine)))
     designs.sort(key=lambda design: design.key)
+    del designs[settings.results:]
     compared = None if reference is None else scored_reference(crew, reference, cards[ahead:])
     result = OptimiseResult(tuple(designs), None if compared is None else compared.scorecard,
                             None if compared is None else compared.fine, evaluations,

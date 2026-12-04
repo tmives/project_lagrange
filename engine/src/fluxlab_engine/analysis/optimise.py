@@ -109,7 +109,7 @@ _BUDGET_SLACK = 1e-9  # a power within rounding of the budget meets it
 _TIE_SHARE = 0.01  # of the volume's score, added to the score of a design that misses something
 GOALS = ("power", "volume")
 #: What a result meets, best first: the names of the first part of `result_key`.
-MEETS = ("all", "reserve_short", "over_budget", "not_covered")
+MEETS = ("all", "reserve_short", "over_budget", "check_short", "not_covered")
 LEVEL = 1e-3  # two worst-case powers, or two volumes, closer than this, relatively, are level
 #: Mean distance [m] between the matched coils of two layouts below which they count as one.
 DISTINCT_DISTANCE = 0.010
@@ -382,19 +382,27 @@ def layout_distance(a: Sequence[CircularCoil], b: Sequence[CircularCoil], worksp
     return best
 
 
-def result_key(card: Scorecard, volume: float, supply_power: float, settings: SearchSettings) -> tuple[float, float]:
+def result_key(card: Scorecard, volume: float, supply_power: float, settings: SearchSettings,
+               fine: Scorecard | None = None) -> tuple[float, float]:
     """Sort key of a scored design for the goal of `settings`, smaller is better.
 
     Goal "power": `design_key`. Goal "volume": first what the design meets
     (an index into `MEETS`: everything; all but the force reserve; a hold
-    everywhere, over the watt budget; not a hold everywhere), then the
-    volume of its windings.
+    everywhere, over the watt budget; a hold at every position of the
+    search's lattice but not of the finer one of the check, `fine`; not a
+    hold everywhere), then the volume of its windings.
+
+    The check counts for the volume because the least volume is found by
+    shrinking the coils until the positions sampled are only just held: a
+    position between them that is harder to hold is then not held.
     """
     if settings.goal != "volume":
         met, power = design_key(card)
-        return (0.0 if met == 0 else 1.0 if met == 1 else 3.0, power)
+        return (0.0 if met == 0 else 1.0 if met == 1 else 4.0, power)
     budget = settings.power_budget
     if not card.full_coverage:
+        met = 4.0
+    elif fine is not None and not fine.full_coverage:
         met = 3.0
     elif budget is not None and not supply_power <= budget * (1 + _BUDGET_SLACK):
         met = 2.0
@@ -743,9 +751,9 @@ def scored_reference(crew: _Crew, reference: Sequence[CircularCoil], cards: list
     """The reference from its cards: on the search's lattice and, if there is one, on the finer."""
     settings = crew.objective.settings
     card, supply = cards[0]
+    fine = cards[1][0] if len(cards) > 1 else None
     volume = coils_volume(reference)
-    return ScoredReference(card, cards[1][0] if len(cards) > 1 else None, volume, supply,
-                           result_key(card, volume, supply, settings))
+    return ScoredReference(card, fine, volume, supply, result_key(card, volume, supply, settings, fine))
 
 
 def optimise_layout(space: LayoutSpace | DesignSpace, target: MagneticSphere, settings: SearchSettings | None = None, *,
@@ -823,7 +831,7 @@ def optimise_layout(space: LayoutSpace | DesignSpace, target: MagneticSphere, se
         volume = coils_volume(candidate.coils)
         layouts.append(OptimisedLayout(
             candidate.coils, candidate.x, objective.estimate(candidate.coils, at), card, fine,
-            space.check(candidate.coils), at, volume, supply, result_key(card, volume, supply, settings)))
+            space.check(candidate.coils), at, volume, supply, result_key(card, volume, supply, settings, fine)))
     layouts.sort(key=lambda layout: layout.key)
     compared = None if reference is None else scored_reference(crew, reference, cards[ahead:])
     return OptimiseResult(tuple(layouts), None if compared is None else compared.scorecard,

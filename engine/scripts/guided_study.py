@@ -64,8 +64,8 @@ def main() -> None:
     parser.add_argument("--length", type=span, default=span("10:70"), metavar="LOW:HIGH", help="[mm]")
     parser.add_argument("--wire", choices=("awg", "ideal"), default="awg")
     parser.add_argument("--reserve", type=float, default=0.5, help="force reserve asked for [x weight]; 0: none")
-    parser.add_argument("--nodes", type=int, default=5, help="nodes per side of the lattice")
-    parser.add_argument("--fine-nodes", type=int, default=0, help="nodes per side of the check; 0: no check")
+    parser.add_argument("--nodes", type=int, default=7, help="nodes per side of the lattice")
+    parser.add_argument("--fine-nodes", type=int, default=9, help="nodes per side of the check; 0: no check")
     parser.add_argument("--effort", choices=sorted(EFFORT), default="quick")
     parser.add_argument("--results", type=int, default=3)
     parser.add_argument("--seed", type=int, default=0)
@@ -118,6 +118,8 @@ def main() -> None:
               f"{design.supply_power:.1f} W warm, drivers {design.limits.max_current:.2f} A continuous, "
               f"{peak:.2f} A and {report.driver.resistive_voltage:.1f} V peak")
         print(f"    {card_line(design.scorecard)}")
+        if design.fine is not None:
+            print(f"    check on {args.fine_nodes}^3: held {design.fine.n_feasible}/{design.fine.n_positions}")
         sizes = sorted({(round(2e3 * c.inner_radius, 1), round(2e3 * c.outer_radius, 1), round(1e3 * c.length, 1),
                          c.turns) for c in design.coils})
         for bore, outer, length, turns in sizes:
@@ -127,6 +129,8 @@ def main() -> None:
             "supply_power_W": design.supply_power if math.isfinite(design.supply_power) else None,
             "continuous_current_A": design.limits.max_current, "peak_current_A": peak,
             "peak_voltage_V": report.driver.resistive_voltage,
+            "held": [design.scorecard.n_feasible, design.scorecard.n_positions],
+            "check_held": None if design.fine is None else [design.fine.n_feasible, design.fine.n_positions],
             "scene": scene_document(design.coils, scene.workspace, target),
         })
     if args.out:

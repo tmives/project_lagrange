@@ -253,16 +253,28 @@ GUIDED_ASSUMPTIONS: tuple[Assumption, ...] = (
                "nothing else of the build is known."),
     Assumption("V6", "The designs returned are scored by the hold map, like a scene, and ranked on that: first "
                      "on what they meet (everything; all but the reserve somewhere; all but the budget; not "
-                     "every node), then on volume. The reserve of the hold map is a lower bound found by a "
-                     "local search.",
+                     "every node of the finer lattice of the check; not every node of their own), then on "
+                     "volume. The reserve of the hold map is a lower bound found by a local search.",
                "Close to its limits a design can come out short of the reserve at a node where the reserve "
                "is in fact there; the search's own bound, which builds the currents, found it. Such a design "
                "is listed as short of the reserve, after those the map confirms."),
+    Assumption("V7", "The designs are searched on a lattice of ball positions and, unless the check is turned "
+                     "off, scored again on a finer one. The least volume is found by shrinking the coils until "
+                     "the positions sampled are only just held, so a position between them that is harder to "
+                     "hold is then not held. Searched on 5 x 5 x 5 positions, the smallest designs found for "
+                     "the six- and eight-coil presets held 86 to 94 % of 7 x 7 x 7 positions, with whole "
+                     "bands of heights between the sampled ones not held. The default is therefore 7 x 7 x 7 "
+                     "with a check on 9 x 9 x 9, and a design that holds on its own lattice and not on the "
+                     "finer one is ranked after every design that holds everywhere on its own.",
+               "A design that passes the check holds at the positions of the two lattices; nothing is known "
+               "of a feature narrower than the spacing of the finer one. With the check turned off, or on "
+               "a coarse lattice, \"meets everything\" says nothing of the positions in between."),
 )
 
 GUIDED_STATEMENT = (
     "A guided design returns coils wound for the drivers, ordered first by what they meet (the ball held at every "
-    "node with the force reserve, within the watt budget and the driver limits), then by winding volume, each with "
+    "node with the force reserve, within the watt budget and the driver limits, and at every node of the finer "
+    "lattice of the check), then by winding volume, each with "
     "the scorecard its scene gets, the power in the warm copper and the current and voltage it asks of a driver "
     "channel. It does not change the scene until a design is applied, and it does not show that no smaller "
     "design exists."
