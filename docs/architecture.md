@@ -95,6 +95,12 @@ the physics is in [em-model.md](em-model.md); the wire format is in
   the winding spec with the driver requirements (`winding_report`). `design.py` is a layout together with
   the shapes of its windings as one vector of variables (`DesignSpace`), which `optimise.py` searches the
   same way as a layout alone, winding each candidate by the rule ([em-model.md](em-model.md) §10).
+  `guided.py` is the guided design: the coils of least winding volume that hold the ball within a watt
+  budget, the heat limit and the limits of the drivers, in four modes (the layout kept or searched, the
+  coils identical or sized per symmetry set), each a sequence of searches by `optimise.py` with the goal
+  `volume`, reported as phases ([em-model.md](em-model.md) §11, [ADR 0007](decisions/0007-guided-design.md)).
+  For it `design.py` keeps a scene's layout as lines (`kept_layout`), `wire.py` has the drivers' limits with
+  a current or a voltage left open (`DriveLimits`), and `thermal.py` the power in the warm copper.
 - `presets.py` — single coil, opposing pair, Helmholtz, anti-Helmholtz, six-coil cube and eight coils on the
   corners, built around the workspace, plus the four drive modes of the cube; and one coil above a ball,
   the force check case.
@@ -158,6 +164,11 @@ maps and the scorecard carry the temperatures it gives, and `routes/winding.py` 
 a scene, rewound by the rule if asked. A search over windings is the same job as a layout search, with the
 `winding` options ([ADR 0006](decisions/0006-windings-and-heat.md)).
 
+The guided design is a second kind of job in the same registry (`POST /api/jobs/guided`, kind `guided`),
+followed and cancelled like a search. Its status carries `guided_progress`, with the mode, the phase and
+the best design so far, and `guided_result`; the fields of the layout search are untouched
+([ADR 0007](decisions/0007-guided-design.md), V-8).
+
 `fluxlab serve` runs the API with uvicorn on 127.0.0.1 and, if `web/dist` exists, serves the built UI from the
 same origin.
 
@@ -174,6 +185,11 @@ same origin.
   rows of the comparison of results; starting, following (server-sent events, with polling as a fallback),
   cancelling and resuming a job after a reload; and opening a result, the reference or the best layout so
   far as the scene, with the score panel set to the search's limits and lattice.
+- `state/guided.ts` — the guided design: its settings and the request made from them, the mode the two
+  switches choose and its name, the words for a phase and for the best design so far, the rows of the
+  table of designs, and what the progress banner shows of any job. `optimiseJob.ts` starts it, and applies
+  a design to the scene: the scene before it is kept in the store (`optimise.beforeApply`) and
+  `restoreScene` puts it back with its limits and heat model.
 - `state/winding.ts` — reading a winding spec: coils wound alike as one column, the rows of the table, the
   words for the drivers, and the spec as a CSV table and as a design file. The heat model is a field of the
   store beside the hold limits; `WindingPanel` shows the spec, rewinds the scene and exports the files.
@@ -218,9 +234,13 @@ same origin.
   stability, force per ampere, force reserve), the force on the ball
   (`BallPanel`), the probe table with the gradient of B and the force on a ball
   centred at the probe (both through `ForceReadout`), on-axis chart, status bar, assumptions dialog; and `ScorePanel`, the layout's scorecard with its flags, the
-  kept reference beside it and the verdict of the comparison; and `OptimisePanel`, the settings of a layout
-  search with its winding options, its progress with the best layout so far, and its results beside the
-  reference, each of which opens as a scene; and `WindingPanel`, the winding spec of the scene.
+  kept reference beside it and the verdict of the comparison; and `OptimisePanel`, which holds the two goals
+  of Optimise: `GuidedPanel`, the guided design (what is held, what may change, the sizes to choose from,
+  the limits, the search; its designs beside the scene as it is, each with "apply"), and the layout search
+  with its winding options, its progress with the best layout so far, and its results beside the
+  reference, each of which opens as a scene; `JobBanner`, the band under the toolbar while a job runs
+  (mode, phase, percent, best so far, cancel) and after it ends; and `WindingPanel`, the winding spec of
+  the scene.
 - `viewport/RegionBoxes.tsx` — the ball-centre region and the coil keep-out as dashed boxes, the keep-out in
   red while a winding is inside it.
 
@@ -228,16 +248,17 @@ same origin.
 
 | Layer | Where | What |
 |---|---|---|
-| Physics gates G1–G8, G11–G27 | `engine/tests/gates` | Closed forms, an independent kernel, field invariants, multi-coil identities, presets; the field table against the quadrature; the gradient of B, the force and torque on a dipole and on a sphere, the single-coil balance current; hold currents (balance, limits, least power), second derivatives and stiffness, copper power against turn count, hold figures as a regression; maps against the single solve and jump flags against their definition, layout scorecards as a regression; the layout search on planted problems, its layouts against the rules of placement, and its scorecards against the hold map; resistance and power of a wound coil against a hand calculation, the heat model as documented, and the search over winding shapes on planted problems |
-| Engine units | `engine/tests/unit` | Poses, coils, the ball, quadrature, grids, basis cache, probe, masks, drive modes, field tables, the field-line tracer on analytic fields and on coils, regions and clearances, hold maps and scorecards, the quick bound on the hold, layouts as variables, the search, the heat model, the wire table and the winding rule, inductance, designs as variables, import isolation |
+| Physics gates G1–G8, G11–G28 | `engine/tests/gates` | Closed forms, an independent kernel, field invariants, multi-coil identities, presets; the field table against the quadrature; the gradient of B, the force and torque on a dipole and on a sphere, the single-coil balance current; hold currents (balance, limits, least power), second derivatives and stiffness, copper power against turn count, hold figures as a regression; maps against the single solve and jump flags against their definition, layout scorecards as a regression; the layout search on planted problems, its layouts against the rules of placement, and its scorecards against the hold map; resistance and power of a wound coil against a hand calculation, the heat model as documented, and the search over winding shapes on planted problems; the guided design on planted problems with a known least volume, and a kept layout against what it must keep |
+| Engine units | `engine/tests/unit` | Poses, coils, the ball, quadrature, grids, basis cache, probe, masks, drive modes, field tables, the field-line tracer on analytic fields and on coils, regions and clearances, hold maps and scorecards, the quick bound on the hold, layouts as variables, the search, the heat model, the wire table and the winding rule, inductance, designs as variables, the parts of the guided design (warm power, drive limits, kept layouts, the volume score, its modes and phases), import isolation |
 | Golden fixtures | `engine/tests/golden`, `api/tests/test_golden_http.py` | Frozen (scene, points, B) values, checked in the engine and again over HTTP |
-| API contract | `api/tests` | Schema strictness, endpoints, binary frames, forces in the probe and force arrows, the hold solve and copper figures, regions, hold maps, scorecards and their cancellation, the job registry, the layout search as a job with its event stream and cancellation, coil temperatures, the winding spec and the winding options of the search, the example layouts and designs, cache behaviour, OpenAPI copy up to date |
-| Web units | `web/tests` | Unit conversion and formatting, colour mapping and legend ticks, arrow layout for fields and forces, field-line geometry and counts, frame decoding, scene edits including the ball, hold mode, hold-map pictures, scorecard rows and comparison, score mode, scene files, the settings and words of the layout search, following a job, winding tables and their files, store |
+| API contract | `api/tests` | Schema strictness, endpoints, binary frames, forces in the probe and force arrows, the hold solve and copper figures, regions, hold maps, scorecards and their cancellation, the job registry, the layout search as a job with its event stream and cancellation, coil temperatures, the winding spec and the winding options of the search, the guided design as a job in its four modes, the example layouts and designs, cache behaviour, OpenAPI copy up to date |
+| Web units | `web/tests` | Unit conversion and formatting, colour mapping and legend ticks, arrow layout for fields and forces, field-line geometry and counts, frame decoding, scene edits including the ball, hold mode, hold-map pictures, scorecard rows and comparison, score mode, scene files, the settings and words of the layout search, following a job, winding tables and their files, the settings, modes and words of the guided design, the progress banner, applying a design and restoring the scene, store |
 | End to end | `web/e2e` | The built UI against the real server in a headless browser |
 
 ## Not implemented
 
 The force on the ball, the hold solve at one position, maps of the hold with a layout scorecard, the
 search over coil layouts, and windings with a steady-state heat limit are the five stages of the work
-[ADR 0003](decisions/0003-ball-hold-problem.md) defines up to a design that can be built. Not implemented:
+[ADR 0003](decisions/0003-ball-hold-problem.md) defines up to a design that can be built; the guided design
+puts the last two behind one question, the smallest coils within a watt budget. Not implemented:
 a temperature against time, voltage-driven electrical models, dynamics and control.

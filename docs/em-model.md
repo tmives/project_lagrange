@@ -681,9 +681,163 @@ What is not in these figures: the film coefficient is unmeasured (above); the fo
 not modelled; neighbours warm each other; the figures are for the lattices named, and a controller will need
 some of the reserve.
 
-## 11. Validation strategy
+## 11. Guided design: the smallest coils within a watt budget
 
-Validation is gated: a later gate is not trusted until earlier gates pass. Gates G1–G8 and G11–G27 are the tests in `engine/tests/gates` and run in CI on every change. The "Measured" column is from the first validated run; the [validation report](validation/report.md) has the current numbers.
+The searches of §9 and §10 ask how little power a hold can take. The guided design asks how small the coils
+can be: the least winding volume that still holds the ball everywhere, within the power a supply is built
+for, the heat limit and the limits of the drivers. The decisions are in
+[ADR 0007](decisions/0007-guided-design.md), the assumptions are V1–V7, the gate is G28. Code:
+`fluxlab_engine.analysis.guided` (the modes and their phases), `analysis.design` (`kept_layout`,
+`kept_design`, the volume), `analysis.wire` (`DriveLimits`), `analysis.thermal` (`warm_power`).
+
+### Assumptions
+
+| # | Assumption | When it breaks |
+|---|---|---|
+| V1 | The objective is the winding volume of all coils together, Σ π (r_o² − r_i²) L, among the designs that hold the ball at every node of the lattice, with the force reserve, within the limits below. Volume stands for size, copper and cost: at a given fill factor the copper mass follows it | Formers, mounts, leads and the room between the coils are not volume. The least volume lies on a limit by its nature: a design returned has no margin on the limit that decided it, so ask for the margin wanted (a lower budget, a larger reserve) rather than adding it after |
+| V2 | The watt budget bounds the power of the hold at its worst node: the copper power of all coils, each at the steady temperature it reaches there | The force reserve is taken for seconds and is not counted, nor are the losses of the drivers and the supply. A hold between the nodes can take more |
+| V3 | Heat is always a limit: every coil of every candidate is wound so that the continuous current of the drivers is its heat limit (W3). A current limit is the most a driver channel gives; holds are kept within that limit over the peak ratio (1.5 unless set) and the rest is for the force reserve. A voltage limit is the steady voltage across a coil at its heat limit carrying the largest current | The voltage to change a current quickly comes on top of the steady one (W5). All coils share one driver current, so a small coil beside a large one is not driven to its own best |
+| V4 | Left open, the current is not a variable of the search: the turn count only trades current for voltage. A design is wound so that its most loaded coil takes the voltage limit (12 V if that is open too) at the largest current, and reports the current and the voltage it needs | With a wire table the trade is in steps of a gauge, so a design wound for another current differs by a few percent |
+| V5 | A layout that is kept is kept as lines: each coil stays on the line from the workspace centre through its own centre, with its axis and its standoff from the coil keep-out, and moves along that line as its size changes. Coils that the layout's own symmetry maps onto each other get one size | A scene whose coils were placed for other reasons than standoff: a resized coil may then stand where it cannot |
+| V6 | The designs returned are scored by the hold map, like a scene, and ranked on that: first on what they meet, then on volume. The reserve of the hold map is a lower bound found by a local search | Close to its limits a design can come out short of the reserve at a node where the reserve is in fact there. Such a design is listed as short of the reserve, after those the map confirms |
+| V7 | The designs are searched on a lattice of ball positions (7 × 7 × 7 by default) and scored again on a finer one (9 × 9 × 9) unless the check is turned off. A design that holds on its own lattice and not on the finer one is ranked after every design that holds everywhere on its own | The least volume is found by shrinking the coils until the positions sampled are only just held, so a harder position between them is not held: searched on 5 × 5 × 5, the smallest designs found held 86 to 94 % of 7 × 7 × 7. A design that passes the check holds at the positions of the two lattices; nothing is known of a feature narrower than the spacing of the finer one |
+
+### What is asked for
+
+The ball held at every node of the lattice of §8, with the force reserve, such that
+
+1. no coil settles above the heat limit at any hold;
+2. the worst-case power of the hold in the warm copper is within the watt budget, if one is given;
+3. no driver gives more than the current limit, and no coil at its heat limit needs more than the voltage
+   limit to carry the largest current, if they are given;
+
+and among the designs that meet all of it, the one of least winding volume
+
+    V = Σ π (r_o² − r_i²) L.
+
+Designs are ordered by what they meet, then by volume (`result_key`): those that meet everything; those
+that hold at every node within the budget but are short of the reserve somewhere; those that hold at every
+node but are over the budget; those that do not hold at every node.
+
+### Power in the warm copper
+
+The scorecard's power is the 20 °C figure, Σ I² R(20 °C). A supply delivers what the warm coils take. For
+a hold with 20 °C powers P_k in coils of surface S_k, each coil settles at the rise ΔT_k of §10 and takes
+
+    P_k,warm = P_k (1 + α (T_ambient + ΔT_k − 20 °C)) = h S_k ΔT_k,
+
+and the supply power of a design is the largest Σ_k P_k,warm over the nodes it holds (`map_supply_power`).
+At the heat limit of the default model the warm figure is 1.18 times the 20 °C one. In the worst hold of the
+designs below, which are sized close to that limit, it is 1.15 to 1.17 times.
+
+### Drivers: given, or reported
+
+With a current limit I_max and a peak ratio ρ, every coil is wound by the rule of §10 for the continuous
+current I_max / ρ, holds are kept within it, and the force reserve is taken within I_max. A voltage limit
+caps the turns of a coil so that its warm resistance at the heat limit times I_max stays within it.
+
+With the current open the design chooses it. A coil of surface S sheds P_c = h S ΔT_max at its heat limit.
+Wound for the continuous current I, its warm resistance is P_c / I², so at the largest current ρ I it takes
+the voltage ρ P_c / I. The design is wound for
+
+    I_cont = ρ max_k P_c,k / V_ref,   I_max = ρ I_cont,
+
+with V_ref the voltage limit, or 12 V if that is open too: the coil that sheds the most heat then takes
+V_ref at I_max, and the others less. Field, power and volume are unchanged by this choice (they depend on
+the ampere-turns and the section), which is why the current is not searched. Each design carries the
+limits it was wound for, and its scorecard is that of its scene within those limits.
+
+### What may change: four modes
+
+Two choices. The places of the coils are searched as in §9, or kept. The coils are identical, or sized
+one by one.
+
+| | Identical coils | A size per coil |
+|---|---|---|
+| Layout kept | `size`: bore, build and length of one shape for all coils, three variables | `size_each`: a shape for each set of coils that the layout's own symmetry maps onto each other; nine variables for the six-coil cube |
+| Layout searched | `layout_then_size`: the search of §9 for the least worst-case power with coils of the scene's first shape, then `size` for each layout found and for the scene's own | `joint`: those two steps, then a shape per symmetry set on each layout, then the variables of the layout and the shapes as one search for the least volume |
+
+A kept layout follows V5: a coil's standoff is kept, not its centre, so a shorter coil comes in toward the
+workspace and a longer one moves out. The symmetry of the scene's coils is found by trying the symmetries
+of §9 from the largest down and taking the first that maps the coils, with their sizes, onto each other.
+
+The layout that needs the least power with the starting shape is not always the one that sizes smallest,
+so `layout_then_size` also sizes the scene's own layout where it stands, if it has the coil count and the
+symmetry searched.
+
+The joint search goes from coarse to fine. Its objective has wide plateaus where no node is held: started
+cold at low effort it finds nothing that covers the lattice, and with more unknowns it does not by itself
+find what the two steps find. It therefore runs those two steps, then sizes each layout per symmetry set
+starting from the one shape found for it, and then searches places and shapes together. The population
+of its first start is the designs found so far and designs near them, each variable moved by a normal
+step of 4 % of its range; its other starts are spread over the whole space. The designs it started from
+are scored beside what it finds, so with the same seed it returns nothing worse than `layout_then_size`.
+It is the longest of the four, about twice the two steps.
+
+### The search
+
+The bound, the search and the scoring are those of §9, with these changes.
+
+- The score of a candidate that meets everything is its volume. Below it come, in this order, candidates
+  short of the reserve, over the budget, not held everywhere within the current, without a balance
+  somewhere, colliding, and not placed; each lower tier slopes toward meeting what it misses and carries
+  1 % of the volume score, so that among candidates that miss the same the smaller scores lower.
+- The limits of the hold are those of the candidate where the current is open.
+- The bound scans one more direction for a balance: that of the force asked for. At the centre of a layout
+  with the symmetry of the cube a sideways push has a balance only along the push or within a mirror
+  plane, which none of the fixed directions of §9 is.
+- A search over sizes alone runs one start with a population of six per variable for at most 20 + 4 per
+  variable generations, whatever effort was asked for above that.
+
+### The lattice, and the check on a finer one
+
+A design of least volume has no margin on the limit that decided it (V1). Where that limit is the hold at
+the sampled positions, the positions between them decide whether the design is any use. The current a hold
+needs is not monotone between two nodes: for the eight-coil design found on 5 × 5 × 5 positions it is 0.26
+of the limit at mid-height of a vertical edge of the region, 1.00 half way up from there, and 1.51 a third
+of the way up, which that lattice does not sample. All four designs first found on 5 × 5 × 5 held 86 to 94 % of
+7 × 7 × 7 (ADR 0007 V-11).
+
+So the guided design searches on 7 × 7 × 7 by default and scores what it finds on a lattice two nodes per
+side finer, without the reserve. The ranking of the results, `result_key`, has a place for the outcome:
+
+| `meets` | The design |
+|---|---|
+| `all` | holds at every node of its lattice with the reserve, within the budget, and at every node of the finer lattice if the check was asked for |
+| `reserve_short` | holds everywhere, on both lattices, but is short of the reserve at a node |
+| `over_budget` | holds everywhere, on both lattices, and takes more than the budget at its worst node |
+| `check_short` | holds at every node of its own lattice and not at every node of the finer one |
+| `not_covered` | does not hold at every node of its own lattice |
+
+and then the volume. The check is not part of the search: a candidate is judged on the search's lattice
+alone.
+
+### Results
+
+Default ball and workspace, reserve 0.5 × weight, budget 100 W, the default heat limit, current and
+voltage free, AWG wire, seed 0. The full tables, with the runs on 5 × 5 × 5, are in ADR 0007.
+
+| Coils, mode, effort | First design | Winding | Copper | Worst-case power, warm | Drivers, continuous / peak | Held, 7³ | Held, 9³ |
+|---|---|---|---|---|---|---|---|
+| Six-coil cube, `size`, standard | `not_covered` | 2452 cm³ | 13.2 kg | 86.1 W | 2.74 / 4.11 A, 11.9 V | 339 of 343 | 725 of 729 |
+| Six coils, `joint`, quick | `check_short` | 1731 cm³ | 9.29 kg | 54.4 W | 3.74 / 5.61 A, 10.2 V | 343 of 343 | 713 of 729 |
+| Eight coils, `joint`, quick | `all` | 4207 cm³ | 22.6 kg | 95.0 W | 3.24 / 4.86 A, 11.7 V | 343 of 343 | 729 of 729 |
+
+Read with care:
+
+- One of the three meets everything. The cube with identical coils kept in place misses four positions of
+  its own lattice by 4 % of the current. The six-coil joint design misses 16 positions of the check, which
+  need 1.01 to 1.43 times its continuous current: within the peak current of its drivers, so held for a
+  while, with more heat than the limit allows.
+- The same problems searched on 5 × 5 × 5 return designs of 678 to 1316 cm³ that meet everything there
+  and hold 86 to 94 % of 7 × 7 × 7. The winding between those figures and the ones above is what holding
+  between the positions costs.
+- A design that passes holds at the nodes of two lattices. That is evidence, not a bound (V7).
+- Quick effort; another seed or more effort moves the volumes by tens of percent (V1).
+
+## 12. Validation strategy
+
+Validation is gated: a later gate is not trusted until earlier gates pass. Gates G1–G8 and G11–G28 are the tests in `engine/tests/gates` and run in CI on every change. The "Measured" column is from the first validated run; the [validation report](validation/report.md) has the current numbers.
 
 | Gate | What | Reference | Tolerance (relative) | Measured |
 |---|---|---|---|---|
@@ -714,6 +868,7 @@ Validation is gated: a later gate is not trusted until earlier gates pass. Gates
 | G25 | Resistance and power of a wound coil (§10) | Hand calculation from the wire table (ASTM B258: AWG 14, 8.286 Ω/km; AWG 18, 20.95 Ω/km): the placeholder section wound for 5 A (173 turns, 43.48 m, 0.3603 Ω, 0.8109 kg, 9.007 W at 5 A) and a larger section wound for 3 A (1457 turns, 7.672 Ω, 69.0 W); the wire length against a sum over layers; the power of a hold as Σ I²R with the hand resistance; driver voltage and power with the warm resistance | 1e-3 (the wire table's digits); layers 1e-13 | pass |
 | G26 | Heat model (§10) | The documented balance, by hand: the placeholder coil at 5 A (0.025133 m², +48.26 K, 73.3 °C, 14.556 W warm); its continuous power, 10.25 W (the 10 W of ADR 0003), 4.614 A; every node of a map against the formula, and heat made = heat lost in the warm coil; in coils wound by the rule no hold within the current limit is above the heat limit, in the placeholder winding some are. **Not yet a measurement:** gains the rise of a wound coil at a known current when there is one | 0.01 K; 1e-4; 1e-12; exact | pass |
 | G27 | Search over winding shapes (§10) | One coil above the ball, its length and standoff the variables, wound by the rule with wire of any diameter. Close ball: the length of least power, by a scan with the hold map. Far ball: the shortest coil that holds within the heat limit, by a scan; it holds at the current limit and at the heat limit. A returned design saved as a scene has the same scorecard from the hold map, and its spec is within the heat limit | Length 4 mm (close), −1.0/+1.5 mm (far); power 3e-3 and 1.2e-2; scorecard 1e-9 | pass |
+| G28 | Guided design: least winding volume (§11) | One coil above the ball, kept on its line, its length the variable and wire of any diameter, so the least volume is the shortest coil that meets everything and a scan of the length with the hold map gives it. Heat decides (ball 55 mm below the keep-out, 5 A drivers); a watt budget of 3.5 W decides (ball 35 mm below); a budget no length meets (3.0 W, the least is 3.08 W) returns the design of least power, labelled over budget; with the current open, at 12 V and at 6 V, the same length and a design that takes the voltage at the current it names. The six-coil cube sized per symmetry set: lines, axes and standoffs kept, and the heat limit and the budget met by the hold map of the returned coils alone | Length 1 to 2.5 mm (the scan's step and whole turns); power 0.3 %; voltage 1 %; scorecard counts exact | pass |
 
 Additional practice:
 
@@ -722,7 +877,7 @@ Additional practice:
 - **Sample where the error is.** Accuracy near the copper must be measured with points concentrated near the copper and on several coil shapes. A uniform sample over the workspace on one shape hid a roughly 10× error on the bench coil, and far larger errors on elongated coils, in the first revision of this work.
 - **Validation report.** `engine/scripts/validation_report.py` regenerates the accuracy and timing tables plus plots, so evidence is reproducible, not asserted.
 
-## 12. What results mean
+## 13. What results mean
 
 A displayed field value is "the magnetostatic field of the configured coils, modelled as uniform current density over their rectangular winding sections, in vacuum, with no background field, evaluated to better than 10⁻⁴ relative accuracy except where flagged close to the copper." A field line is a drawing of that field's direction, traced on a copy of it that is good to 10⁻³ (§5); its colour is not a value to quote.
 
@@ -735,5 +890,7 @@ A map is "the hold solve at each node of a lattice of ball-centre positions, eac
 A layout search returns "layouts that keep the rules of placement, ordered first by what they meet (the ball held at every node within the limits, and with the force reserve), then by worst-case power, each with the scorecard its scene gets. It does not show that no better layout exists, and its figures are for the lattice it searched on: the check on the finer lattice says how much they depend on it" (§9).
 
 A coil temperature is "the temperature at which the copper power of that coil, kept up without end, leaves through the winding's surface to still air, with a film coefficient that is an estimate and has not been measured on a wound coil". A winding spec is "the turns of one wire gauge that fit the section and keep the coil within the heat limit at the driver's continuous current, with what that coil then is (resistance, inductance, mass) and what the set asks of the drivers. Former, insulation build, leads and the driver's own limits are not in it" (§10).
+
+A guided design returns "coils wound for the drivers, ordered first by what they meet (the ball held at every node with the force reserve, within the watt budget and the driver limits), then by winding volume, each with the scorecard its scene gets, the power in the warm copper and the current and voltage it asks of a driver channel. It does not change the scene until a design is applied, and it does not show that no smaller design exists."
 
 Anything else (a controller that keeps the ball there, how fast a winding warms and cools, heat passed between neighbouring coils, supply voltage during a transient, induced effects, ferromagnetic behaviour) is not computed and is not implied by the UI.
