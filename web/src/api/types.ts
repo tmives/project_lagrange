@@ -68,3 +68,13 @@ export type Symmetry = OptimiseRequest["symmetry"];
 export type Face = OptimiseOpening["face"];
 export type Effort = OptimiseRequest["effort"];
 export type LayoutMeets = OptimisedLayout["meets"];
+
+export type GuidedRequest = Schemas["GuidedRequest"];
+export type GuidedEstimate = Schemas["GuidedEstimate"];
+export type GuidedProgress = Schemas["GuidedProgress"];
+export type GuidedLayout = Schemas["GuidedLayout"];
+export type GuidedReference = Schemas["GuidedReference"];
+export type GuidedResult = Schemas["GuidedResult"];
+export type GuidedMode = GuidedResult["mode"];
+export type GuidedPhase = GuidedProgress["phase_key"];
+export type GuidedMeets = GuidedLayout["meets"];

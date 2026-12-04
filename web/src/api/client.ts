@@ -10,6 +10,7 @@ import type {
   FieldLinesHeader,
   ForceArrowsHeader,
   ForceQuantity,
+  GuidedRequest,
   Health,
   HeatModel,
   HoldLimits,
@@ -211,6 +212,11 @@ export const api = {
   /** Start a layout search as a job on the server; returns at once. Follow it with `followJob`. */
   async startOptimise(body: OptimiseRequest, signal?: AbortSignal): Promise<JobStatus> {
     return (await post("/api/jobs/optimise", body, signal)).json() as Promise<JobStatus>;
+  },
+
+  /** Start a guided design as a job on the server; returns at once. Follow it with `followJob`. */
+  async startGuided(body: GuidedRequest, signal?: AbortSignal): Promise<JobStatus> {
+    return (await post("/api/jobs/guided", body, signal)).json() as Promise<JobStatus>;
   },
 
   jobs: (signal?: AbortSignal) => getJson<JobStatus[]>("/api/jobs", signal),

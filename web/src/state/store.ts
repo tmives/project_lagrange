@@ -28,6 +28,7 @@ import { DEFAULT_UNITS, type DisplayUnits } from "../units/units";
 import type { ArrowScale } from "../viz/arrows";
 import type { ColorScale } from "../viz/colormaps";
 import type { MapQuantity } from "../viz/holdmap";
+import { DEFAULT_GUIDED, type GuidedSettings } from "./guided";
 import { DEFAULT_OPTIMISE, fitShape, type OptimiseSettings, type WindingSettings } from "./optimise";
 import {
   defaultCoil,
@@ -213,10 +214,28 @@ export const DEFAULT_SCORE: ScoreMode = { active: false, nodes: 5, showPositions
  * View state, not part of the scene document. The job goes on while the
  * panel is closed.
  */
+/** The scene as it was before a design was applied to it, so that the apply can be undone. */
+export interface SceneSnapshot {
+  scene: Scene;
+  presetId: string | null;
+  label: string | null;
+  limits: HoldLimits;
+  heat: HeatModel;
+  /** What was applied over it: "Design 1". */
+  applied: string;
+}
+
+/** What the panel designs: the smallest coils that hold the ball (guided), or the layout of least power. */
+export type OptimiseGoal = "guided" | "layout";
+
 export interface OptimiseMode {
   /** Whether the panel is shown. */
   open: boolean;
+  goal: OptimiseGoal;
   settings: OptimiseSettings;
+  guided: GuidedSettings;
+  /** Set while a design is applied to the scene and the scene before it can be restored. */
+  beforeApply: SceneSnapshot | null;
   /** The search that is waiting, running or has ended, as the server last reported it. */
   job: JobStatus | null;
   /** True between asking for a search and the server's answer. */
@@ -227,7 +246,10 @@ export interface OptimiseMode {
 
 export const DEFAULT_OPTIMISE_MODE: OptimiseMode = {
   open: false,
+  goal: "guided",
   settings: DEFAULT_OPTIMISE,
+  guided: DEFAULT_GUIDED,
+  beforeApply: null,
   job: null,
   starting: false,
   error: null,
@@ -372,7 +394,8 @@ export interface AppState {
   setOptimiseOpen: (open: boolean) => void;
   /** Change settings of the search; the symmetry and the coils on the axis are fitted to the coil count. */
   setOptimiseSettings: (patch: Partial<OptimiseSettings>) => void;
-  setOptimise: (patch: Partial<Omit<OptimiseMode, "settings">>) => void;
+  setGuidedSettings: (patch: Partial<GuidedSettings>) => void;
+  setOptimise: (patch: Partial<Omit<OptimiseMode, "settings" | "guided">>) => void;
   /** Write the currents of a hold solve into the scene, if hold mode is still on. */
   applyHold: (hold: HoldResponse) => void;
   setProbePosition: (position: Vec3) => void;
@@ -567,6 +590,7 @@ export const useApp = create<AppState>()((set) => ({
       const shape = reshaped ? fitShape(settings.coilCount, settings.symmetry, settings.onAxis) : {};
       return { optimise: { ...s.optimise, settings: { ...settings, ...shape } } };
     }),
+  setGuidedSettings: (patch) => set((s) => ({ optimise: { ...s.optimise, guided: { ...s.optimise.guided, ...patch } } })),
   setOptimise: (patch) => set((s) => ({ optimise: { ...s.optimise, ...patch } })),
   setHoldLimits: (patch) =>
     set((s) => {

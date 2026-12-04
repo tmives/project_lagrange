@@ -1,9 +1,10 @@
-// Running the layout search: starting the job, following it, cancelling it,
-// and opening what it found. The job lives on the server; this module keeps
+// Running the layout search and the guided design: starting the job,
+// following it, cancelling it, and opening or applying what it found. The job lives on the server; this module keeps
 // the store's copy of its status current, whether or not the panel is shown.
 import { api, ApiError } from "../api/client";
 import { followJob, isFinished } from "../api/jobs";
 import type { JobStatus, OptimiseResult } from "../api/types";
+import { designLabel, guidedError, guidedRequest } from "./guided";
 import { jobToResume, layoutLabel, layoutShapeError, optimiseRequest, windingError } from "./optimise";
 import { SCORE_NODES, useApp } from "./store";
 
@@ -51,9 +52,31 @@ export async function startOptimise(): Promise<void> {
   setOptimise({ starting: true, error: null });
   try {
     const job = await api.startOptimise(optimiseRequest(scene, settings, hold.limits, heat));
-    setOptimise({ starting: false });
+    setOptimise({ starting: false, beforeApply: null });
     follow(job);
     // The server keeps a finished job until it is fetched and dropped; the one this replaces is done with.
+    if (previous) void api.cancelJob(previous.id).catch(() => undefined);
+  } catch (error) {
+    setOptimise({ starting: false, error: message(error) });
+  }
+}
+
+/** Start a guided design on the present scene with the panel's settings. The scene is not changed. */
+export async function startGuided(): Promise<void> {
+  const { scene, optimise, hold, heat, setOptimise } = useApp.getState();
+  if (!scene || optimise.starting) return;
+  if (optimise.job && !isFinished(optimise.job.state)) return;
+  const problem = guidedError(optimise.guided, optimise.settings, scene);
+  if (problem) {
+    setOptimise({ error: problem });
+    return;
+  }
+  const previous = optimise.job;
+  setOptimise({ starting: true, error: null });
+  try {
+    const job = await api.startGuided(guidedRequest(scene, optimise.guided, optimise.settings, hold.limits, heat));
+    setOptimise({ starting: false, beforeApply: null });
+    follow(job);
     if (previous) void api.cancelJob(previous.id).catch(() => undefined);
   } catch (error) {
     setOptimise({ starting: false, error: message(error) });
@@ -80,7 +103,7 @@ export function dismissOptimise(): void {
   if (!job || !isFinished(job.state)) return;
   stopFollowing?.();
   stopFollowing = null;
-  setOptimise({ job: null, error: null });
+  setOptimise({ job: null, error: null, beforeApply: null });
   void api.cancelJob(job.id).catch(() => undefined);
 }
 
@@ -88,7 +111,10 @@ export function dismissOptimise(): void {
 export async function resumeOptimise(signal?: AbortSignal): Promise<void> {
   try {
     const job = jobToResume(await api.jobs(signal));
-    if (job && !signal?.aborted && useApp.getState().optimise.job === null) follow(job);
+    if (job && !signal?.aborted && useApp.getState().optimise.job === null) {
+      useApp.getState().setOptimise({ goal: job.kind === "guided" ? "guided" : "layout" });
+      follow(job);
+    }
   } catch {
     // Without the list there is nothing to resume; starting a search will say what is wrong.
   }
@@ -142,4 +168,67 @@ export function openBestSoFar(): void {
   const best = optimise.job?.progress?.best_scene;
   if (!best) return;
   loadScene(best, null, `Best so far, ${best.coils.length} coils`);
+}
+
+/** Keep the scene as it is, once, so that what is applied over it can be taken back. */
+function snapshot(applied: string): void {
+  const { scene, presetId, sceneLabel, hold, heat, optimise, setOptimise } = useApp.getState();
+  if (!scene) return;
+  const before = optimise.beforeApply;
+  setOptimise({
+    beforeApply: before
+      ? { ...before, applied }
+      : { scene, presetId, label: sceneLabel, limits: hold.limits, heat, applied },
+  });
+}
+
+/**
+ * Apply a design the guided design found: it becomes the scene being edited,
+ * with the limits it was wound for, scored beside the scene it replaces. The
+ * scene it replaces is kept and can be restored.
+ */
+export function applyDesign(index: number): void {
+  const { optimise, loadScene, setHoldLimits, setHeat, setScore, setScoreReference, clearScoreReference } =
+    useApp.getState();
+  const result = optimise.job?.guided_result;
+  const design = result?.layouts[index];
+  if (!result || !design) return;
+  snapshot(`Design ${index + 1}`);
+  loadScene(design.scene, null, designLabel(index, design));
+  setHoldLimits(design.limits);
+  setHeat(result.heat);
+  const nodes = result.counts[0];
+  if ((SCORE_NODES as readonly number[]).includes(nodes)) setScore({ nodes });
+  if (result.reference) {
+    setScoreReference({
+      label: result.reference.name,
+      card: result.reference.scorecard,
+      limits: result.reference.limits,
+      nodes,
+    });
+  } else {
+    clearScoreReference();
+  }
+  useApp.getState().setScoreActive(true);
+}
+
+/** Look at the best design a running (or cancelled) guided design has so far. The scene it replaces is kept. */
+export function applyBestSoFar(): void {
+  const { optimise, loadScene } = useApp.getState();
+  const best = optimise.job?.guided_progress?.best_scene;
+  if (!best) return;
+  snapshot("Best so far");
+  loadScene(best, null, `Best so far, ${best.coils.length} coils`);
+}
+
+/** Put back the scene as it was before a design was applied to it. */
+export function restoreScene(): void {
+  const { optimise, loadScene, setHoldLimits, setHeat, setOptimise, clearScoreReference } = useApp.getState();
+  const before = optimise.beforeApply;
+  if (!before) return;
+  loadScene(before.scene, before.presetId, before.label);
+  setHoldLimits(before.limits);
+  setHeat(before.heat);
+  clearScoreReference();
+  setOptimise({ beforeApply: null });
 }

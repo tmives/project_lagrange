@@ -409,7 +409,7 @@ export function conditionsText(result: OptimiseResult, ballClearance_m: number):
 
 /** The job to show after a reload: the one waiting or running, else the last one that ended with a result. */
 export function jobToResume(jobs: JobStatus[]): JobStatus | null {
-  const optimise = jobs.filter((job) => job.kind === "optimise");
+  const optimise = jobs.filter((job) => job.kind === "optimise" || job.kind === "guided");
   const live = optimise.filter((job) => job.state === "queued" || job.state === "running");
   if (live.length) return live[0]!;
   const done = optimise.filter((job) => job.state === "done");

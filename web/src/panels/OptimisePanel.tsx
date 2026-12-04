@@ -32,6 +32,7 @@ import { useApp } from "../state/store";
 import { LengthInput, lengthLabel, Row } from "../ui/fields";
 import { NumberInput } from "../ui/NumberInput";
 import { formatSignificant, trimNumber } from "../units/units";
+import { GuidedPanel } from "./GuidedPanel";
 import { LimitsEditor } from "./HoldPanel";
 
 const COUNTS = Array.from({ length: MAX_OPTIMISE_COILS }, (_, k) => k + 1);
@@ -762,20 +763,17 @@ function Results({ result, job }: { result: OptimiseResult; job: JobStatus }) {
  * It runs on the server in the background; the panel shows the best layout
  * so far and, at the end, the layouts found beside the reference.
  */
-export function OptimisePanel() {
-  const scene = useApp((s) => s.scene);
+function LayoutSearch({ scene }: { scene: Scene }) {
   const mode = useApp((s) => s.optimise);
-  if (!scene || !mode.open) return null;
-
   const { setOptimiseOpen } = useApp.getState();
-  const { settings, job } = mode;
-  const live = job !== null && !isFinished(job.state);
+  const { settings } = mode;
+  const job = mode.job?.kind === "optimise" ? mode.job : null;
+  const live = mode.job !== null && !isFinished(mode.job.state);
   const problem =
     layoutShapeError(settings.coilCount, settings.symmetry, settings.onAxis) ?? windingError(settings.winding);
 
   return (
-    <section className="panel-section" aria-label="Optimise layout" data-testid="optimise-panel">
-      <h2>Optimise layout</h2>
+    <>
       <p className="hint">
         Searches where to put the coils around the workspace and, if asked, how to wind them, for the scene&apos;s
         ball and workspace. The search runs
@@ -836,6 +834,51 @@ export function OptimisePanel() {
       )}
       {job && (live || job.state === "cancelled") && <Running job={job} />}
       {job?.state === "done" && job.result && <Results result={job.result} job={job} />}
+    </>
+  );
+}
+
+/**
+ * The Optimise panel. Two goals share it and the one job the server runs at
+ * a time: the guided design (the smallest coils that hold the ball within
+ * the limits) and the layout search (the layout of least hold power).
+ */
+export function OptimisePanel() {
+  const scene = useApp((s) => s.scene);
+  const open = useApp((s) => s.optimise.open);
+  const goal = useApp((s) => s.optimise.goal);
+  const live = useApp((s) => s.optimise.job !== null && !isFinished(s.optimise.job.state));
+  if (!scene || !open) return null;
+  const { setOptimise } = useApp.getState();
+
+  return (
+    <section className="panel-section" aria-label="Optimise" data-testid="optimise-panel" data-goal={goal}>
+      <h2>Optimise</h2>
+      <div className="segmented wide" role="group" aria-label="What to optimise">
+        <button
+          type="button"
+          className={goal === "guided" ? "active" : ""}
+          aria-pressed={goal === "guided"}
+          disabled={live}
+          data-testid="optimise-goal-guided"
+          title="The smallest coils that hold the ball within a watt budget, the heat limit and your current and voltage limits"
+          onClick={() => setOptimise({ goal: "guided", error: null })}
+        >
+          Smallest coils
+        </button>
+        <button
+          type="button"
+          className={goal === "layout" ? "active" : ""}
+          aria-pressed={goal === "layout"}
+          disabled={live}
+          data-testid="optimise-goal-layout"
+          title="Where to put the coils for the least worst-case hold power, with the coils as they are or wound for given drivers"
+          onClick={() => setOptimise({ goal: "layout", error: null })}
+        >
+          Least hold power
+        </button>
+      </div>
+      {goal === "guided" ? <GuidedPanel scene={scene} /> : <LayoutSearch scene={scene} />}
     </section>
   );
 }
