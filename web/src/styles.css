@@ -927,6 +927,13 @@ table.readout.compare th:first-child {
   line-height: 1.25;
 }
 
+table.readout.compare tr.words td {
+  white-space: normal;
+  font-family: system-ui, sans-serif;
+  line-height: 1.25;
+  vertical-align: top;
+}
+
 table.readout.compare tr.group th {
   padding-top: 10px;
   color: var(--text);

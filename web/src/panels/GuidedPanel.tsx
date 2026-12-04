@@ -564,8 +564,9 @@ function Results({ result, job }: { result: GuidedResult; job: JobStatus }) {
     id: string,
     value: (row: GuidedRow) => string,
     flag: (row: GuidedRow) => string = () => "",
+    rowClass?: string,
   ) => (
-    <tr>
+    <tr className={rowClass}>
       <th title={hint}>{title}</th>
       {rows.map((row) => (
         <td key={row.key} className={`${column(row)} ${flag(row)}`} data-testid={`guided-row-${row.key}-${id}`}>
@@ -610,6 +611,7 @@ function Results({ result, job }: { result: GuidedResult; job: JobStatus }) {
             "meets",
             (row) => guidedMeetsText(row.meets),
             (row) => (row.meets === "all" ? "met" : "over"),
+            "words",
           )}
           {line(
             "Winding volume [cm³]",
