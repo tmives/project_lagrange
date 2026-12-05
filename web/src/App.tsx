@@ -6,6 +6,7 @@ import { AxisProfileChart } from "./panels/AxisProfileChart";
 import { BallPanel } from "./panels/BallPanel";
 import { Hierarchy } from "./panels/Hierarchy";
 import { HoldPanel } from "./panels/HoldPanel";
+import { JobBanner } from "./panels/JobBanner";
 import { OptimisePanel } from "./panels/OptimisePanel";
 import { ProbePanel } from "./panels/ProbePanel";
 import { Properties } from "./panels/Properties";
@@ -71,6 +72,7 @@ export function App() {
   return (
     <div className="app">
       <Toolbar onShowAssumptions={() => setShowAssumptions(true)} />
+      <JobBanner />
       <Hierarchy />
       <Viewport />
       <aside className="panel right" aria-label="Properties and measurement">

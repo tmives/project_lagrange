@@ -102,6 +102,7 @@ it is 9.80665 m/s² along −Z, reported by `GET /api/model`.
 | `POST /api/compute/hold-map` | The hold solve with the ball's centre at every node of a lattice in the ball-centre region, as a binary frame whose header carries the layout's scorecard (below). 422 as for the hold solve, or if the workspace leaves the ball no room. |
 
 | `POST /api/jobs/optimise` | Start a search for coil layouts (below). Returns 202 and the job's status. 422 if the request cannot be searched. |
+| `POST /api/jobs/guided` | Start a guided design: the smallest coils that hold the ball within a watt budget and the driver limits (below). Returns 202 and the job's status. 422 if the request cannot be designed for. |
 | `GET /api/jobs` | The status of every job the server holds, oldest first. |
 | `GET /api/jobs/{id}` | The status of one job: state, progress, and its result once done. 404 if unknown. |
 | `GET /api/jobs/{id}/events` | The same status as server-sent events, one each time it changes, until the job ends. |
@@ -394,8 +395,10 @@ with 422. The model is in [em-model.md](em-model.md) §10.
 ### Jobs and the layout search
 
 A job is work that takes minutes. It is started with one request, which returns at once, and followed and
-cancelled with others. The only kind is `optimise`, the search for coil layouts
-([em-model.md](em-model.md) §9, [ADR 0005](decisions/0005-layout-search.md)).
+cancelled with others. There are two kinds: `optimise`, the search for coil layouts
+([em-model.md](em-model.md) §9, [ADR 0005](decisions/0005-layout-search.md)), described here, and `guided`,
+the guided design, in the next section. Both run in the same queue, one at a time, and are followed and
+cancelled the same way.
 
 ```json
 POST /api/jobs/optimise
@@ -459,10 +462,11 @@ The status of a job, from any of the job endpoints:
 
 | Key | Meaning |
 |---|---|
-| `id`, `kind` | The job's id, and `optimise` |
+| `id`, `kind` | The job's id, and `optimise` or `guided` |
 | `state` | `queued` (one job runs at a time), `running`, `done`, `failed` or `cancelled` |
 | `progress` | `null` until the first report. `stage`: `search`, `polish` or `score`. `fraction`: share of the whole job done, never decreasing. `evaluations`: layouts scored. `island` of `islands`, `generation` of `generations`. `best`: the search's estimate of the best layout so far, and `best_scene`: that layout as a scene |
 | `result` | Once `done`: see below |
+| `guided_progress`, `guided_result` | The same two for a job of kind `guided` (next section). The two of the other kind are `null` |
 | `error` | Once `failed`: the reason |
 | `elapsed_ms` | Since the job started running |
 
@@ -500,6 +504,111 @@ data: {"id": "…", "kind": "optimise", "state": "running", "progress": {…}, �
 Cancelling a running search stops it within about a tenth of a second. Its status keeps the last progress,
 with the best layout so far, and has no result. The server keeps the last eight jobs that have ended, and
 none across a restart.
+
+### Guided design
+
+A guided design looks for the coils of least winding volume that hold the scene's ball at every node of the
+lattice, with the force reserve, within a watt budget, the heat limit and the limits of the drivers
+([em-model.md](em-model.md) §11, [ADR 0007](decisions/0007-guided-design.md)). It is a job of kind `guided`.
+Nothing it does changes a scene: the designs come back as scene documents.
+
+```json
+POST /api/jobs/guided
+{
+  "scene": { … },
+  "search_poses": false,
+  "identical_coils": true,
+  "power_budget_W": 100.0,
+  "max_current_A": null,
+  "max_voltage_V": null,
+  "peak_ratio": 1.5,
+  "min_field_T": 0.0005,
+  "heat": {"film_coefficient_W_per_m2_K": 12.0, "ambient_C": 25.0, "max_rise_K": 40.0},
+  "inner_radius_m": [0.010, 0.050], "build_m": [0.008, 0.050], "length_m": [0.010, 0.070],
+  "max_fill": 0.6, "wire": "awg",
+  "coil_count": null, "symmetry": "rot4", "on_axis": 0, "openings": [],
+  "min_gap_m": 0.002, "max_standoff_m": 0.06, "max_tilt_rad": 1.0472,
+  "reserve_requirement": 0.5,
+  "reference_limits": {"max_current_A": 5.0, "min_field_T": 0.0005, "peak_current_A": null},
+  "counts": [7, 7, 7],
+  "fine_counts": [9, 9, 9],
+  "detect_jumps": true,
+  "effort": "standard",
+  "results": 3,
+  "seed": 0
+}
+```
+
+Only `scene` is required; the values shown are the defaults.
+
+- `search_poses` and `identical_coils` choose one of four modes, which the result names in `mode`:
+
+  | `search_poses` | `identical_coils` | `mode` | What is searched |
+  |---|---|---|---|
+  | false | true | `size` | One winding shape for all coils of the scene, where they stand |
+  | false | false | `size_each` | A shape for each set of coils that the layout's own symmetry maps onto each other (for each coil if it has none) |
+  | true | true | `layout_then_size` | First the places, for the least worst-case power with coils of the scene's first shape; then one shape for the coils of each layout found, and of the scene's own layout if it has `coil_count` coils arranged with `symmetry` |
+  | true | false | `joint` | The two steps of `layout_then_size`; then a shape per symmetry set on each layout, starting from the one shape found for it; then places and shapes as one search that starts from all of these designs. They are scored beside what it finds, so it returns nothing worse than they are. The longest of the four |
+
+- A layout that is kept is kept as lines: each coil stays on the line from the centre of the workspace
+  through its own centre, with its axis and its standoff from the coil keep-out, and moves along that line
+  as its size changes. A layout that is searched is described by `coil_count` (`null`: as many as the scene
+  has), `symmetry`, `on_axis`, `openings`, `min_gap_m`, `max_standoff_m` and `max_tilt_rad`, as in the layout
+  search. The scene's coils and the presets with that many coils are among the layouts it starts from.
+- `inner_radius_m`, `build_m` (outer radius minus inner radius) and `length_m` are the ranges of a winding's
+  section. A range of one value keeps that dimension. Every coil tried is wound by the rule of the winding
+  spec with the most turns of one wire (`wire`, `max_fill`) that the limits allow.
+- `power_budget_W` bounds the power of the hold at its worst node, in the warm copper: each coil at the
+  steady temperature it reaches in that hold. `null`: no budget.
+- The heat limit of `heat` always applies: every coil is wound so that the continuous current of the drivers
+  is its heat limit.
+- `max_current_A` is the most a driver channel gives. Holds are kept within `max_current_A / peak_ratio`,
+  and the force reserve is taken within `max_current_A`. `max_voltage_V` is the most steady voltage across a
+  coil at its heat limit carrying the largest current. Either left `null` is free: each design then says
+  what it needs. With the current free, a design is wound so that its most loaded coil takes
+  `max_voltage_V` at the largest current, or 12 V (`nominal_coil_voltage_V` of `GET /api/model`) if that is
+  free too.
+- `reference_limits` are the limits the scene's own coils are held within for the comparison when no
+  current limit is given. With one, they are held within it like the designs.
+- `counts` is the lattice the designs are searched on and `fine_counts` a finer one they are scored on
+  again; `null` is no check. Both default finer than in the layout search, and the check is ranked on
+  (`check_short` below): the smallest coils only just hold the positions sampled, and on a coarse lattice
+  the ball is then not held in bands between them.
+- `reserve_requirement`, `detect_jumps`, `effort` and its overrides, `results` and `seed` are as in the
+  layout search. The searches over sizes alone use less than the effort asked for, since they have few
+  variables.
+
+A request is refused with 422 if the scene has no coils and the layout is to be kept, a coil sits at the
+centre of the workspace, a range runs the wrong way or no dimension has a range, the coil count does not
+divide into the symmetry's sets, or the workspace leaves the ball no room.
+
+`guided_progress` of the status has `mode`, `phase` of `phases` (from 1), `phase_key` (`layout`, `size`,
+`joint` or `score`), `phase_fraction`, and `stage`, `fraction`, `evaluations`, `island` of `islands`,
+`generation` of `generations` as the layout search; `fraction` runs from 0 to 1 over the whole job and
+never decreases. The phases are `size`, `score` for the two modes that keep the layout; `layout`, `size`,
+`score` for `layout_then_size`; and `layout`, `size`, `joint`, `score` for `joint`, whose `size` phase sizes
+each layout twice (one shape, then a shape per set). `best` is the search's bound on its best design so far: `meets` (`all`, or
+what it misses first: `reserve_short`, `over_budget`, `over_current`, `no_balance`, `collides`,
+`not_placed`), `volume_m3`, `supply_power_W`, `continuous_current_A`, `n_held` of `n_positions`,
+`worst_peak_A`; `best_scene` is that design as a scene.
+
+`guided_result` has `mode`, `layouts`, best first, the `reference` (the scene's own coils as they are
+wound; `null` if it has none), the `symmetry` of the layouts and the number of sizes a design has
+(`shape_count`), and the settings they were scored with. Each design, and the reference, has:
+
+| Key | Meaning |
+|---|---|
+| `scene` | The design as a scene document: the request's workspace and ball, and the coils. A kept layout keeps the names and the order of the scene's coils |
+| `limits` | The current limits it is wound for and held within: the continuous current of the drivers as `max_current_A`, their largest as `peak_current_A` |
+| `scorecard`, `fine` | The scorecard of `scene` within `limits`, as `POST /api/compute/hold-map` returns it with the same settings, and the one on `fine_counts` |
+| `meets` | What it is ranked on first. `all`: held at every node, with the reserve, within the budget, and at every node of `fine_counts` if there is a check; `reserve_short`: without the reserve somewhere; `over_budget`: held everywhere but over the budget; `check_short`: held at every node of `counts` and not at every node of `fine_counts`; `not_covered`: not held at every node of `counts` |
+| `volume_m3`, `copper_mass_kg` | Winding volume of all coils, what it is ranked on next, and their copper |
+| `supply_power_W`, `within_budget` | Worst-case power over the held nodes in the warm copper (`null` if it holds nowhere), and whether that is within the budget (`null` without a budget) |
+| `hold_current_A`, `peak_voltage_V` | The largest current a coil carries in a hold, and the steady voltage a channel must give at the largest current |
+| `winding` | The winding spec of its coils and the driver requirements, as `POST /api/winding/spec` returns them |
+| `clearance`, `beats_reference` | Designs only: as for the layout search; a design ranks before the reference on `meets`, then on volume |
+
+Cancelling keeps the last progress with the best design so far, as for the layout search.
 
 ## Configuration
 

@@ -65,6 +65,12 @@ class ModelInfo(WireModel):
         description="What is assumed when a coil temperature, a winding spec or a search over winding shapes "
                     "is shown")
     winding_statement: str
+    guided_assumptions: list[AssumptionInfo] = Field(
+        description="What is assumed, on top of those of the search and the windings, when a guided design is run")
+    guided_statement: str
+    nominal_coil_voltage_V: float = Field(
+        description="Steady voltage across a coil at its heat limit and largest current that a guided design "
+                    "winds for when neither a current nor a voltage limit is given")
     default_heat: HeatModel
     copper_temperature_coefficient_per_K: float = Field(
         description="Relative rise of the copper's resistance per kelvin, at 20 °C")

@@ -171,6 +171,7 @@ test("a search over the shape of the winding with the layout, and the spec of wh
   await id(page, "preset-select").selectOption("six-coil-cube");
   await id(page, "slice-visible").uncheck();
   await id(page, "optimise-toggle").click();
+  await id(page, "optimise-goal-layout").click();
   await id(page, "optimise-count").selectOption("6");
   await id(page, "optimise-nodes").selectOption("3");
   await id(page, "optimise-fine").uncheck();

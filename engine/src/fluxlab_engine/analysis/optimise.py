@@ -41,6 +41,17 @@ all of them the layouts that meet everything. Within the last three tiers
 the score is the worst-case power in watts, as in the ranking, plus a
 little of the mean power to break ties and, in the two tiers that miss a
 limit, a term that grows with how far the peak currents are over it.
+
+A second goal (ADR 0007): the least volume of the windings. The tiers are
+the same with one more, a design whose worst-case power is over the watt
+budget, between the one over the current limit and the one short of the
+reserve. A design that meets everything scores its volume; one that does
+not scores how far it is from the limit it misses, and nothing else, so
+that the search first gets inside the limits and then shrinks the coils
+along them. The power held against the budget is the power in the warm
+copper, each coil at the temperature it settles at (`thermal.warm_power`).
+Where the drivers' currents are not given but follow from the design
+(`DesignSpace.drive`), every design is held against its own current limit.
 """
 
 from __future__ import annotations
@@ -57,24 +68,26 @@ from scipy.optimize import differential_evolution, linear_sum_assignment, minimi
 
 from fluxlab_engine.analysis.basis import compute_basis
 from fluxlab_engine.analysis.copper import winding_copper
-from fluxlab_engine.analysis.design import DesignSpace
+from fluxlab_engine.analysis.design import DesignSpace, coils_volume
 from fluxlab_engine.analysis.hold import HoldLimits, reserve_directions
 from fluxlab_engine.analysis.holdmap import (
     DEFAULT_MAP_RESERVE_COUNT,
     DEFAULT_RESERVE_REQUIREMENT,
+    HoldMap,
     Scorecard,
     hold_map,
 )
 from fluxlab_engine.analysis.layout import LayoutCheck, LayoutSpace
 from fluxlab_engine.analysis.quickhold import FEASIBLE, NO_BALANCE, quick_hold_from_basis
 from fluxlab_engine.analysis.region import region_grid
-from fluxlab_engine.analysis.thermal import HeatModel
+from fluxlab_engine.analysis.thermal import HeatModel, surface_area, warm_power
 from fluxlab_engine.model.coil import CircularCoil
 from fluxlab_engine.model.scene import Workspace
 from fluxlab_engine.model.target import MagneticSphere
 
 #: Scores at and above these mark what keeps a layout from being a candidate.
 SCORE_SHORT_OF_RESERVE = 1e5
+SCORE_OVER_BUDGET = 5e5  # goal "volume" only
 SCORE_OVER_CURRENT = 1e6
 SCORE_NO_BALANCE = 2e6
 SCORE_COLLIDES = 3e6
@@ -88,7 +101,16 @@ _POWER_CAP = 5e4  # [W] the largest worst-case power the score tells apart
 # that holds everywhere without it. They draw the search towards the layouts that meet the limits.
 _OVER_SHARE = 10.0
 _SHORT_SHARE = 100.0
-LEVEL = 1e-3  # two worst-case powers closer than this, relatively, are level
+# Goal "volume": the score of a design that meets everything is its volume in units of 10 cm^3,
+# and one unit of mean relative excess over a limit weighs this much in a tier that misses it.
+_VOLUME_SCALE = 1e5
+_MISS_SHARE = 1e3
+_BUDGET_SLACK = 1e-9  # a power within rounding of the budget meets it
+_TIE_SHARE = 0.01  # of the volume's score, added to the score of a design that misses something
+GOALS = ("power", "volume")
+#: What a result meets, best first: the names of the first part of `result_key`.
+MEETS = ("all", "reserve_short", "over_budget", "check_short", "not_covered")
+LEVEL = 1e-3  # two worst-case powers, or two volumes, closer than this, relatively, are level
 #: Mean distance [m] between the matched coils of two layouts below which they count as one.
 DISTINCT_DISTANCE = 0.010
 _POLL_SECONDS = 0.1
@@ -121,9 +143,21 @@ class SearchSettings:
     results: int = 3
     seed: int = 0
     workers: int = 0  # processes that evaluate layouts; 0: in this process
-    heat: HeatModel = HeatModel()  # for the coil temperatures of the scorecards; it does not steer the search
+    # For the coil temperatures of the scorecards and the warm power of the watt budget. It does
+    # not steer a search for the least power.
+    heat: HeatModel = HeatModel()
+    goal: str = "power"  # "power": least worst-case power; "volume": least volume of the windings (ADR 0007)
+    # [W] goal "volume": the worst-case power of the hold in the warm copper stays within it; None: no budget
+    power_budget: float | None = None
 
     def __post_init__(self) -> None:
+        if self.goal not in GOALS:
+            raise ValueError(f"unknown goal {self.goal!r}; expected one of {', '.join(GOALS)}")
+        if self.power_budget is not None:
+            if self.goal != "volume":
+                raise ValueError("a watt budget goes with the goal of least volume")
+            if not (math.isfinite(self.power_budget) and self.power_budget > 0):
+                raise ValueError("the watt budget must be > 0")
         if len(self.counts) != 3 or min(self.counts) < 1:
             raise ValueError("the lattice has three counts >= 1")
         if self.fine_counts is not None and (len(self.fine_counts) != 3 or min(self.fine_counts) < 1):
@@ -157,6 +191,11 @@ class LayoutEstimate:
     worst_peak: float  # [A]; over the limit, an estimate of the current limit the layout would need
     n_reserve_checked: int  # positions at which the reserve was checked; 0 if the layout does not hold everywhere
     n_reserve_short: int  # of those, positions where the reserve was not found in some direction
+    volume: float = math.nan  # [m^3] of the windings; NaN if the layout is not placed
+    # [W] worst-case power of the hold in the warm copper, over the positions held; NaN if none is, inf
+    # if a coil has no steady temperature at one
+    supply_power: float = math.nan
+    max_current: float = math.nan  # [A] the current limit its holds were held against
 
     @property
     def full_coverage(self) -> bool:
@@ -196,6 +235,14 @@ class Objective:
     def __call__(self, x) -> float:
         return self.evaluate(x).score
 
+    def limits(self, x=None) -> HoldLimits:
+        """The limits the design `x` is held against: those of the settings,
+        or where the drivers' currents follow from the design, its own."""
+        space = self.space
+        if x is not None and isinstance(space, DesignSpace) and space.drive is not None:
+            return space.limits_of(x, self.settings.limits.min_field)
+        return self.settings.limits
+
     def evaluate(self, x) -> LayoutEstimate:
         nan = math.nan
         n = self.n_positions
@@ -205,12 +252,14 @@ class Objective:
         violation = self.space.violation(x)
         assert violation is not None
         if violation > 0:
-            return LayoutEstimate(SCORE_COLLIDES + 1e5 * violation, True, violation, n, 0, 0, nan, nan, nan, 0, 0)
-        return self.estimate(coils)
+            return LayoutEstimate(SCORE_COLLIDES + 1e5 * violation, True, violation, n, 0, 0, nan, nan, nan, 0, 0,
+                                  coils_volume(coils))
+        return self.estimate(coils, self.limits(x))
 
-    def estimate(self, coils: Sequence[CircularCoil]) -> LayoutEstimate:
-        """The bound for coils that are placed and do not collide."""
-        limits = self.settings.limits
+    def estimate(self, coils: Sequence[CircularCoil], limits: HoldLimits | None = None) -> LayoutEstimate:
+        """The bound for coils that are placed and do not collide, held against `limits` (default: the settings')."""
+        limits = limits or self.settings.limits
+        by_volume = self.settings.goal == "volume"
         b = np.zeros((len(coils), len(self.points), 3))
         g = np.zeros((len(coils), len(self.points), 3, 3))
         for row, coil in enumerate(coils):
@@ -230,6 +279,12 @@ class Objective:
         mean_power = float((hold.power[solved] * weight[solved]).sum() / weight[solved].sum()) if solved.any() \
             else math.nan
         worst_peak = float(hold.peak_current[solved].max()) if solved.any() else math.nan
+        volume = coils_volume(coils)
+        supply = math.nan
+        if held.any():
+            surface = np.array([surface_area(coil) for coil in coils])
+            supply = float(warm_power(hold.currents[held] ** 2 * resistance, surface, self.settings.heat)
+                           .sum(axis=1).max())
 
         def excess(peak: np.ndarray) -> np.ndarray:
             over = np.nan_to_num(peak / limits.max_current - 1.0, nan=_EXCESS_CAP)
@@ -237,16 +292,22 @@ class Objective:
 
         def scored(score: float, checked: int = 0, short: int = 0) -> LayoutEstimate:
             return LayoutEstimate(score, True, 0.0, n, n_held, n_none, worst_power, mean_power, worst_peak,
-                                  checked, short)
+                                  checked, short, volume, supply, limits.max_current)
 
         if n_none:
             return scored(SCORE_NO_BALANCE + 1e5 * n_none / n)
+        # Among designs that miss by the same, the smaller: a search on a plateau still has a slope.
+        tie = _TIE_SHARE * _VOLUME_SCALE * volume
         ranked = min(worst_power + _MEAN_SHARE * mean_power, _POWER_CAP)
         if n_held < n:
             over = float((excess(hold.peak_current) * weight * ~held).sum()) / n
-            return scored(SCORE_OVER_CURRENT + ranked + _OVER_SHARE * over)
+            return scored(SCORE_OVER_CURRENT + (_MISS_SHARE * over + tie if by_volume else ranked + _OVER_SHARE * over))
+        budget = self.settings.power_budget
+        if by_volume and budget is not None and not supply <= budget * (1 + _BUDGET_SLACK):
+            return scored(SCORE_OVER_BUDGET + _MISS_SHARE * min(supply / budget - 1.0, _EXCESS_CAP) + tie)
+        met = _VOLUME_SCALE * volume if by_volume else ranked
         if len(self.reserve_weight) == 0:
-            return scored(ranked)
+            return scored(met)
         # A net force of the required size along a direction is the hold of
         # a ball whose weight is shifted against that direction.
         w = float(np.linalg.norm(self.weight))
@@ -266,8 +327,10 @@ class Objective:
         n_short = int(self.reserve_weight[short].sum())
         if n_short:
             missing /= checked * len(self.directions)
-            return scored(SCORE_SHORT_OF_RESERVE + ranked + _SHORT_SHARE * missing, checked, n_short)
-        return scored(ranked, checked, 0)
+            return scored(SCORE_SHORT_OF_RESERVE
+                          + (_MISS_SHARE * missing + tie if by_volume else ranked + _SHORT_SHARE * missing),
+                          checked, n_short)
+        return scored(met, checked, 0)
 
 
 def design_key(card: Scorecard) -> tuple[float, float]:
@@ -319,6 +382,50 @@ def layout_distance(a: Sequence[CircularCoil], b: Sequence[CircularCoil], worksp
     return best
 
 
+def result_key(card: Scorecard, volume: float, supply_power: float, settings: SearchSettings,
+               fine: Scorecard | None = None) -> tuple[float, float]:
+    """Sort key of a scored design for the goal of `settings`, smaller is better.
+
+    Goal "power": `design_key`. Goal "volume": first what the design meets
+    (an index into `MEETS`: everything; all but the force reserve; a hold
+    everywhere, over the watt budget; a hold at every position of the
+    search's lattice but not of the finer one of the check, `fine`; not a
+    hold everywhere), then the volume of its windings.
+
+    The check counts for the volume because the least volume is found by
+    shrinking the coils until the positions sampled are only just held: a
+    position between them that is harder to hold is then not held.
+    """
+    if settings.goal != "volume":
+        met, power = design_key(card)
+        return (0.0 if met == 0 else 1.0 if met == 1 else 4.0, power)
+    budget = settings.power_budget
+    if not card.full_coverage:
+        met = 4.0
+    elif fine is not None and not fine.full_coverage:
+        met = 3.0
+    elif budget is not None and not supply_power <= budget * (1 + _BUDGET_SLACK):
+        met = 2.0
+    else:
+        met = 1.0 if card.n_reserve_short else 0.0
+    return (met, volume)
+
+
+def map_supply_power(coils: Sequence[CircularCoil], found: HoldMap, heat: HeatModel | None = None) -> float:
+    """Worst-case power [W] of the holds of a map in the warm copper: at each
+    held position every coil at the temperature it settles at with its
+    current there, summed, and the largest over the positions. NaN if no
+    position is held, infinite if a coil has no steady temperature at one."""
+    held = found.feasible.ravel()
+    used = list(found.contributing)
+    if not held.any() or not used:
+        return math.nan
+    currents = found.currents.reshape(-1, len(coils))[held][:, used]
+    resistance = np.array([winding_copper(coils[k], 0.0).resistance for k in used])
+    surface = np.array([surface_area(coils[k]) for k in used])
+    return float(warm_power(currents**2 * resistance, surface, heat or found.heat).sum(axis=1).max())
+
+
 @dataclass(frozen=True, eq=False)
 class OptimisedLayout:
     """A layout the search returns."""
@@ -329,28 +436,57 @@ class OptimisedLayout:
     scorecard: Scorecard  # of the hold map of `coils` on the search's lattice
     fine: Scorecard | None  # of the map on the finer lattice (no reserve, no jumps); None if not asked for
     check: LayoutCheck
+    limits: HoldLimits = HoldLimits()  # what its holds were held against: the settings', or its own (ADR 0007)
+    volume: float = math.nan  # [m^3] of its windings
+    supply_power: float = math.nan  # [W] `map_supply_power` of the map on the search's lattice
+    key: tuple[float, float] = (math.inf, math.inf)  # `result_key`: what it is ranked on
+
+    @property
+    def meets(self) -> str:
+        """What it meets: one of `MEETS`."""
+        return MEETS[int(self.key[0])]
+
+
+@dataclass(frozen=True, eq=False)
+class ScoredReference:
+    """The layout the results are compared with, scored like them."""
+
+    scorecard: Scorecard
+    fine: Scorecard | None
+    volume: float
+    supply_power: float
+    key: tuple[float, float]
+
+    @property
+    def meets(self) -> str:
+        return MEETS[int(self.key[0])]
 
 
 @dataclass(frozen=True, eq=False)
 class OptimiseResult:
-    """Layouts found, best first by `design_key`."""
+    """Layouts found, best first by `result_key`."""
 
     layouts: tuple[OptimisedLayout, ...]
     reference: Scorecard | None  # of the layout to compare with, on the search's lattice
     reference_fine: Scorecard | None
     evaluations: int  # layouts the search scored
     seconds: float
+    scored_reference: ScoredReference | None = None  # the reference with what it is ranked on
 
     def beats_reference(self, layout: OptimisedLayout) -> bool | None:
         """True if `layout` ranks before the reference: it meets more, or it
-        meets the same at a worst-case power lower by more than one part in
-        a thousand (the reference found again by the search does not beat
-        itself). None without a reference."""
+        meets the same at a worst-case power (goal "volume": a volume) lower
+        by more than one part in a thousand (the reference found again by
+        the search does not beat itself). None without a reference."""
         if self.reference is None:
             return None
-        met, power = design_key(layout.scorecard)
-        reference_met, reference_power = design_key(self.reference)
-        return met < reference_met or (met == reference_met and power < reference_power * (1 - LEVEL))
+        if self.scored_reference is not None:
+            met, value = layout.key
+            reference_met, reference_value = self.scored_reference.key
+        else:
+            met, value = design_key(layout.scorecard)
+            reference_met, reference_value = design_key(self.reference)
+        return met < reference_met or (met == reference_met and value < reference_value * (1 - LEVEL))
 
 
 @dataclass(frozen=True, eq=False)
@@ -367,22 +503,31 @@ class SearchProgress:
     improved: bool  # True if `best` changed since the last report
 
 
-def score_layout(coils: Sequence[CircularCoil], target: MagneticSphere, workspace: Workspace,
-                 settings: SearchSettings, fine: bool = False) -> Scorecard:
-    """The scorecard a returned layout is ranked on: the hold map of `coils`
-    on the search's lattice with the reserve and, if the settings ask for
-    them, the jumps. With `fine`, the map on the finer lattice of the
-    check, without either."""
+def score_design(coils: Sequence[CircularCoil], target: MagneticSphere, workspace: Workspace,
+                 settings: SearchSettings, fine: bool = False,
+                 limits: HoldLimits | None = None) -> tuple[Scorecard, float]:
+    """The scorecard a returned layout is ranked on, and `map_supply_power`
+    of the same map: the hold map of `coils` on the search's lattice with the
+    reserve and, if the settings ask for them, the jumps. With `fine`, the
+    map on the finer lattice of the check, without either. `limits` are
+    those of the settings unless given."""
+    limits = limits or settings.limits
     if fine:
         assert settings.fine_counts is not None
         grid = region_grid(workspace, target.radius, settings.fine_counts)
-        found = hold_map(coils, target, grid, settings.limits, detect_jumps=False, heat=settings.heat)
+        found = hold_map(coils, target, grid, limits, detect_jumps=False, heat=settings.heat)
     else:
         grid = region_grid(workspace, target.radius, settings.counts)
-        found = hold_map(coils, target, grid, settings.limits, reserve=settings.reserve_requirement > 0,
+        found = hold_map(coils, target, grid, limits, reserve=settings.reserve_requirement > 0,
                          reserve_count=DEFAULT_MAP_RESERVE_COUNT, reserve_stride=settings.reserve_stride,
                          detect_jumps=settings.detect_jumps, heat=settings.heat)
-    return found.scorecard(settings.reserve_requirement)
+    return found.scorecard(settings.reserve_requirement), map_supply_power(coils, found, settings.heat)
+
+
+def score_layout(coils: Sequence[CircularCoil], target: MagneticSphere, workspace: Workspace,
+                 settings: SearchSettings, fine: bool = False) -> Scorecard:
+    """The scorecard of `score_design`."""
+    return score_design(coils, target, workspace, settings, fine)[0]
 
 
 # What a worker process holds: the objective of the search it belongs to.
@@ -417,10 +562,198 @@ def _polish_task(args: tuple[np.ndarray, int]) -> tuple[np.ndarray, float, int]:
     return _polish(_objective, *args)
 
 
-def _card_task(args: tuple[tuple[CircularCoil, ...], bool]) -> Scorecard:
+#: A layout to score: its coils, whether on the finer lattice, and the limits it is held against.
+_CardJob = tuple[tuple[CircularCoil, ...], bool, HoldLimits]
+
+
+def _card_task(args: _CardJob) -> tuple[Scorecard, float]:
     assert _objective is not None
-    coils, fine = args
-    return score_layout(coils, _objective.target, _objective.space.workspace, _objective.settings, fine)
+    coils, fine, limits = args
+    return score_design(coils, _objective.target, _objective.space.workspace, _objective.settings, fine, limits)
+
+
+class _Crew:
+    """The processes that do the work of one objective, or none: then the
+    work is done here. Polls `should_stop` and abandons the work with
+    `OptimiseCancelled`."""
+
+    def __init__(self, objective: Objective, should_stop: Callable[[], bool] | None = None) -> None:
+        self.objective, self.should_stop = objective, should_stop
+        self.pool = None
+        if objective.settings.workers > 0:
+            # Fresh interpreters: the caller may be a server with threads, which a fork would copy half of.
+            self.pool = multiprocessing.get_context("spawn").Pool(
+                objective.settings.workers, _start_worker, (objective.space, objective.target, objective.settings))
+
+    def stop(self) -> None:
+        if self.should_stop is not None and self.should_stop():
+            raise OptimiseCancelled
+
+    def run(self, task: Callable, here: Callable, items: list, each: Callable[[int], None] | None = None) -> list:
+        """`task` of every item in the workers, or `here` of it in this process, in order."""
+        self.stop()
+        if self.pool is None:
+            out = []
+            for k, item in enumerate(items):
+                out.append(here(item))
+                self.stop()
+                if each is not None:
+                    each(k + 1)
+            return out
+        pending = [self.pool.apply_async(task, (item,)) for item in items]
+        reported = 0
+        while True:
+            done = sum(result.ready() for result in pending)
+            if each is not None and done > reported:
+                reported = done
+                each(done)
+            if done == len(pending):
+                return [result.get() for result in pending]
+            self.stop()
+            time.sleep(_POLL_SECONDS)
+
+    def cards(self, jobs: list[_CardJob], each: Callable[[int], None] | None = None) -> list[tuple[Scorecard, float]]:
+        """`score_design` of every job."""
+        objective = self.objective
+        return self.run(_card_task, lambda job: score_design(job[0], objective.target, objective.space.workspace,
+                                                              objective.settings, job[1], job[2]), jobs, each)
+
+    def close(self, abandon: bool = False) -> None:
+        if self.pool is None:
+            return
+        if abandon:
+            self.pool.terminate()
+        else:
+            self.pool.close()
+        self.pool.join()
+        self.pool = None
+
+
+@dataclass(frozen=True, eq=False)
+class Candidate:
+    """A design a search ends on, before it is scored with the hold map."""
+
+    x: np.ndarray  # its variables in the search's space
+    coils: tuple[CircularCoil, ...]  # placed by the engine's own measure of the clearances
+    score: float  # the search's score of it
+
+
+def search_designs(crew: _Crew, *, seeds: Sequence[Sequence[CircularCoil]] = (),
+                   progress: Callable[[SearchProgress], None] | None = None) -> tuple[list[Candidate], int]:
+    """The global search and the polish of `optimise_layout` for the
+    objective of `crew`: the distinct designs it ends on, best first by the
+    search's score, and the number of designs scored. `progress` gets
+    fractions from 0 to 1 over this part alone."""
+    objective = crew.objective
+    space, settings = objective.space, objective.settings
+    lower, upper = space.bounds
+    evaluations = 0
+    archive: list[tuple[float, np.ndarray]] = []
+    best_score = math.inf
+    best_x: np.ndarray | None = None
+    best_estimate: LayoutEstimate | None = None
+    best_coils: tuple[CircularCoil, ...] | None = None
+    reported_score = math.inf
+    reported_fraction = 0.0
+    searching = 8 / 9 if settings.generations else 0.0
+    total_generations = settings.islands * (settings.generations + 1)
+
+    def report(stage: str, fraction: float, island: int = 0, generation: int = 0) -> None:
+        nonlocal best_estimate, best_coils, reported_score, reported_fraction
+        if progress is None:
+            return
+        reported_fraction = min(max(fraction, reported_fraction), 1.0)
+        improved = best_x is not None and best_score < reported_score
+        if improved:
+            assert best_x is not None
+            best_estimate, best_coils = objective.evaluate(best_x), space.decode(best_x)
+            reported_score = best_score
+        progress(SearchProgress(stage, reported_fraction, evaluations, island, generation,
+                                best_estimate, best_coils, improved))
+
+    def note(xs: list[np.ndarray], scores: list[float]) -> None:
+        nonlocal evaluations, best_score, best_x
+        evaluations += len(xs)
+        for x, score in zip(xs, scores, strict=True):
+            archive.append((score, x))
+            if score < best_score:
+                best_score, best_x = score, x
+
+    encoded = [x for x in (space.encode(coils) for coils in seeds) if x is not None]
+
+    def mapper(_, candidates) -> list[float]:
+        xs = [np.array(x, dtype=float) for x in candidates]
+        scores = [float(score) for score in crew.run(_score_task, objective, xs)]
+        note(xs, scores)
+        return scores
+
+    def search(island: int) -> None:
+        rng = np.random.default_rng([settings.seed, island])
+        population = rng.uniform(lower, upper, size=(settings.population, space.size))
+        if island == 0:
+            for k, x in enumerate(encoded[:settings.population]):
+                population[k] = x
+        generation = 0
+
+        # SciPy passes the state of the search only to a callback with exactly this parameter.
+        def each_generation(intermediate_result=None) -> None:
+            nonlocal generation
+            done = island * (settings.generations + 1) + generation + 1
+            report("search", searching * done / total_generations, island + 1, generation)
+            generation += 1
+
+        _evolve(objective, list(zip(lower, upper, strict=True)), maxiter=settings.generations, init=population,
+                tol=0.0, atol=0.0, rng=rng, polish=False, updating="deferred", workers=mapper,
+                callback=each_generation)
+        if generation <= settings.generations:
+            # The last generation, or the only one: SciPy does not call back after it.
+            generation = settings.generations
+            each_generation()
+
+    for island in range(settings.islands):
+        search(island)
+
+    # The best layouts that are not each other, best first.
+    archive.sort(key=lambda entry: entry[0])
+    chosen: list[tuple[float, np.ndarray, tuple[CircularCoil, ...]]] = []
+    for score, x in archive:
+        if len(chosen) >= settings.results or score >= SCORE_COLLIDES:
+            break
+        coils = space.decode(x)
+        assert coils is not None
+        if all(layout_distance(coils, other, space.workspace) >= DISTINCT_DISTANCE for _, _, other in chosen):
+            chosen.append((score, x, coils))
+    if not chosen:
+        raise ValueError(
+            "the search found no layout whose coils are clear of each other and of the access openings; "
+            "use fewer or smaller coils, a larger standoff, or smaller openings")
+
+    def polishing(done: int) -> None:
+        report("polish", searching + (1 - searching) * done / len(chosen))
+
+    report("polish", searching)
+    polished = crew.run(_polish_task, lambda args: _polish(objective, *args),
+                        [(x, settings.polish_evaluations) for _, x, _ in chosen], polishing)
+    kept: list[Candidate] = []
+    for x, score, count in sorted(polished, key=lambda entry: entry[1]):
+        note([x], [score])
+        evaluations += count - 1
+        coils = space.decode(x, exact=True)
+        assert coils is not None
+        if all(layout_distance(coils, other.coils, space.workspace) >= DISTINCT_DISTANCE for other in kept):
+            kept.append(Candidate(x, coils, score))
+    report("polish", 1.0)  # with what the polish improved
+    return kept, evaluations
+
+
+def scored_reference(crew: _Crew, reference: Sequence[CircularCoil], cards: list[tuple[Scorecard, float]],
+                     ) -> ScoredReference:
+    """The reference from its cards: on the search's lattice and, if there is one, on the finer."""
+    settings = crew.objective.settings
+    card, supply = cards[0]
+    fine = cards[1][0] if len(cards) > 1 else None
+    volume = coils_volume(reference)
+    return ScoredReference(card, fine, volume, supply, result_key(card, volume, supply, settings, fine))
 
 
 def optimise_layout(space: LayoutSpace | DesignSpace, target: MagneticSphere, settings: SearchSettings | None = None, *,
@@ -448,178 +781,62 @@ def optimise_layout(space: LayoutSpace | DesignSpace, target: MagneticSphere, se
     whatever the number of workers.
     """
     settings = settings or SearchSettings()
-    if isinstance(space, DesignSpace) and (
+    if isinstance(space, DesignSpace) and space.drive is None and (
             settings.limits.max_current != space.rule.continuous_current
             or settings.limits.reserve_current != space.rule.peak):
         raise ValueError("the current limits of the search are not those the coils are wound for")
     started = time.perf_counter()
     objective = Objective(space, target, settings)
-    lower, upper = space.bounds
-    pool = None
-    if settings.workers > 0:
-        # Fresh interpreters: the caller may be a server with threads, which a fork would copy half of.
-        pool = multiprocessing.get_context("spawn").Pool(settings.workers, _start_worker, (space, target, settings))
+    crew = _Crew(objective, should_stop)
+    share = 0.9  # of the whole that is the search and the polish; the rest is the scorecards
+    last: SearchProgress | None = None
 
-    def stop() -> None:
-        if should_stop is not None and should_stop():
-            raise OptimiseCancelled
-
-    def run(task: Callable, items: list, each: Callable[[int], None] | None = None) -> list:
-        """`task` of every item, in the workers if there are any, in order."""
-        stop()
-        if pool is None:
-            out = []
-            for k, item in enumerate(items):
-                out.append(task(item))
-                stop()
-                if each is not None:
-                    each(k + 1)
-            return out
-        pending = [pool.apply_async(task, (item,)) for item in items]
-        reported = 0
-        while True:
-            done = sum(result.ready() for result in pending)
-            if each is not None and done > reported:
-                reported = done
-                each(done)
-            if done == len(pending):
-                return [result.get() for result in pending]
-            stop()
-            time.sleep(_POLL_SECONDS)
-
-    evaluations = 0
-    archive: list[tuple[float, np.ndarray]] = []
-    best_score = math.inf
-    best_x: np.ndarray | None = None
-    best_estimate: LayoutEstimate | None = None
-    best_coils: tuple[CircularCoil, ...] | None = None
-    reported_score = math.inf
-    reported_fraction = 0.0
-    searching = 0.8 if settings.generations else 0.0
-    total_generations = settings.islands * (settings.generations + 1)
-
-    def report(stage: str, fraction: float, island: int = 0, generation: int = 0) -> None:
-        nonlocal best_estimate, best_coils, reported_score, reported_fraction
-        if progress is None:
-            return
-        reported_fraction = min(max(fraction, reported_fraction), 1.0)
-        improved = best_x is not None and best_score < reported_score
-        if improved:
-            assert best_x is not None
-            best_estimate, best_coils = objective.evaluate(best_x), space.decode(best_x)
-            reported_score = best_score
-        progress(SearchProgress(stage, reported_fraction, evaluations, island, generation,
-                                best_estimate, best_coils, improved))
-
-    def note(xs: list[np.ndarray], scores: list[float]) -> None:
-        nonlocal evaluations, best_score, best_x
-        evaluations += len(xs)
-        for x, score in zip(xs, scores, strict=True):
-            archive.append((score, x))
-            if score < best_score:
-                best_score, best_x = score, x
+    def searching(at: SearchProgress) -> None:
+        nonlocal last
+        last = replace(at, fraction=share * at.fraction)
+        if progress is not None:
+            progress(last)
 
     try:
-        encoded = [x for x in (space.encode(coils) for coils in seeds) if x is not None]
-
-        def mapper(_, candidates) -> list[float]:
-            xs = [np.array(x, dtype=float) for x in candidates]
-            scores = [float(score) for score in run(_score_task if pool is not None else objective, xs)]
-            note(xs, scores)
-            return scores
-
-        def search(island: int) -> None:
-            rng = np.random.default_rng([settings.seed, island])
-            population = rng.uniform(lower, upper, size=(settings.population, space.size))
-            if island == 0:
-                for k, x in enumerate(encoded[:settings.population]):
-                    population[k] = x
-            generation = 0
-
-            # SciPy passes the state of the search only to a callback with exactly this parameter.
-            def each_generation(intermediate_result=None) -> None:
-                nonlocal generation
-                done = island * (settings.generations + 1) + generation + 1
-                report("search", searching * done / total_generations, island + 1, generation)
-                generation += 1
-
-            _evolve(objective, list(zip(lower, upper, strict=True)), maxiter=settings.generations, init=population,
-                    tol=0.0, atol=0.0, rng=rng, polish=False, updating="deferred", workers=mapper,
-                    callback=each_generation)
-            if generation <= settings.generations:
-                # The last generation, or the only one: SciPy does not call back after it.
-                generation = settings.generations
-                each_generation()
-
-        for island in range(settings.islands):
-            search(island)
-
-        # The best layouts that are not each other, best first.
-        archive.sort(key=lambda entry: entry[0])
-        chosen: list[tuple[float, np.ndarray, tuple[CircularCoil, ...]]] = []
-        for score, x in archive:
-            if len(chosen) >= settings.results or score >= SCORE_COLLIDES:
-                break
-            coils = space.decode(x)
-            assert coils is not None
-            if all(layout_distance(coils, other, space.workspace) >= DISTINCT_DISTANCE for _, _, other in chosen):
-                chosen.append((score, x, coils))
-        if not chosen:
-            raise ValueError(
-                "the search found no layout whose coils are clear of each other and of the access openings; "
-                "use fewer or smaller coils, a larger standoff, or smaller openings")
-
-        def polishing(done: int) -> None:
-            report("polish", searching + 0.1 * done / len(chosen))
-
-        report("polish", searching)
-        polished = run(_polish_task if pool is not None else lambda args: _polish(objective, *args),
-                       [(x, settings.polish_evaluations) for _, x, _ in chosen], polishing)
-        kept: list[tuple[np.ndarray, tuple[CircularCoil, ...]]] = []
-        for x, score, count in sorted(polished, key=lambda entry: entry[1]):
-            note([x], [score])
-            evaluations += count - 1
-            coils = space.decode(x, exact=True)
-            assert coils is not None
-            if all(layout_distance(coils, other, space.workspace) >= DISTINCT_DISTANCE for _, other in kept):
-                kept.append((x, coils))
+        kept, evaluations = search_designs(crew, seeds=seeds, progress=searching)
 
         # The scorecards: of each layout and of the reference, on the search's lattice and on the finer one.
-        jobs: list[tuple[tuple[CircularCoil, ...], bool]] = [(coils, False) for _, coils in kept]
+        limits = [objective.limits(candidate.x) for candidate in kept]
+        jobs: list[_CardJob] = [(candidate.coils, False, at) for candidate, at in zip(kept, limits, strict=True)]
         if settings.fine_counts is not None:
-            jobs += [(coils, True) for _, coils in kept]
+            jobs += [(candidate.coils, True, at) for candidate, at in zip(kept, limits, strict=True)]
+        ahead = len(jobs)
         if reference is not None:
-            jobs.append((tuple(reference), False))
+            jobs.append((tuple(reference), False, settings.limits))
             if settings.fine_counts is not None:
-                jobs.append((tuple(reference), True))
+                jobs.append((tuple(reference), True, settings.limits))
 
         def scoring(done: int) -> None:
-            report("score", searching + 0.1 + (0.9 - searching) * done / len(jobs))
+            if progress is not None:
+                best, coils = (last.best, last.coils) if last is not None else (None, None)
+                progress(SearchProgress("score", share + (1 - share) * done / len(jobs), evaluations, 0, 0,
+                                        best, coils, False))
 
-        report("score", searching + 0.1)
-        if pool is not None:
-            cards = run(_card_task, jobs, scoring)
-        else:
-            cards = run(lambda job: score_layout(job[0], target, space.workspace, settings, job[1]), jobs, scoring)
+        scoring(0)
+        cards = crew.cards(jobs, scoring)
     except BaseException:
-        if pool is not None:
-            pool.terminate()
-            pool.join()
+        crew.close(abandon=True)
         raise
-    if pool is not None:
-        pool.close()
-        pool.join()
+    crew.close()
 
-    by_job = dict(zip(((id(coils), fine) for coils, fine in jobs), cards, strict=True))
-    layouts = [OptimisedLayout(coils, x, objective.estimate(coils), by_job[(id(coils), False)],
-                               by_job.get((id(coils), True)), space.check(coils)) for x, coils in kept]
-    layouts.sort(key=lambda layout: design_key(layout.scorecard))
-    reference_card = reference_fine = None
-    if reference is not None:
-        reference_fine = cards[-1] if settings.fine_counts is not None else None
-        reference_card = cards[-2] if settings.fine_counts is not None else cards[-1]
-    return OptimiseResult(tuple(layouts), reference_card, reference_fine, evaluations,
-                          time.perf_counter() - started)
+    layouts = []
+    for k, (candidate, at) in enumerate(zip(kept, limits, strict=True)):
+        card, supply = cards[k]
+        fine = cards[len(kept) + k][0] if settings.fine_counts is not None else None
+        volume = coils_volume(candidate.coils)
+        layouts.append(OptimisedLayout(
+            candidate.coils, candidate.x, objective.estimate(candidate.coils, at), card, fine,
+            space.check(candidate.coils), at, volume, supply, result_key(card, volume, supply, settings, fine)))
+    layouts.sort(key=lambda layout: layout.key)
+    compared = None if reference is None else scored_reference(crew, reference, cards[ahead:])
+    return OptimiseResult(tuple(layouts), None if compared is None else compared.scorecard,
+                          None if compared is None else compared.fine, evaluations,
+                          time.perf_counter() - started, compared)
 
 
 def with_workers(settings: SearchSettings, workers: int) -> SearchSettings:

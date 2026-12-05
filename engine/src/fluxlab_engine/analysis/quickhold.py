@@ -416,9 +416,17 @@ def quick_hold_from_basis(b: np.ndarray, g: np.ndarray, resistance: np.ndarray, 
         own = b / np.maximum(np.linalg.norm(b, axis=2, keepdims=True), 1e-300)
         own = np.where(own[:, :, 2:3] < 0, -own, own)
         spread = np.arange(len(_SEARCH_DIRECTIONS), len(_SEARCH_DIRECTIONS) + len(_SPREAD_DIRECTIONS))
+        # And the direction of the force asked for. Where the layout's
+        # symmetry leaves every coil's gradient diagonal in the same axes
+        # (the centre of a cube of coils), a ball held along a direction
+        # can be pushed only along it or within a mirror plane, so that a
+        # force off the vertical has no balance along any fixed direction
+        # but this one and those of its plane.
+        along = ball.target if ball.target[2] >= 0 else -ball.target
         scan = np.concatenate([
             np.broadcast_to(_SEARCH_DIRECTIONS, (count, *_SEARCH_DIRECTIONS.shape)),
-            np.broadcast_to(_SPREAD_DIRECTIONS, (count, *_SPREAD_DIRECTIONS.shape)), own], axis=1)
+            np.broadcast_to(_SPREAD_DIRECTIONS, (count, *_SPREAD_DIRECTIONS.shape)),
+            np.broadcast_to(along, (count, 1, 3)), own], axis=1)
         per_node = scan.shape[1]
         nodes = np.repeat(np.arange(count), per_node)
         batch = _directed(b[nodes], g[nodes], scan.reshape(-1, 3), ball)

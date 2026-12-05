@@ -28,7 +28,14 @@ balance the ball at a position, with numbers that can be checked.
 - Score a layout: the hold is solved over the whole region the ball's centre may occupy, and the scorecard
   gives the worst and the median of those quantities. It is recomputed when a coil is moved, and a kept
   scorecard of one layout can be compared with another's.
-- Search for a layout: "Optimise" looks for placements of six, eight or another number of coils that hold
+- Find the smallest coils: "Optimise" opens on a guided design. For the scene's workspace, ball and coils it
+  looks for the coils of least winding volume (least copper) that hold the ball everywhere, within a watt
+  budget, the heat limit of the coil model and, if given, a current and a voltage limit of the drivers; a
+  limit left empty is free, and each design then says what current and voltage it needs. Two switches say
+  what may change: whether the coil poses are searched, and whether the coils are identical or sized one by
+  one. A banner across the top shows the phase, the percent and the best design so far, with Cancel.
+  Nothing changes the scene until a design is applied, and an applied design can be taken back.
+- Search for a layout: the second goal of "Optimise" looks for placements of six, eight or another number of coils that hold
   the ball everywhere in that region within the current limit, with a force reserve, at the least
   worst-case power. It runs in the background, shows the best layout so far, can be cancelled, and returns
   several different layouts beside the six-coil cube, each of which opens as a scene to edit.
@@ -134,9 +141,53 @@ change; 5 × 5 × 5 is the default. The worst case is set by a few positions at 
 changes with the lattice, so compare layouts on the same one. The coloured dots in the 3D view are the
 scored positions; click one to put the ball there.
 
+### Find the smallest coils (guided design)
+
+1. Load a layout to start from, for example the six-coil cube, and press "Optimise" in the toolbar. The
+   panel opens on "Smallest coils". "What is held" reads the workspace, the ball (the default ball if the
+   scene has none) and the coils from the scene.
+2. "What may change" has two switches, and the card under them names the mode they give:
+
+   | | Identical coils | Per-coil sizes |
+   |---|---|---|
+   | Search coil poses off | Coil sizing on the current layout | Per-coil sizing on the current layout |
+   | Search coil poses on | Layout search, then coil sizing | Joint layout & coil sizing |
+
+   With the poses off, every coil stays on its line from the centre of the workspace, with its direction
+   and its gap to the keep-out, and moves along that line as its size changes. "Per-coil sizes" gives one
+   size to each set of coils that are mirror images or turns of each other. The joint search runs the
+   two-step search first, sizes each layout found per set, and then treats places and sizes as one
+   problem starting from those designs. It returns nothing worse than the two steps and runs about twice
+   as long; the card says so.
+3. "Coil sizes to choose from" are the ranges of the bore, the radial build and the length. "Limits" are
+   the watt budget (100 W; empty for none), the heat limit, and a current and a voltage limit of the
+   drivers, each empty for free, and the force reserve. "Search" has the effort and the lattice: the
+   designs are searched on 7 × 7 × 7 positions and checked on 9 × 9 × 9. A design that holds on the first
+   and not on the second is listed as "does not hold between the positions searched", after those that
+   hold on both.
+4. Press "Start design". A banner under the toolbar shows that it runs, the mode, "Phase 1 of 2 · Coil
+   sizing" with a progress bar and the percent, the best design so far (volume, power against the budget,
+   current) and "Cancel". It stays while the panel is closed and after a reload. The status bar goes on
+   reporting the ordinary computing of the scene. The scene is not changed and stays editable.
+5. When it ends, the panel lists the designs found beside the scene as it is: what each meets, winding
+   volume, copper, worst-case power in the warm copper, hottest coil, positions held, reserve, the current
+   and voltage its drivers must give, turns, wire and size. "apply" makes a design the scene, with the
+   limits it was wound for, scored beside the scene it replaces; "Restore previous scene", in the banner
+   and under the table, puts the scene back as it was.
+
+What to expect (default ball and workspace, 100 W, current and voltage free, four cores): eight coils
+with "Joint layout & coil sizing" at quick effort end after 11 minutes with a design that meets
+everything, 4207 cm³ of winding and 22.6 kg of copper on drivers of 3.24 A continuous and 4.86 A peak at
+11.7 V. Six coils the same way end after 8 minutes with 1731 cm³ that hold all 343 positions searched
+and 713 of the 729 of the check. The six-coil cube sized in place ends after 2 minutes four positions
+short. A design of least volume has no margin, so the check often fails; the summary says by how much.
+The measurements are in [ADR 0007](docs/decisions/0007-guided-design.md).
+
+The same from a script: `uv run python engine/scripts/guided_study.py --preset six --mode size`.
+
 ### Search for a layout
 
-1. Press "Optimise" in the toolbar. The panel asks for the number of coils (8), a symmetry (a quarter turn
+1. Press "Optimise" in the toolbar and choose "Least hold power". The panel asks for the number of coils (8), a symmetry (a quarter turn
    about the vertical: the coils come in rings of four), whether the coils are identical (the winding of the
    scene's first coil), the current limit and the force reserve asked for, the lattice (5 × 5 × 5), limits
    on the placement (the least gap between windings, how far a coil may stand off the keep-out, how far it
@@ -184,7 +235,7 @@ and would settle 48 K above the air, where the heat limit is 40 K.
    figures. "Export design (JSON)" writes the scene, the spec and, if the layout is being scored, its
    scorecard.
 
-To search for the shape of the windings with the layout, set "Windings" in the Optimise panel to "Wound for
+To search for the shape of the windings with the layout, set "Windings" under "Least hold power" in the Optimise panel to "Wound for
 the drivers" and tick the dimensions to vary, with their ranges. Every layout tried is then wound as in
 step 2, so the layouts found have no heat flag, and their rows list the winding, the coil size, the copper
 mass and the voltage. "spec" beside a layout opens it with its winding spec.
@@ -247,7 +298,7 @@ print(probe(scene.coils, [[0.0, 0.0, 0.0]]).B)  # tesla
 | `engine/` | `fluxlab_engine`: the physics. NumPy, SciPy and Magpylib; no web code, no I/O. |
 | `api/` | `fluxlab_api`: FastAPI service and the `fluxlab` command. No physics. |
 | `web/` | React + React Three Fiber client. Renders results; computes no physics. |
-| `docs/` | [Architecture](docs/architecture.md), [EM model and validation](docs/em-model.md), [API](docs/api.md), decisions ([foundation](docs/decisions/0001-v0.1-foundation.md), [field lines](docs/decisions/0002-field-lines.md), [holding a magnetic ball](docs/decisions/0003-ball-hold-problem.md), [maps and the layout scorecard](docs/decisions/0004-maps-and-scorecard.md), [the layout search, jobs and scene files](docs/decisions/0005-layout-search.md), [windings, the heat limit and the winding spec](docs/decisions/0006-windings-and-heat.md)), [validation report](docs/validation/report.md), [status and gaps](docs/status.md). |
+| `docs/` | [Architecture](docs/architecture.md), [EM model and validation](docs/em-model.md), [API](docs/api.md), decisions ([foundation](docs/decisions/0001-v0.1-foundation.md), [field lines](docs/decisions/0002-field-lines.md), [holding a magnetic ball](docs/decisions/0003-ball-hold-problem.md), [maps and the layout scorecard](docs/decisions/0004-maps-and-scorecard.md), [the layout search, jobs and scene files](docs/decisions/0005-layout-search.md), [windings, the heat limit and the winding spec](docs/decisions/0006-windings-and-heat.md), [the guided design](docs/decisions/0007-guided-design.md)), [validation report](docs/validation/report.md), [status and gaps](docs/status.md). |
 | `tools/` | Type generation for the web client. |
 | `examples/` | Engine usage from a script; `examples/layouts/`, layouts found by the search, as scene files; `examples/designs/`, the winding tables and design files of the wound designs. |
 
@@ -259,7 +310,8 @@ The work after it is holding a neodymium ball in the work area, in the stages
 [ADR 0003](docs/decisions/0003-ball-hold-problem.md) defines. Stages 1 to 5 are implemented: the force on
 the ball, the coil currents that balance it at one position, maps of that hold over the work area with
 a scorecard per layout, the search for coil layouts, and the windings: a heat limit, turns and wire for the
-drivers, and the search over the winding shape. The heat model has not been checked against a wound coil.
+drivers, and the search over the winding shape. On top of them the guided design finds the smallest coils
+within a watt budget. The heat model has not been checked against a wound coil.
 
 ## Licence
 

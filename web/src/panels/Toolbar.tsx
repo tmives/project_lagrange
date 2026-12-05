@@ -230,11 +230,11 @@ export function Toolbar({ onShowAssumptions }: { onShowAssumptions: () => void }
           aria-pressed={optimising}
           data-testid="optimise-toggle"
           data-search={searchState ?? ""}
-          title="Search for the coil positions and directions that hold the ball over the whole ball-centre region at the least worst-case power"
+          title="Find the smallest coils that hold the ball over the whole ball-centre region within your limits, or the layout that holds it at the least power"
           onClick={() => setOptimiseOpen(!optimising)}
         >
-          Optimise layout
-          {searchState !== null && !isFinished(searchState) ? " · searching" : searchState === "done" ? " · done" : ""}
+          Optimise
+          {searchState !== null && !isFinished(searchState) ? " · running" : searchState === "done" ? " · done" : ""}
         </button>
       )}
 

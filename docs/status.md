@@ -4,8 +4,9 @@ What exists in this repository and what is still missing, in two parts: the V0.1
 visualisation), and the stages of holding a magnetic ball in the work area, which
 [ADR 0003](decisions/0003-ball-hold-problem.md) defines. Stages 1 to 5 of those, the force on the ball, the
 hold solve at one position, maps of the hold with a layout scorecard, the search for coil layouts, and the
-windings with a heat limit, are done: Stage 5 ends on a design that can be built. The heat model has not
-been checked against a wound coil. Dynamics and control are not started.
+windings with a heat limit, are done: Stage 5 ends on a design that can be built. On top of them the guided
+design answers one question from the Optimise panel: the smallest coils that hold the ball within a watt
+budget. The heat model has not been checked against a wound coil. Dynamics and control are not started.
 
 ## Ball-hold stages
 
@@ -17,6 +18,7 @@ been checked against a wound coil. Dynamics and control are not started.
 | 3 Maps and scorecard | Done | The hold solve over a lattice of ball-centre positions, each node continued from a neighbour, with changes of solution branch flagged; ball-centre region and coil keep-out on the workspace; a scorecard (worst and median of power, peak current, fall-away time, reserve and \|B\|) that ranks layouts which miss the current limit and flags them; an eight-coil reference layout. In the engine, the API and the UI (slice quantity, "Score layout"); gates G20–G21; [ADR 0004](decisions/0004-maps-and-scorecard.md). Details below. |
 | 4 Layout search | Done | A layout as variables that always give a placement outside the keep-out and the access openings, with optional symmetry and identical or given windings; a quick bound on the hold that the search ranks with; differential evolution from several starts and a local polish; several distinct layouts returned, each with the scorecard of its scene and a check on a finer lattice, beside the six-coil cube. Jobs on the server with progress and cancel; scene files. In the engine, the API and the UI ("Optimise", Scene → Save and Open); gates G22–G24; [ADR 0005](decisions/0005-layout-search.md). Results for six and eight coils below. |
 | 5 Windings | Done | A steady-state heat model per coil (copper power against surface, with a film coefficient that is an estimate); coil temperatures in the hold, on maps and in the scorecard, with a flag for holds above the heat limit; a wire table and a rule that winds a coil for the drivers; a peak current for the force reserve; inductance; a winding spec per coil and driver requirements for the set, exportable; the winding shape (bore, build, length) as variables of the layout search. In the engine, the API and the UI ("Winding spec", "Windings" in Optimise, temperatures in the hold panel, maps and score); gates G25–G27; [ADR 0006](decisions/0006-windings-and-heat.md). The design it ends on is below. |
+| Guided design | Done | The coils of least winding volume that hold the ball everywhere within a watt budget (worst-case power in the warm copper), the heat limit and, if given, a current and a voltage limit of the drivers; a limit left open is reported by each design. Four modes from two switches: the layout kept (each coil on its line, with its axis and standoff) or searched, the coils identical or sized per symmetry set; the joint search of places and sizes is named as such. A second kind of job on the same channel, with phases; a progress banner; designs applied to the scene only on request, with the scene before kept. In the engine, the API and the UI ("Optimise", "Smallest coils"); gate G28; [ADR 0007](decisions/0007-guided-design.md). Details below. |
 
 ## V0.1 milestones
 
@@ -402,8 +404,9 @@ Known limits:
   may be kept is not computed (W2).
 - The fill factor of 0.6 counts copper only and needs a neat winding; layers and turns per layer are
   estimates (W3). Leads, the former and its flanges are not in the dimensions.
-- Copper mass and the size of the device are not weighed by the search (W4): 24 kg of copper for a 4 in work
-  area is what least power asks for. The compact design shows the trade. Set the ranges to set the size.
+- Copper mass and the size of the device are not weighed by the layout search (W4): 24 kg of copper for a
+  4 in work area is what least power asks for. The compact design shows the trade. The guided design
+  (below) weighs them: it looks for the least winding volume within a watt budget.
 - The supply voltage is a suggestion (W5). Mutual inductance between the coils and the rate a controller
   needs are not in it.
 - A hold is not refused for heat, only flagged (ADR 0006, W-2). In a winding that was not chosen by the
@@ -411,6 +414,65 @@ Known limits:
 - In the UI a search runs on one lattice with one finer check; the design above was searched on 7 × 7 × 7 and
   checked on two more from the script.
 - A search over shapes takes as long as a layout search: 6 to 12 minutes with standard effort.
+
+## Guided design
+
+The Optimise panel opens on it. The model is in [em-model.md](em-model.md) §11, the decisions in
+[ADR 0007](decisions/0007-guided-design.md).
+
+### Results
+
+Default ball and workspace, reserve 0.5 × weight, budget 100 W, current and voltage free, searched on
+7 × 7 × 7 positions and checked on 9 × 9 × 9 (the defaults), seed 0, four cores. The scenes as they are
+wound do not hold everywhere within 5 A (905 cm³ and 1206 cm³ of winding).
+
+| Coils, mode, effort | Time | First design | Winding | Copper | Worst-case power, warm | Drivers, continuous / peak | Held, 7³ | Held, 9³ |
+|---|---|---|---|---|---|---|---|---|
+| Six-coil cube, `size`, standard | 98 s | `not_covered` | 2452 cm³ | 13.2 kg | 86.1 W | 2.74 / 4.11 A, 11.9 V | 339 of 343 | 725 of 729 |
+| Six coils, `joint`, quick | 478 s | `check_short` | 1731 cm³ | 9.29 kg | 54.4 W | 3.74 / 5.61 A, 10.2 V | 343 of 343 | 713 of 729 |
+| Eight coils, `joint`, quick | 639 s | `all` | 4207 cm³ | 22.6 kg | 95.0 W | 3.24 / 4.86 A, 11.7 V | 343 of 343 | 729 of 729 |
+
+One of the three meets everything. Searched on 5 × 5 × 5 the same problems return much smaller designs
+(678 to 1316 cm³) that meet everything on that lattice and hold 86 to 94 % of 7 × 7 × 7; that is why the
+default lattice is the finer one and the check is ranked on. The tables and the account are in
+ADR 0007, "Results" and V-11.
+
+### What is in
+
+| Capability | Result | Evidence |
+|---|---|---|
+| Least volume on planted problems | One coil kept on its line, its length the variable: the shortest coil that holds within the heat limit; the shortest within a watt budget; a budget that cannot be met returns the design of least power and says so | Gate G28 |
+| Current and voltage left open | The same least volume as with drivers given, and a design that takes the nominal 12 V (or the voltage limit) at the current it names | Gate G28, `engine/tests/unit/test_guided.py` |
+| A kept layout keeps what it must | Lines, axes and standoffs of the six-coil cube; coils of one symmetry set alike; heat limit and budget met by the hold map of the returned coils alone | Gate G28 |
+| Four modes with their phases | `size` and `size_each`: size, score. `layout_then_size`: layout, size, score. `joint`: layout, size (one shape, then a shape per set), joint, score, and nothing worse than `layout_then_size` with the same seed. Searching the places also sizes the scene's own layout. The same request with the same seed gives the same result | `engine/tests/unit/test_guided.py`, `api/tests/test_guided.py` |
+| A design is what it says | Its scene sent to `/api/compute/hold-map` with its limits returns its scorecard; its winding spec is within the heat limit and the voltage it names | `api/tests/test_guided.py` |
+| One job channel | Kind `guided` beside `optimise`: queued, followed over server-sent events, cancelled with the best so far kept, found again after a reload | `api/tests/test_guided.py`, `web/e2e/guided.spec.ts` |
+| Progress banner | Under the toolbar while a job runs and after it ends: mode, "Phase k of n" and its name, bar and percent, best so far, time, Cancel; "Show results", "Dismiss". The status bar keeps reporting ordinary computing | `web/e2e/guided.spec.ts`, `web/tests/guided.test.ts` |
+| Guided panel | What is held, read from the scene; "Search coil poses" and "Identical coils / Per-coil sizes" with the mode they give, "Joint layout & coil sizing" with a note on its runtime; size ranges; watt budget, heat limit, current and voltage limit (empty: free); the designs beside the scene as it is | `web/e2e/guided.spec.ts` |
+| Nothing changes the scene without "apply" | A finished job leaves the scene as it was; "apply" loads a design with its limits and scores it beside the scene it replaces; "Restore previous scene" puts back the scene, its limits and its heat model | `web/e2e/guided.spec.ts`, `web/tests/guided.test.ts` |
+
+Known limits:
+
+- A search finds good designs, not the best one (V1 with L1): another seed or more effort can find a smaller
+  design. "Quick" is a first look; its results for the same problem differ by tens of percent.
+- Holding is known at the positions of the lattice and of the check, not between them. A design of least
+  volume only just holds the positions it was searched on, and the current a hold needs is not monotone
+  between two of them. With the defaults a run often ends with a first design that is `check_short` or
+  `not_covered` (two of the three above); the summary then names the positions missed and the current the
+  hardest needs. A bound that holds between the positions is not in (ADR 0007, "Not settled here").
+- The UI searches on at most 7 positions per side, since the check on two more must stay within the
+  largest map the API computes (1100 nodes).
+- The reserve of the hold map is a lower bound from a local search. Close to its limits a design can be
+  listed as short of the reserve at a node where the reserve is there (V6; ADR 0007, "Not settled here").
+- All coils of a design share one driver current (V3). With sizes per coil the small coils are not driven
+  to their own best.
+- The first step of "Layout search, then coil sizing" looks for the least power with coils of the scene's
+  first shape. A layout that is best for that shape is not always the one that sizes smallest; the scene's
+  own layout is sized beside the layouts found for that reason, and the joint search goes on from both.
+- The budget counts the steady hold in the warm copper at the lattice nodes: not the force reserve, not the
+  drivers' losses, not positions between the nodes (V2).
+- One snapshot of the scene before an apply, not an undo history.
+- Everything of Stage 5 that follows the film coefficient follows it here: every size found moves with it.
 
 ## Gaps to finish V0.1
 
@@ -432,7 +494,7 @@ Interaction
 
 Server
 
-- Only the layout search is a job with progress. Every other request is plain HTTP and the client aborts
+- Only the layout search and the guided design are jobs with progress. Every other request is plain HTTP and the client aborts
   superseded requests. A map of the hold stops on the server when its request is aborted; every other
   computation already started runs to completion.
 
@@ -445,7 +507,7 @@ Validation
 
 - G9: cross-check against an axisymmetric FEM solve (FEMM). Not run. (G11, the field table behind field
   lines, G12–G15, gradient and force, G16–G19, the hold solve, G20–G21, maps and the scorecard, G22–G24, the
-  layout search, and G25–G27, windings and heat, are in place and run in CI.)
+  layout search, G25–G27, windings and heat, and G28, the guided design, are in place and run in CI.)
 - G10: comparison with a Hall-probe measurement of a wound coil. Not run; until then the accuracy statement
   is about the model, not about a physical coil. The same coil would give the heat model its first
   measurement (G26).

@@ -19,6 +19,8 @@ async function smallSearch(page: Page, effort: "quick" | "thorough") {
   await id(page, "slice-visible").uncheck();
   await id(page, "optimise-toggle").click();
   await expect(id(page, "optimise-panel")).toBeVisible();
+  // The panel opens on the guided design; the layout search is its other goal.
+  await id(page, "optimise-goal-layout").click();
   // Six coils do not divide into sets of four: two go on the axis.
   await id(page, "optimise-count").selectOption("6");
   await expect(id(page, "optimise-symmetry")).toHaveValue("rot4");
@@ -90,7 +92,10 @@ test("a search runs in the background with a live best-so-far, and its layouts o
 
   // The job runs on the server: the panel follows it, and the scene stays editable meanwhile.
   await expect(id(page, "optimise-state")).toHaveAttribute("data-state", /queued|running/);
-  await expect(id(page, "optimise-toggle")).toContainText("searching");
+  await expect(id(page, "optimise-toggle")).toContainText("running");
+  // The banner at the top shows the search too, whether or not the panel is open.
+  await expect(id(page, "job-banner")).toHaveAttribute("data-kind", "layout");
+  await expect(id(page, "job-banner-title")).toContainText("Running · Layout search");
   await expect(id(page, "optimise-count")).toBeDisabled();
   await expect(id(page, "optimise-best-held")).toContainText("of 27 positions", { timeout: 120_000 });
   await expect(id(page, "optimise-best-power")).toContainText("W");
@@ -120,8 +125,8 @@ test("a search runs in the background with a live best-so-far, and its layouts o
   await expect(id(page, "preset-select").locator("option:checked")).toHaveText("Optimised layout 1, 6 coils");
   await expect(id(page, "score-panel")).toBeVisible();
   await expect(id(page, "score-nodes")).toHaveValue("3");
-  await expect(id(page, "score-reference")).toHaveText("Six-coil cube");
   await expect(id(page, "score-held")).toContainText("of 27 positions", { timeout: 150_000 });
+  await expect(id(page, "score-reference")).toHaveText("Six-coil cube");
   await expect(id(page, "score-busy")).toHaveCount(0, { timeout: 150_000 });
   const rescored = await number(page, "score-power-worst");
   expect(Math.abs(rescored - power) / power).toBeLessThan(0.005);
