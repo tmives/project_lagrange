@@ -281,12 +281,15 @@ GUIDED_ASSUMPTIONS: tuple[Assumption, ...] = (
 #: What is assumed, on top of those of the hold and the windings, when a design is operated in the Control view.
 CONTROL_ASSUMPTIONS: tuple[Assumption, ...] = (
     Assumption("P1", "The currents shown for a ball position are those of the hold there: the least copper power "
-                     "found that balances the ball within the limits (H2), solved anew at every position. The "
-                     "ball is placed, not moved: there is no path, no speed and no controller.",
+                     "found that balances the ball within the limits (H2), solved anew at every position. Of "
+                     "holds that take the same power, the one closest to the currents of the position before "
+                     "is shown. The ball is placed, not moved: there is no path, no speed and no controller.",
                "Moving the ball takes force on top of the balance, out of the reserve. From one position to "
                "the next the best hold can change solution branch, and the currents then jump where a "
-               "controller would stay on one branch; the maps of the hold flag such places (M4). A hold is a "
-               "balance point, not a stable one (H4)."),
+               "controller would stay on one branch; the maps of the hold flag such places (M4). Where "
+               "several holds take the same power at 20 °C, as on an axis of a symmetric layout, they differ "
+               "in the figures shown, which then depend on where the ball came from. A hold is a balance "
+               "point, not a stable one (H4)."),
     Assumption("P2", "Voltage and power are steady figures: each winding at the temperature it settles at if the "
                      "hold is kept up (W1), with voltage = current x resistance and power = current² x "
                      "resistance of the warm copper. The figures at 20 °C are given beside them.",

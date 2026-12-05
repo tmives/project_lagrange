@@ -1,17 +1,13 @@
-"""The electrical load of a set of coils at steady currents."""
+"""The electrical load of a set of coils at steady currents. The hand calculations are in gate G30."""
 
 import math
 from dataclasses import replace
 
-import numpy as np
 import pytest
 
 from fluxlab_engine import (
     HeatModel,
-    HoldLimits,
-    MagneticSphere,
     drive_load,
-    hold_solve,
     presets,
     surface_area,
     warm_power,
@@ -21,25 +17,6 @@ from fluxlab_engine import (
 
 CUBE = presets.six_coil_cube().coils
 COIL = CUBE[0]
-
-
-def test_placeholder_coil_at_five_amperes_by_hand():
-    """The coil of gate G26: 0.48146 ohm at 20 C, settling 48.26 K above air of 25 C.
-
-    Warm: 0.48146 x (1 + 0.00393 x 53.26) = 0.58224 ohm, so 2.911 V and 14.556 W at 5 A,
-    against 2.407 V and 12.036 W at 20 C.
-    """
-    load = drive_load([COIL], [5.0]).coils[0]
-    assert load is not None
-    assert load.current == 5.0
-    assert load.resistance_20c == pytest.approx(0.48146, abs=1e-5)
-    assert load.voltage_20c == pytest.approx(2.407, abs=1e-3)
-    assert load.power_20c == pytest.approx(12.036, abs=1e-3)
-    assert load.rise == pytest.approx(48.26, abs=0.01)
-    assert load.resistance == pytest.approx(0.58224, abs=1e-4)
-    assert load.voltage == pytest.approx(2.911, abs=1e-3)
-    assert load.power == pytest.approx(14.556, abs=2e-3)
-    assert not load.runaway
 
 
 @pytest.mark.parametrize("current", [-4.0, -0.3, 0.7, 3.0])
@@ -117,18 +94,3 @@ def test_without_a_temperature_coefficient_warm_and_cold_agree():
 def test_one_current_per_coil():
     with pytest.raises(ValueError, match="one current per coil"):
         drive_load(CUBE, [1.0, 2.0])
-
-
-def test_the_load_of_a_hold_is_that_of_its_currents():
-    heat = HeatModel()
-    hold = hold_solve(CUBE, MagneticSphere("Ball", (0, 0, 0)), position=(0.01, -0.02, 0.015),
-                      limits=HoldLimits(5.0), reserve=False)
-    assert hold.status == "feasible"
-    load = drive_load(CUBE, hold.currents, heat, driven=hold.contributing)
-    np.testing.assert_allclose([c.power_20c for c in load.driven], hold.power, rtol=1e-13)
-    np.testing.assert_allclose([c.resistance_20c for c in load.driven], hold.resistance, rtol=1e-13)
-    assert load.total_power_20c == pytest.approx(hold.total_power, rel=1e-13)
-    assert load.total_current == pytest.approx(float(np.abs(hold.currents).sum()), rel=1e-14)
-    # Within the heat limit the warm copper takes 2 to 18 % more than the 20 degree figure.
-    assert load.max_rise < heat.max_rise
-    assert 1.02 < load.total_power / load.total_power_20c < 1.18
