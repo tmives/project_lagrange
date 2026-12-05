@@ -98,7 +98,9 @@ export interface paths {
          *     reserve. The header carries the scorecard: the
          *     worst and the median of each over the nodes, the counts, and the flags of
          *     a layout that does not hold everywhere. A slice lattice gives a map to
-         *     draw; a volume lattice gives the scorecard of the layout.
+         *     draw; a volume lattice gives the scorecard of the layout. In a spherical
+         *     workspace the lattice is bent to fill the sphere, with its outer nodes on
+         *     the surface; `points_m` says where each node is.
          *
          *     Each node is the best hold found there, continued from a neighbouring
          *     node so that the sign of the currents does not flicker, and neighbouring
@@ -549,10 +551,12 @@ export interface paths {
          * Workspace Regions
          * @description The ball-centre region and the coil keep-out of the scene's workspace, and each coil's clearance to the keep-out.
          *
-         *     The ball-centre region is the workspace shrunk on every face by the
-         *     ball's radius plus the workspace's ball clearance; maps of the hold and
-         *     the scorecard sample it. The keep-out is the workspace grown by its
-         *     keep-out margin. A winding inside the keep-out is reported, not rejected.
+         *     The ball-centre region is the workspace shrunk all round by the ball's
+         *     radius plus the workspace's ball clearance; maps of the hold and the
+         *     scorecard sample it. The keep-out is the workspace grown by its keep-out
+         *     margin. Both have the workspace's shape: boxes for a box, concentric
+         *     spheres for a sphere. A winding inside the keep-out is reported, not
+         *     rejected.
          */
         post: operations["workspace_regions_api_workspace_regions_post"];
         delete?: never;
@@ -766,6 +770,29 @@ export interface components {
             ];
         };
         /**
+         * BoxRegion
+         * @description Axis-aligned box in the world frame.
+         */
+        BoxRegion: {
+            /** Lower M */
+            lower_m: [
+                number,
+                number,
+                number
+            ];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            shape: "box";
+            /** Upper M */
+            upper_m: [
+                number,
+                number,
+                number
+            ];
+        };
+        /**
          * BoxSeeds
          * @description One seed at each cell centre of a box lattice.
          */
@@ -776,6 +803,47 @@ export interface components {
              * @enum {string}
              */
             kind: "box";
+        };
+        /**
+         * BoxWorkspace
+         * @description Axis-aligned box in the world frame (Z up).
+         */
+        BoxWorkspace: {
+            /**
+             * Ball Clearance M
+             * @description Gap kept between the ball's surface and the boundary of the workspace: the ball's centre stays this plus its radius inside the boundary
+             * @default 0.003
+             */
+            ball_clearance_m: number;
+            /**
+             * Bounds M
+             * @description [lower corner, upper corner]
+             */
+            bounds_m: [
+                [
+                    number,
+                    number,
+                    number
+                ],
+                [
+                    number,
+                    number,
+                    number
+                ]
+            ];
+            /**
+             * Coil Keepout M
+             * @description Margin around the workspace that no winding should enter
+             * @default 0.005
+             */
+            coil_keepout_m: number;
+            /** Grid Spacing M */
+            grid_spacing_m: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            shape: "box";
         };
         /** Coil */
         Coil: {
@@ -2068,7 +2136,7 @@ export interface components {
             active_coil_ids: string[];
             /** Arrays */
             arrays: components["schemas"]["ArraySpec"][];
-            /** @description The box the nodes span: the region, or its cut by the slice plane */
+            /** @description The box around the nodes: around the region, or around its cut by the slice plane */
             bounds_m: components["schemas"]["Bounds"];
             compute: components["schemas"]["FieldCompute"];
             heat: components["schemas"]["HeatModel"];
@@ -2087,8 +2155,11 @@ export interface components {
              * @enum {string}
              */
             orientation: "free" | "commanded";
-            /** @description The ball-centre region */
-            region_m: components["schemas"]["Bounds"];
+            /**
+             * Region M
+             * @description The ball-centre region
+             */
+            region_m: components["schemas"]["BoxRegion"] | components["schemas"]["SphereRegion"];
             /** Reserve Stride */
             reserve_stride: number;
             scorecard: components["schemas"]["Scorecard"];
@@ -2099,7 +2170,7 @@ export interface components {
             shape: number[];
             /**
              * Spacing M
-             * @description Distance between neighbouring nodes along X, Y and Z; 0 across a slice
+             * @description Distance between neighbouring nodes along X, Y and Z; 0 across a slice. In a spherical region it holds on the lines through the centre along the axes, and nodes elsewhere stand between about half and 1.3 times as far apart
              */
             spacing_m: [
                 number,
@@ -2114,7 +2185,7 @@ export interface components {
          * HoldMapRequest
          * @description Solve the hold with the ball's centre at every node of a lattice in the ball-centre region.
          *
-         *     The nodes include the faces of the region. The scene's enabled coils are
+         *     The nodes include the boundary of the region. The scene's enabled coils are
          *     used, with their polarity; their currents and the ball's position are not.
          */
         HoldMapRequest: {
@@ -2616,7 +2687,8 @@ export interface components {
         /**
          * OptimiseOpening
          * @description A square passage from the middle of one face of the workspace outward, kept free of copper.
-         *     A coil may surround it: the passage may run through a bore.
+         *     A coil may surround it: the passage may run through a bore. On a spherical workspace the face is the
+         *     side of the sphere that the axis leaves through, and the passage starts where its corners meet the sphere.
          */
         OptimiseOpening: {
             /**
@@ -3111,6 +3183,10 @@ export interface components {
         /**
          * RegionSlice
          * @description Nodes on the cut of the ball-centre region by a plane normal to a world axis.
+         *
+         *     The cut of a box is a rectangle with the nodes in rows and columns. The
+         *     cut of a sphere is a disc, and the rows and columns bend to fill it: the
+         *     outer nodes lie on its rim.
          */
         RegionSlice: {
             /**
@@ -3140,6 +3216,11 @@ export interface components {
         /**
          * RegionVolume
          * @description Nodes throughout the ball-centre region.
+         *
+         *     In a box the nodes stand in rows, columns and layers. In a sphere the
+         *     same lattice is bent to fill the ball: the outer nodes lie on its
+         *     surface, and the nodes in between on evenly spaced shells around the
+         *     centre if the three counts are equal.
          */
         RegionVolume: {
             /**
@@ -3177,7 +3258,8 @@ export interface components {
             schema_version: 1;
             /** @description The magnetic ball the coils act on; null: the scene has none */
             target?: components["schemas"]["Target"] | null;
-            workspace: components["schemas"]["Workspace"];
+            /** Workspace */
+            workspace: components["schemas"]["BoxWorkspace"] | components["schemas"]["SphereWorkspace"];
         };
         /**
          * ScoreStatistic
@@ -3358,6 +3440,58 @@ export interface components {
             coil_ids?: string[] | null;
             plane: components["schemas"]["Plane"];
             scene: components["schemas"]["Scene"];
+        };
+        /**
+         * SphereRegion
+         * @description Ball in the world frame.
+         */
+        SphereRegion: {
+            /** Center M */
+            center_m: [
+                number,
+                number,
+                number
+            ];
+            /** Radius M */
+            radius_m: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            shape: "sphere";
+        };
+        /**
+         * SphereWorkspace
+         * @description Ball in the world frame.
+         */
+        SphereWorkspace: {
+            /**
+             * Ball Clearance M
+             * @description Gap kept between the ball's surface and the boundary of the workspace: the ball's centre stays this plus its radius inside the boundary
+             * @default 0.003
+             */
+            ball_clearance_m: number;
+            /** Center M */
+            center_m: [
+                number,
+                number,
+                number
+            ];
+            /**
+             * Coil Keepout M
+             * @description Margin around the workspace that no winding should enter
+             * @default 0.005
+             */
+            coil_keepout_m: number;
+            /** Grid Spacing M */
+            grid_spacing_m: number;
+            /** Radius M */
+            radius_m: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            shape: "sphere";
         };
         /**
          * Target
@@ -3613,48 +3747,15 @@ export interface components {
             scene: components["schemas"]["Scene"];
         };
         /**
-         * Workspace
-         * @description Axis-aligned control volume in the world frame (Z up).
-         */
-        Workspace: {
-            /**
-             * Ball Clearance M
-             * @description Gap kept between the ball's surface and the faces of the workspace: the ball's centre stays this plus its radius inside every face
-             * @default 0.003
-             */
-            ball_clearance_m: number;
-            /**
-             * Bounds M
-             * @description [lower corner, upper corner]
-             */
-            bounds_m: [
-                [
-                    number,
-                    number,
-                    number
-                ],
-                [
-                    number,
-                    number,
-                    number
-                ]
-            ];
-            /**
-             * Coil Keepout M
-             * @description Margin around the workspace that no winding should enter
-             * @default 0.005
-             */
-            coil_keepout_m: number;
-            /** Grid Spacing M */
-            grid_spacing_m: number;
-        };
-        /**
          * WorkspaceRegions
          * @description The two regions derived from the workspace, and where the coils stand against the keep-out.
          */
         WorkspaceRegions: {
-            /** @description Where the ball's centre may be: the workspace shrunk by the ball's radius plus the ball clearance. Null if the scene has no ball or the workspace leaves no room */
-            ball_centre_region_m: components["schemas"]["Bounds"] | null;
+            /**
+             * Ball Centre Region M
+             * @description Where the ball's centre may be: the workspace shrunk by the ball's radius plus the ball clearance. Null if the scene has no ball or the workspace leaves no room
+             */
+            ball_centre_region_m: (components["schemas"]["BoxRegion"] | components["schemas"]["SphereRegion"]) | null;
             /**
              * Ball Centre Region Missing
              * @description Why `ball_centre_region_m` is null, if it is
@@ -3664,8 +3765,11 @@ export interface components {
             coils: components["schemas"]["CoilClearance"][];
             /** Inside Keepout Coil Ids */
             inside_keepout_coil_ids: string[];
-            /** @description The workspace grown by the keep-out margin: no winding should enter */
-            keepout_m: components["schemas"]["Bounds"];
+            /**
+             * Keepout M
+             * @description The workspace grown by the keep-out margin: no winding should enter
+             */
+            keepout_m: components["schemas"]["BoxRegion"] | components["schemas"]["SphereRegion"];
         };
     };
     responses: never;
