@@ -1,5 +1,6 @@
 import { Line } from "@react-three/drei";
-import { useMemo } from "react";
+import type { ThreeEvent } from "@react-three/fiber";
+import { useEffect, useMemo, useState } from "react";
 import * as THREE from "three";
 
 import type { Target, TargetForces, Vec3 } from "../api/types";
@@ -29,9 +30,10 @@ function circle(radius: number): [number, number, number][] {
  * net force (magnetic force plus weight): `weightLength` long for a force
  * equal to the weight, and no longer than NET_FORCE_ARROW_CAP times that.
  * In a hold, the purple line with a head at each end is the direction along
- * which the ball leaves the hold point fastest.
+ * which the ball leaves the hold point fastest. With `onGrab` the ball can be
+ * taken with the pointer, and shows it under the pointer.
  */
-export function BallMesh({ target, forces, unstable, weightLength, selected, onSelect }: {
+export function BallMesh({ target, forces, unstable, weightLength, selected, onSelect, onGrab }: {
   target: Target;
   /** Forces at the ball's centre (point 0 of the response), once computed. */
   forces: TargetForces | null;
@@ -41,8 +43,19 @@ export function BallMesh({ target, forces, unstable, weightLength, selected, onS
   weightLength: number;
   selected: boolean;
   onSelect: () => void;
+  /** The ball was pressed, to be dragged. */
+  onGrab?: (event: ThreeEvent<PointerEvent>) => void;
 }) {
   const radius = target.diameter_m / 2;
+  const [hovered, setHovered] = useState(false);
+  const grabbable = onGrab !== undefined && hovered;
+  useEffect(() => {
+    if (!grabbable) return;
+    document.body.style.cursor = "grab";
+    return () => {
+      document.body.style.cursor = "";
+    };
+  }, [grabbable]);
   const moment = (forces?.moment_A_m2[0] ?? null) as Vec3 | null;
   const net = (forces?.net_force_N[0] ?? null) as Vec3 | null;
   const weight = forces?.properties.weight_mag_N ?? 0;
@@ -87,6 +100,9 @@ export function BallMesh({ target, forces, unstable, weightLength, selected, onS
         e.stopPropagation();
         onSelect();
       }}
+      onPointerDown={onGrab}
+      onPointerOver={onGrab ? () => setHovered(true) : undefined}
+      onPointerOut={onGrab ? () => setHovered(false) : undefined}
     >
       {poles ? (
         <group quaternion={poles}>

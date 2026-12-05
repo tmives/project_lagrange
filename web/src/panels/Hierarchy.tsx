@@ -59,6 +59,8 @@ function SceneTree() {
   const scene = useApp((s) => s.scene);
   const selection = useApp((s) => s.selection);
   const units = useApp((s) => s.units);
+  // In the Control view the design is operated, not edited: the objects can be selected, nothing else.
+  const editable = useApp((s) => s.control === null);
   const { select, addCoil, duplicateSelected, deleteCoil, updateDrive, addTarget, removeTarget } = useApp.getState();
   if (!scene) return null;
   const selectedCoil = selection?.kind === "coil" ? selection.id : null;
@@ -92,6 +94,7 @@ function SceneTree() {
               checked={coil.drive.enabled}
               title={coil.drive.enabled ? "Enabled: contributes to the field" : "Disabled: contributes nothing"}
               aria-label={`${coil.name} enabled`}
+              disabled={!editable}
               onClick={(e) => e.stopPropagation()}
               onChange={(e) => updateDrive(coil.id, { enabled: e.currentTarget.checked })}
             />
@@ -118,38 +121,42 @@ function SceneTree() {
           </li>
         )}
       </ul>
-      <div className="button-row">
-        <button type="button" onClick={addCoil} data-testid="add-coil">
-          Add coil
-        </button>
-        <button type="button" onClick={duplicateSelected} disabled={!selectedCoil} data-testid="duplicate-coil">
-          Duplicate
-        </button>
-        <button
-          type="button"
-          onClick={() => selectedCoil && deleteCoil(selectedCoil)}
-          disabled={!selectedCoil}
-          data-testid="delete-coil"
-        >
-          Delete
-        </button>
-      </div>
-      <div className="button-row">
-        {scene.target ? (
-          <button type="button" onClick={removeTarget} data-testid="remove-target">
-            Remove ball
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={addTarget}
-            data-testid="add-target"
-            title="A magnetic ball at the workspace centre, to see the force the coils put on it"
-          >
-            Add ball
-          </button>
-        )}
-      </div>
+      {editable && (
+        <>
+          <div className="button-row">
+            <button type="button" onClick={addCoil} data-testid="add-coil">
+              Add coil
+            </button>
+            <button type="button" onClick={duplicateSelected} disabled={!selectedCoil} data-testid="duplicate-coil">
+              Duplicate
+            </button>
+            <button
+              type="button"
+              onClick={() => selectedCoil && deleteCoil(selectedCoil)}
+              disabled={!selectedCoil}
+              data-testid="delete-coil"
+            >
+              Delete
+            </button>
+          </div>
+          <div className="button-row">
+            {scene.target ? (
+              <button type="button" onClick={removeTarget} data-testid="remove-target">
+                Remove ball
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={addTarget}
+                data-testid="add-target"
+                title="A magnetic ball at the workspace centre, to see the force the coils put on it"
+              >
+                Add ball
+              </button>
+            )}
+          </div>
+        </>
+      )}
     </section>
   );
 }

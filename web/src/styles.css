@@ -1202,3 +1202,50 @@ table.readout.compare td.applied,
 table.readout.compare th.applied {
   background: rgba(108, 182, 255, 0.1);
 }
+
+/* Control view */
+.app.control .toolbar {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+table.readout.plant tbody tr {
+  cursor: pointer;
+}
+
+table.readout.plant tr.selected th:first-child {
+  color: #fff;
+}
+
+table.readout.plant tr.selected td,
+table.readout.plant tr.selected th {
+  background: rgba(108, 182, 255, 0.1);
+}
+
+/* The figures follow the ball: they are not dimmed while the next ones are on their way. */
+table.readout.plant[aria-busy="true"] td {
+  opacity: 1;
+}
+
+table.readout.plant tr.total th:first-child {
+  color: #fff;
+  font-weight: 600;
+}
+
+.meter {
+  display: block;
+  height: 3px;
+  margin-top: 3px;
+  border-radius: 2px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.meter > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.meter.over > span {
+  background: #e6c35c;
+}

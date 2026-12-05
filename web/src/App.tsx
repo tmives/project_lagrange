@@ -8,6 +8,7 @@ import { Hierarchy } from "./panels/Hierarchy";
 import { HoldPanel } from "./panels/HoldPanel";
 import { JobBanner } from "./panels/JobBanner";
 import { OptimisePanel } from "./panels/OptimisePanel";
+import { PlantPanel } from "./panels/PlantPanel";
 import { ProbePanel } from "./panels/ProbePanel";
 import { Properties } from "./panels/Properties";
 import { ScorePanel } from "./panels/ScorePanel";
@@ -24,6 +25,7 @@ const DEFAULT_PRESET = "single";
 export function App() {
   const ready = useApp((s) => s.scene !== null);
   const fatal = useApp((s) => s.fatal);
+  const controlling = useApp((s) => s.control !== null);
   const [showAssumptions, setShowAssumptions] = useState(false);
   useCompute();
 
@@ -70,21 +72,27 @@ export function App() {
   }
 
   return (
-    <div className="app">
+    <div className={controlling ? "app control" : "app"} data-testid="app-mode" data-mode={controlling ? "control" : "design"}>
       <Toolbar onShowAssumptions={() => setShowAssumptions(true)} />
       <JobBanner />
       <Hierarchy />
       <Viewport />
-      <aside className="panel right" aria-label="Properties and measurement">
-        <OptimisePanel />
-        <WindingPanel />
-        <ScorePanel />
-        <HoldPanel />
-        <Properties />
-        <BallPanel />
-        <ProbePanel />
-        <AxisProfileChart />
-      </aside>
+      {controlling ? (
+        <aside className="panel right" aria-label="The design in operation">
+          <PlantPanel />
+        </aside>
+      ) : (
+        <aside className="panel right" aria-label="Properties and measurement">
+          <OptimisePanel />
+          <WindingPanel />
+          <ScorePanel />
+          <HoldPanel />
+          <Properties />
+          <BallPanel />
+          <ProbePanel />
+          <AxisProfileChart />
+        </aside>
+      )}
       <StatusBar />
       {showAssumptions && <AssumptionsDialog onClose={() => setShowAssumptions(false)} />}
     </div>

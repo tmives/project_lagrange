@@ -390,7 +390,7 @@ describe("scene files", () => {
     const text = sceneFileText(scene(2));
     expect(text.endsWith("\n")).toBe(true);
     const parsed = parseSceneFile(text);
-    expect(parsed).toEqual({ ok: true, document: scene(2) });
+    expect(parsed).toEqual({ ok: true, document: scene(2), design: null });
     expect(SCENE_SCHEMA_VERSION).toBe(scene().schema_version);
   });
 
