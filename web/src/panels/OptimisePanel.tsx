@@ -352,7 +352,7 @@ function Setup({ scene, disabled }: { scene: Scene; disabled: boolean }) {
         />
       </Row>
       <div className="row">
-        <span className="row-label" title="A square passage from the middle of a face of the workspace outward, kept free of copper. A coil may surround it.">
+        <span className="row-label" title="A square passage from the middle of a face of the workspace outward, kept free of copper. A coil may surround it. On a spherical workspace it runs outward along the axis, from where its corners meet the sphere.">
           Access openings
         </span>
         <span className="row-control faces" role="group" aria-label="Faces with an access opening">

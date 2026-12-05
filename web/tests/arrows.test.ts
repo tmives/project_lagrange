@@ -8,6 +8,7 @@ import {
   arrowLayout,
   arrowLengthFraction,
   type ArrowSamples,
+  arrowsWithin,
   isFieldNull,
   LOG_MIN_LENGTH,
 } from "../src/viz/arrows";
@@ -137,5 +138,30 @@ describe("arrow layout of a computed grid", () => {
     expect(log.glyphs.lengths[0]).toBeCloseTo(ARROW_FILL * 0.02, 7);
     expect(log.glyphs.lengths[2]).toBeCloseTo(ARROW_FILL * 0.02 * LOG_MIN_LENGTH, 7);
     expect(log.glyphs.lengths[1]!).toBeGreaterThan(linear.glyphs.lengths[1]!);
+  });
+
+  it("keeps to a spherical workspace: no arrow outside it, and lengths set by what is inside", () => {
+    // Samples at x = 0, 10, 20, 30 mm; the strongest field is at the last, outside a sphere of 20 mm.
+    const data = result([[0, 0, 2e-3], [0, 1e-3, 0], [5e-4, 0, 0], [0, 0, 8e-3]], [0, 0, 2, 0], 0.01);
+    expect(arrowsWithin(data, [0, 0, 0], 0.05)).toBe(data);
+
+    const inside = arrowsWithin(data, [0, 0, 0], 0.02);
+    expect([...inside.mask]).toEqual([0, 0, 2, 128]);
+    expect([...data.mask]).toEqual([0, 0, 2, 0]);
+    expect(inside.vector).toBe(data.vector);
+
+    const layout = arrowLayout(inside, "linear");
+    expect(layout.range).toEqual({ scale: "linear", min: 0, max: Math.fround(2e-3), clampedBelow: false });
+    expect([layout.glyphs.count, layout.glyphs.nOutside, layout.glyphs.nFlagged]).toEqual([3, 1, 1]);
+    expect(layout.glyphs.lengths[0]).toBeCloseTo(ARROW_FILL * 0.01, 8);
+    expect(layout.glyphs.lengths[1]).toBeCloseTo((ARROW_FILL * 0.01) / 2, 8);
+    // Without the sphere, the sample outside sets the scale.
+    expect(arrowLayout(data, "linear").glyphs.lengths[0]).toBeCloseTo((ARROW_FILL * 0.01) / 4, 8);
+
+    // A sphere about another centre keeps other samples; one that holds none leaves nothing to draw.
+    expect([...arrowsWithin(data, [0.03, 0, 0], 0.011).mask]).toEqual([128, 128, 2, 0]);
+    const none = arrowLayout(arrowsWithin(data, [0, 0.1, 0], 0.01), "log");
+    expect(none.range).toBeNull();
+    expect([none.glyphs.count, none.glyphs.nOutside, none.glyphs.nNull]).toEqual([0, 4, 0]);
   });
 });

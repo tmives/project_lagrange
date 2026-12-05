@@ -7,8 +7,8 @@ import type { ColorScale } from "./colormaps";
 import {
   holdMapImage,
   MAP_CLASS_COLORS,
+  mapCells,
   type MapQuantity,
-  mapPlacement,
   mapRange,
   mapValues,
   nearestNode,
@@ -17,10 +17,12 @@ import {
 } from "./holdmap";
 
 /**
- * A map of the hold as a textured rectangle on the cut of the ball-centre
- * region: one cell per position of the ball's centre, centred on it. Placed
- * from the lattice recorded in the result, so the picture is where its data
- * was solved. A click puts the ball at the centre of the cell.
+ * A map of the hold as a picture on the cut of the ball-centre region: one
+ * cell per position of the ball's centre, around it. The cells are placed
+ * from the positions recorded in the result, so the picture is where its
+ * data was solved: a rectangle of square cells on the cut of a box, a disc
+ * of bent ones on the cut of a sphere. A click puts the ball at the
+ * position of the cell.
  */
 export function HoldMapLayer({ result, quantity, scale, showFlags, opacity, onPick }: {
   result: HoldMapResult;
@@ -44,18 +46,21 @@ export function HoldMapLayer({ result, quantity, scale, showFlags, opacity, onPi
 
   useEffect(() => () => texture.dispose(), [texture]);
 
-  const placement = useMemo(() => mapPlacement(result), [result]);
-  const matrix = useMemo(() => {
-    const u = new THREE.Vector3(...placement.u);
-    const v = new THREE.Vector3(...placement.v);
-    const n = new THREE.Vector3().crossVectors(u, v);
-    return new THREE.Matrix4().makeBasis(u, v, n).setPosition(...placement.center);
-  }, [placement]);
+  const geometry = useMemo(() => {
+    const cells = mapCells(result);
+    const made = new THREE.BufferGeometry();
+    made.setAttribute("position", new THREE.BufferAttribute(cells.positions, 3));
+    made.setAttribute("uv", new THREE.BufferAttribute(cells.uvs, 2));
+    made.setIndex(new THREE.BufferAttribute(cells.indices, 1));
+    made.computeBoundingSphere();
+    return made;
+  }, [result]);
+
+  useEffect(() => () => geometry.dispose(), [geometry]);
 
   return (
     <mesh
-      matrix={matrix}
-      matrixAutoUpdate={false}
+      geometry={geometry}
       renderOrder={1}
       onClick={(e) => {
         if (e.delta > 4) return;
@@ -63,7 +68,6 @@ export function HoldMapLayer({ result, quantity, scale, showFlags, opacity, onPi
         onPick(nodePosition(result, nearestNode(result, e.point.toArray())));
       }}
     >
-      <planeGeometry args={placement.size} />
       <meshBasicMaterial
         map={texture}
         side={THREE.DoubleSide}

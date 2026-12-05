@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import * as THREE from "three";
 
 import type { Workspace } from "../api/types";
-import { workspaceCenter } from "../state/scene";
+import { workspaceBounds, workspaceCenter } from "../state/scene";
 import { formatLength, type LengthUnit } from "../units/units";
 import { Label } from "./Label";
 
@@ -26,7 +26,7 @@ export function gridLayout(spacing: number, halfSize: number): GridLayout {
 }
 
 /**
- * Horizontal grid on the workspace floor, centred under the workspace, with
+ * Horizontal grid on the workspace floor (under the lowest point of a sphere), centred under the workspace, with
  * coordinates labelled along two edges in the display unit.
  */
 export function DimensionedGrid({ workspace, halfSize, unit }: {
@@ -35,7 +35,7 @@ export function DimensionedGrid({ workspace, halfSize, unit }: {
   unit: LengthUnit;
 }) {
   const [cx, cy] = workspaceCenter(workspace);
-  const z = workspace.bounds_m[0][2];
+  const z = workspaceBounds(workspace)[0][2];
   const layout = useMemo(() => gridLayout(workspace.grid_spacing_m, halfSize), [workspace.grid_spacing_m, halfSize]);
 
   const { minor, major } = useMemo(() => {

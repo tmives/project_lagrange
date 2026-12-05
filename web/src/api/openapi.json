@@ -590,9 +590,9 @@
           }
         },
         "required": [
-          "grid_spacing_m",
           "shape",
-          "bounds_m"
+          "bounds_m",
+          "grid_spacing_m"
         ],
         "title": "BoxWorkspace",
         "type": "object"
@@ -6398,10 +6398,10 @@
           }
         },
         "required": [
-          "grid_spacing_m",
           "shape",
           "center_m",
-          "radius_m"
+          "radius_m",
+          "grid_spacing_m"
         ],
         "title": "SphereWorkspace",
         "type": "object"

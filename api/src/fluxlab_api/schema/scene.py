@@ -26,28 +26,32 @@ class WireModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class _WorkspaceSettings(WireModel):
-    grid_spacing_m: Annotated[Finite, Field(gt=0)]
-    ball_clearance_m: Annotated[Finite, Field(ge=0)] = Field(
-        default=0.003, description="Gap kept between the ball's surface and the boundary of the workspace: the "
-                                   "ball's centre stays this plus its radius inside the boundary")
-    coil_keepout_m: Annotated[Finite, Field(ge=0)] = Field(
-        default=0.005, description="Margin around the workspace that no winding should enter")
+GridSpacing = Annotated[Finite, Field(gt=0)]
+BallClearance = Annotated[Finite, Field(
+    ge=0, description="Gap kept between the ball's surface and the boundary of the workspace: the ball's centre "
+                      "stays this plus its radius inside the boundary")]
+CoilKeepout = Annotated[Finite, Field(ge=0, description="Margin around the workspace that no winding should enter")]
 
 
-class BoxWorkspace(_WorkspaceSettings):
+class BoxWorkspace(WireModel):
     """Axis-aligned box in the world frame (Z up)."""
 
     shape: Literal["box"]
     bounds_m: tuple[Vec3, Vec3] = Field(description="[lower corner, upper corner]")
+    grid_spacing_m: GridSpacing
+    ball_clearance_m: BallClearance = 0.003
+    coil_keepout_m: CoilKeepout = 0.005
 
 
-class SphereWorkspace(_WorkspaceSettings):
+class SphereWorkspace(WireModel):
     """Ball in the world frame."""
 
     shape: Literal["sphere"]
     center_m: Vec3
     radius_m: Annotated[Finite, Field(gt=0)]
+    grid_spacing_m: GridSpacing
+    ball_clearance_m: BallClearance = 0.003
+    coil_keepout_m: CoilKeepout = 0.005
 
 
 #: The control volume: where the ball is to be held. A document without `shape` is a box.

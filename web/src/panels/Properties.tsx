@@ -1,6 +1,14 @@
-import type { Coil, Target, Vec3 } from "../api/types";
+import type { Coil, Target, Vec3, WorkspaceShape } from "../api/types";
 import { axisFromQuat, quatFromAxis } from "../state/geometry";
-import { ampereTurns, findCoil, geometryProblem, isFilament, unitVector } from "../state/scene";
+import {
+  ampereTurns,
+  findCoil,
+  geometryProblem,
+  isFilament,
+  sizeLabel,
+  unitVector,
+  workspaceWithShape,
+} from "../state/scene";
 import { useApp } from "../state/store";
 import { LengthInput, PositionInput, Row } from "../ui/fields";
 import { NumberInput } from "../ui/NumberInput";
@@ -505,18 +513,23 @@ function TargetProperties({ target }: { target: Target }) {
   );
 }
 
+const WORKSPACE_SHAPES: { shape: WorkspaceShape; label: string }[] = [
+  { shape: "box", label: "Box" },
+  { shape: "sphere", label: "Sphere" },
+];
+
 function WorkspaceProperties() {
   const workspace = useApp((s) => s.scene?.workspace);
   const lengthUnit = useApp((s) => s.units.length);
   const regions = useApp((s) => s.results.regions.data);
   const coils = useApp((s) => s.scene?.coils);
-  const { updateWorkspace } = useApp.getState();
+  const { setWorkspace, updateWorkspace } = useApp.getState();
   if (!workspace) return null;
-  const [lower, upper] = workspace.bounds_m;
   const region = regions?.ball_centre_region_m ?? null;
   const inside = regions?.inside_keepout_coil_ids ?? [];
   const coilName = (id: string) => coils?.find((c) => c.id === id)?.name || id;
   const notNegative = (v: number) => (v >= 0 ? null : "Cannot be negative");
+  const sphere = workspace.shape === "sphere";
 
   return (
     <>
@@ -525,22 +538,62 @@ function WorkspaceProperties() {
         The control volume: the region of interest and the reference for default views. Coils may sit outside it, and
         the field is computed wherever a view asks for it.
       </p>
-      <PositionInput
-        label="Lower corner"
-        testId="workspace-lower"
-        value_m={lower}
-        onCommit_m={(next) => {
-          if (next.every((v, k) => v < upper[k]!)) updateWorkspace({ bounds_m: [next, upper] });
-        }}
-      />
-      <PositionInput
-        label="Upper corner"
-        testId="workspace-upper"
-        value_m={upper}
-        onCommit_m={(next) => {
-          if (next.every((v, k) => v > lower[k]!)) updateWorkspace({ bounds_m: [lower, next] });
-        }}
-      />
+      <Row label="Shape">
+        <div className="segmented" role="group" aria-label="Shape of the workspace">
+          {WORKSPACE_SHAPES.map(({ shape, label }) => (
+            <button
+              key={shape}
+              type="button"
+              className={workspace.shape === shape ? "active" : ""}
+              aria-pressed={workspace.shape === shape}
+              onClick={() => setWorkspace(workspaceWithShape(workspace, shape))}
+              data-testid={`workspace-shape-${shape}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </Row>
+      {workspace.shape === "sphere" ? (
+        <>
+          <PositionInput
+            label="Centre"
+            testId="workspace-center"
+            value_m={workspace.center_m}
+            onCommit_m={(center_m) => setWorkspace({ ...workspace, center_m })}
+          />
+          <Row label="Radius" unit={lengthUnit}>
+            <LengthInput
+              label="Radius of the workspace"
+              testId="workspace-radius"
+              value_m={workspace.radius_m}
+              validate_m={(v) => (v > 0 ? null : "Must be greater than zero")}
+              onCommit_m={(radius_m) => setWorkspace({ ...workspace, radius_m })}
+            />
+          </Row>
+        </>
+      ) : (
+        <>
+          <PositionInput
+            label="Lower corner"
+            testId="workspace-lower"
+            value_m={workspace.bounds_m[0]}
+            onCommit_m={(next) => {
+              const upper = workspace.bounds_m[1];
+              if (next.every((v, k) => v < upper[k]!)) setWorkspace({ ...workspace, bounds_m: [next, upper] });
+            }}
+          />
+          <PositionInput
+            label="Upper corner"
+            testId="workspace-upper"
+            value_m={workspace.bounds_m[1]}
+            onCommit_m={(next) => {
+              const lower = workspace.bounds_m[0];
+              if (next.every((v, k) => v > lower[k]!)) setWorkspace({ ...workspace, bounds_m: [lower, next] });
+            }}
+          />
+        </>
+      )}
       <Row label="Grid spacing" unit={lengthUnit}>
         <LengthInput
           label="Grid spacing"
@@ -552,7 +605,7 @@ function WorkspaceProperties() {
       </Row>
       <Row label="Ball clearance" unit={lengthUnit}>
         <LengthInput
-          label="Clearance between the ball and the workspace faces"
+          label={`Clearance between the ball and the ${sphere ? "surface of the workspace" : "workspace faces"}`}
           testId="workspace-ball-clearance"
           value_m={workspace.ball_clearance_m}
           validate_m={notNegative}
@@ -570,27 +623,19 @@ function WorkspaceProperties() {
       </Row>
       <dl className="derived">
         <dt>Size</dt>
-        <dd data-testid="workspace-size">
-          {[0, 1, 2].map((k) => formatLength(upper[k]! - lower[k]!, lengthUnit)).join(" × ")} {lengthUnit}
-        </dd>
+        <dd data-testid="workspace-size">{sizeLabel(workspace, lengthUnit)}</dd>
         <dt title="Where the ball's centre may be: the workspace less the ball's radius and the clearance">
           Ball-centre region
         </dt>
         <dd data-testid="workspace-ball-region">
           {region
-            ? `${[0, 1, 2].map((k) => formatLength(region.upper_m[k]! - region.lower_m[k]!, lengthUnit)).join(" × ")} ${lengthUnit}`
+            ? sizeLabel(region, lengthUnit)
             : regions
               ? `none: ${regions.ball_centre_region_missing ?? "no ball"}`
               : "—"}
         </dd>
         <dt title="The workspace grown by the keep-out margin">Keep-out</dt>
-        <dd data-testid="workspace-keepout">
-          {regions
-            ? `${[0, 1, 2]
-                .map((k) => formatLength(regions.keepout_m.upper_m[k]! - regions.keepout_m.lower_m[k]!, lengthUnit))
-                .join(" × ")} ${lengthUnit}`
-            : "—"}
-        </dd>
+        <dd data-testid="workspace-keepout">{regions ? sizeLabel(regions.keepout_m, lengthUnit) : "—"}</dd>
       </dl>
       {inside.length > 0 && (
         <p className="badge warn" data-testid="workspace-keepout-violation">
@@ -601,6 +646,13 @@ function WorkspaceProperties() {
         Maps of the hold and the layout score sample the ball-centre region (green outline). Windings are meant to
         stay outside the keep-out (amber outline); one that enters it is reported, not prevented.
       </p>
+      {sphere && (
+        <p className="hint" data-testid="workspace-sphere-hint">
+          In a sphere the positions sampled are a box lattice drawn in to fill the ball: as many as in a box, the outer
+          ones on the surface of the region. The presets stand around the cube that bounds the sphere; a search or a
+          guided design draws the coils in to the keep-out sphere.
+        </p>
+      )}
     </>
   );
 }

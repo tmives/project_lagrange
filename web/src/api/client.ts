@@ -193,6 +193,12 @@ export const MASK_REDUCED_ACCURACY = 2;
 export const MASK_TOUCHES_WINDING = 1;
 /** Force frames: a ball that is free to turn has no direction there (field null). */
 export const MASK_ORIENTATION_UNDEFINED = 4;
+/**
+ * Arrow samples outside a spherical workspace, which get no arrow. Set here
+ * by `arrowsWithin`, never by the server: an arrow lattice is a box, and a
+ * sphere fills only part of the one around it.
+ */
+export const MASK_OUTSIDE_WORKSPACE = 128;
 
 export const api = {
   health: (signal?: AbortSignal) => getJson<Health>("/api/health", signal),

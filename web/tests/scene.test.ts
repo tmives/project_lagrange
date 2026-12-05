@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 
 import { beforeEach, describe, expect, it } from "vitest";
 
-import type { Coil, Quat, Scene, Vec3 } from "../src/api/types";
+import type { BoxWorkspace, Coil, Quat, Scene, SphereWorkspace, Vec3 } from "../src/api/types";
 import { axisFromQuat, quatFromAxis } from "../src/state/geometry";
 import {
   ampereTurns,
@@ -11,12 +11,23 @@ import {
   defaultCoil,
   geometryProblem,
   isFilament,
+  layoutKey,
+  regionSize,
+  regionsKey,
   sceneHalfSize,
+  sizeLabel,
   slicePlane,
   traceBounds,
   withCoilDrive,
   withCoilGeometry,
+  withWorkspace,
+  withWorkspaceSettings,
+  workspaceBounds,
+  workspaceCenter,
   workspaceLattice,
+  workspaceSeeds,
+  workspaceSize,
+  workspaceWithShape,
 } from "../src/state/scene";
 import { DEFAULT_VIEW, useApp } from "../src/state/store";
 
@@ -40,7 +51,7 @@ function coil(id: string, position: Vec3 = [0, 0, 0], quat: Quat = [0, 0, 0, 1])
 function scene(coils: Coil[] = [coil("c1")], drive_mode: Scene["drive_mode"] = null): Scene {
   return {
     schema_version: 1,
-    workspace: { bounds_m: [[-0.0508, -0.0508, -0.0508], [0.0508, 0.0508, 0.0508]], grid_spacing_m: 0.0127, ball_clearance_m: 0.003, coil_keepout_m: 0.005 },
+    workspace: { shape: "box", bounds_m: [[-0.0508, -0.0508, -0.0508], [0.0508, 0.0508, 0.0508]], grid_spacing_m: 0.0127, ball_clearance_m: 0.003, coil_keepout_m: 0.005 },
     coils,
     drive_mode,
   };
@@ -110,14 +121,128 @@ describe("scene extents and slice plane", () => {
 
 describe("arrow lattice in the workspace", () => {
   it("fills a cubic workspace with the same count on every axis", () => {
-    const ws = scene().workspace;
+    const ws = scene().workspace as BoxWorkspace;
     expect(workspaceLattice(ws, 7)).toEqual({ lower_m: ws.bounds_m[0], upper_m: ws.bounds_m[1], counts: [7, 7, 7] });
   });
 
   it("keeps cells near cubic in a flat workspace and never drops an axis", () => {
-    const flat = { bounds_m: [[-0.1, -0.05, -0.001], [0.1, 0.05, 0.001]], grid_spacing_m: 0.01 } as Scene["workspace"];
+    const flat = {
+      shape: "box",
+      bounds_m: [[-0.1, -0.05, -0.001], [0.1, 0.05, 0.001]],
+      grid_spacing_m: 0.01,
+    } as Scene["workspace"];
     expect(workspaceLattice(flat, 9).counts).toEqual([9, 5, 1]);
     expect(workspaceLattice(flat, 21).counts).toEqual([21, 11, 1]);
+  });
+});
+
+describe("workspace shape", () => {
+  const SPHERE: SphereWorkspace = {
+    shape: "sphere",
+    center_m: [0.01, 0, -0.02],
+    radius_m: 0.04,
+    grid_spacing_m: 0.0127,
+    ball_clearance_m: 0.002,
+    coil_keepout_m: 0.004,
+  };
+
+  it("has the bounds, the centre and the size of the cube around a sphere", () => {
+    const [lower, upper] = workspaceBounds(SPHERE);
+    lower.forEach((v, k) => expect(v).toBeCloseTo([-0.03, -0.04, -0.06][k]!, 12));
+    upper.forEach((v, k) => expect(v).toBeCloseTo([0.05, 0.04, 0.02][k]!, 12));
+    expect(workspaceCenter(SPHERE)).toEqual([0.01, 0, -0.02]);
+    workspaceSize(SPHERE).forEach((v) => expect(v).toBeCloseTo(0.08, 12));
+    const box = scene().workspace as BoxWorkspace;
+    expect(workspaceBounds(box)).toBe(box.bounds_m);
+    expect(regionSize({ shape: "sphere", center_m: [0, 0, 0], radius_m: 0.04145 })).toEqual([0.0829, 0.0829, 0.0829]);
+    expect(regionSize({ shape: "box", lower_m: [-0.01, 0, 0], upper_m: [0.03, 0.02, 0.01] })).toEqual([0.04, 0.02, 0.01]);
+  });
+
+  it("says its size in words", () => {
+    expect(sizeLabel(scene().workspace, "mm")).toBe("101.6 × 101.6 × 101.6 mm");
+    expect(sizeLabel(SPHERE, "mm")).toBe("sphere ⌀ 80 mm");
+    expect(sizeLabel({ ...SPHERE, radius_m: 0.0508 }, "in")).toBe("sphere ⌀ 4 in");
+    expect(sizeLabel({ shape: "sphere", center_m: [0, 0, 0], radius_m: 0.04145 }, "mm")).toBe("sphere ⌀ 82.9 mm");
+    expect(sizeLabel({ shape: "box", lower_m: [-0.0558, -0.0558, -0.0558], upper_m: [0.0558, 0.0558, 0.0558] }, "mm")).toBe(
+      "111.6 × 111.6 × 111.6 mm",
+    );
+  });
+
+  it("turns a box into the largest sphere inside it and a sphere into the cube around it", () => {
+    const box = scene().workspace;
+    const sphere = workspaceWithShape(box, "sphere");
+    expect(sphere).toEqual({
+      shape: "sphere",
+      center_m: [0, 0, 0],
+      radius_m: 0.0508,
+      grid_spacing_m: 0.0127,
+      ball_clearance_m: 0.003,
+      coil_keepout_m: 0.005,
+    });
+    // A cube comes back as it was, and asking for the shape it has changes nothing.
+    expect(workspaceWithShape(sphere, "box")).toEqual(box);
+    expect(workspaceWithShape(box, "box")).toBe(box);
+    expect(workspaceWithShape(sphere, "sphere")).toBe(sphere);
+
+    const slab: BoxWorkspace = { ...(box as BoxWorkspace), bounds_m: [[-0.05, -0.02, 0], [0.07, 0.04, 0.03]] };
+    const inside = workspaceWithShape(slab, "sphere") as SphereWorkspace;
+    expect(inside.center_m).toEqual([0.01, 0.01, 0.015]);
+    expect(inside.radius_m).toBe(0.015);
+    expect((workspaceWithShape(SPHERE, "box") as BoxWorkspace).bounds_m).toEqual([
+      [-0.03, -0.04, -0.06],
+      [0.05, 0.04, 0.02],
+    ]);
+    expect(workspaceWithShape(SPHERE, "box")).toMatchObject({ ball_clearance_m: 0.002, coil_keepout_m: 0.004 });
+  });
+
+  it("edits the workspace without touching the rest of the scene", () => {
+    const before = scene([coil("c1")]);
+    const after = withWorkspace(before, SPHERE);
+    expect(after.workspace).toBe(SPHERE);
+    expect(after.coils).toBe(before.coils);
+    expect(withWorkspace(before, before.workspace)).toBe(before);
+    const wider = withWorkspaceSettings(after, { coil_keepout_m: 0.01 });
+    expect(wider.workspace).toEqual({ ...SPHERE, coil_keepout_m: 0.01 });
+    expect(after.workspace.coil_keepout_m).toBe(0.004);
+  });
+
+  it("recomputes maps and regions when the shape or the extent changes, not when the grid does", () => {
+    const boxed: Scene = {
+      ...scene([coil("c1")]),
+      target: { name: "Ball", position_m: [0, 0, 0], diameter_m: 0.0127, remanence_T: 1.3, density_kg_m3: 7500 },
+    };
+    const round = withWorkspace(boxed, workspaceWithShape(boxed.workspace, "sphere"));
+    const limits = { max_current_A: 5, min_field_T: 5e-4 };
+    expect(layoutKey(round, limits)).not.toBe(layoutKey(boxed, limits));
+    expect(regionsKey(round)).not.toBe(regionsKey(boxed));
+    const smaller = withWorkspace(round, { ...(round.workspace as SphereWorkspace), radius_m: 0.04 });
+    expect(layoutKey(smaller, limits)).not.toBe(layoutKey(round, limits));
+    expect(regionsKey(smaller)).not.toBe(regionsKey(round));
+    const moved = withWorkspace(round, { ...(round.workspace as SphereWorkspace), center_m: [0, 0, 0.01] });
+    expect(regionsKey(moved)).not.toBe(regionsKey(round));
+    const regridded = withWorkspaceSettings(round, { grid_spacing_m: 0.02 });
+    expect(layoutKey(regridded, limits)).toBe(layoutKey(round, limits));
+    expect(regionsKey(regridded)).toBe(regionsKey(round));
+  });
+
+  it("fills the cube around a sphere with the arrow lattice and starts lines only inside the sphere", () => {
+    const { lower_m, upper_m, counts } = workspaceLattice(SPHERE, 6);
+    expect(counts).toEqual([6, 6, 6]);
+    lower_m.forEach((v, k) => expect(v).toBeCloseTo([-0.03, -0.04, -0.06][k]!, 12));
+    upper_m.forEach((v, k) => expect(v).toBeCloseTo([0.05, 0.04, 0.02][k]!, 12));
+
+    expect(workspaceSeeds(scene().workspace, 4)).toEqual({ kind: "box", box: workspaceLattice(scene().workspace, 4) });
+    const seeds = workspaceSeeds(SPHERE, 6);
+    if (seeds.kind !== "points") throw new Error("expected points");
+    // 6 x 6 x 6 cell centres, of which those within 40 mm of the centre.
+    expect(seeds.points_m.length).toBe(136);
+    for (const [x, y, z] of seeds.points_m) {
+      expect(Math.hypot(x - 0.01, y, z + 0.02)).toBeLessThanOrEqual(0.04);
+    }
+    // One start point in a sphere is its centre.
+    const one = workspaceSeeds(SPHERE, 1);
+    expect(one.kind === "points" && one.points_m.length).toBe(1);
+    if (one.kind === "points") one.points_m[0]!.forEach((v, k) => expect(v).toBeCloseTo(SPHERE.center_m[k]!, 12));
   });
 });
 
@@ -128,7 +253,7 @@ describe("traced region of field lines", () => {
 
   it("follows the workspace centre and grows with the coils", () => {
     const s = scene([coil("c1", [0.0708, 0, 0])]);
-    s.workspace = { ...s.workspace, bounds_m: [[0, -0.05, -0.05], [0.1, 0.05, 0.05]] };
+    s.workspace = { ...(s.workspace as BoxWorkspace), bounds_m: [[0, -0.05, -0.05], [0.1, 0.05, 0.05]] };
     const half = autoSliceHalfExtent(s);
     const { lower_m, upper_m } = traceBounds(s);
     expect(lower_m).toEqual([0.05 - half, -half, -half]);

@@ -17,7 +17,7 @@ export const WEIGHT = 0.0789;
 export function scene(coils = 1): Scene {
   return {
     schema_version: 1,
-    workspace: { bounds_m: [[-0.0508, -0.0508, -0.0508], [0.0508, 0.0508, 0.0508]], grid_spacing_m: 0.0127, ball_clearance_m: 0.003, coil_keepout_m: 0.005 },
+    workspace: { shape: "box", bounds_m: [[-0.0508, -0.0508, -0.0508], [0.0508, 0.0508, 0.0508]], grid_spacing_m: 0.0127, ball_clearance_m: 0.003, coil_keepout_m: 0.005 },
     coils: Array.from({ length: coils }, (_, k) => ({
       id: `c${k + 1}`,
       name: `Coil ${k + 1}`,

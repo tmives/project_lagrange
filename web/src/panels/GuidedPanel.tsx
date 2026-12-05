@@ -35,6 +35,7 @@ import {
   startGuided,
 } from "../state/optimiseJob";
 import { useApp } from "../state/store";
+import { sizeLabel } from "../state/scene";
 import { LengthInput, lengthLabel, Row } from "../ui/fields";
 import { NumberInput } from "../ui/NumberInput";
 import { OptionalNumberInput } from "../ui/OptionalNumberInput";
@@ -51,16 +52,12 @@ const nonNegative = (v: number) => (v >= 0 ? null : "Must not be negative.");
 function Given({ scene }: { scene: Scene }) {
   const unit = useApp((s) => s.units.length);
   const fallback = useApp((s) => s.model?.default_target ?? null);
-  const [low, high] = scene.workspace.bounds_m;
   const ball = scene.target ?? fallback;
-  const size = [0, 1, 2].map((k) => lengthLabel(high[k]! - low[k]!, unit).replace(` ${unit}`, "")).join(" × ");
   const mass_kg = ball ? (ball.mass_kg ?? (ball.density_kg_m3 * Math.PI * ball.diameter_m ** 3) / 6) : 0;
   return (
     <dl className="derived" data-testid="guided-given">
       <dt>Workspace</dt>
-      <dd data-testid="guided-given-workspace">
-        {size} {unit}
-      </dd>
+      <dd data-testid="guided-given-workspace">{sizeLabel(scene.workspace, unit)}</dd>
       <dt>Ball</dt>
       <dd data-testid="guided-given-ball">
         {ball ? `${lengthLabel(ball.diameter_m, unit)}, ${formatSignificant(mass_kg * 1000, 3)} g` : "the default ball"}

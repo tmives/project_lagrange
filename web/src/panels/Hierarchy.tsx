@@ -1,4 +1,5 @@
-import { autoSliceHalfExtent, planeNormalAxis, type SlicePlaneName, workspaceSize } from "../state/scene";
+import type { Workspace } from "../api/types";
+import { autoSliceHalfExtent, planeNormalAxis, sizeLabel, type SlicePlaneName, workspaceSize } from "../state/scene";
 import {
   ARROW_DENSITY,
   type ArrowQuantity,
@@ -48,9 +49,10 @@ const LINE_SEED_SETTINGS = {
   },
 } as const;
 
-function workspaceSummary(size: readonly number[], unit: LengthUnit): string {
-  const sides = size.map((v) => formatLength(v, unit));
-  return sides.every((side) => side === sides[0]) ? `${sides[0]} ${unit} cube` : `${sides.join(" × ")} ${unit}`;
+function workspaceSummary(workspace: Workspace, unit: LengthUnit): string {
+  if (workspace.shape === "sphere") return sizeLabel(workspace, unit);
+  const sides = workspaceSize(workspace).map((v) => formatLength(v, unit));
+  return sides.every((side) => side === sides[0]) ? `${sides[0]} ${unit} cube` : sizeLabel(workspace, unit);
 }
 
 function SceneTree() {
@@ -74,7 +76,7 @@ function SceneTree() {
         >
           <span className="tree-icon workspace-icon" />
           <span className="tree-name">Workspace</span>
-          <span className="tree-meta">{workspaceSummary(workspaceSize(scene.workspace), units.length)}</span>
+          <span className="tree-meta">{workspaceSummary(scene.workspace, units.length)}</span>
         </li>
         {scene.coils.map((coil) => (
           <li

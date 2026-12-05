@@ -1,6 +1,7 @@
 {
   "schema_version": 1,
   "workspace": {
+    "shape": "box",
     "bounds_m": [
       [
         -0.0508,

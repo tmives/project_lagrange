@@ -10,11 +10,15 @@ import type {
   HoldResponse,
   MapLattice,
   Plane,
+  Region,
   Scene,
+  Seeds,
   Target,
   Vec3,
   Workspace,
+  WorkspaceShape,
 } from "../api/types";
+import { formatLength, type LengthUnit } from "../units/units";
 
 export type SlicePlaneName = "xy" | "xz" | "yz";
 
@@ -28,14 +32,67 @@ export function planeNormalAxis(plane: SlicePlaneName): 0 | 1 | 2 {
   return PLANE_AXES[plane].normalAxis;
 }
 
+/**
+ * [lower corner, upper corner] of the box around the workspace: the
+ * workspace itself if it is a box, the cube around it if it is a sphere.
+ * What views, grids and lattices of field arrows are laid out by.
+ */
+export function workspaceBounds(ws: Workspace): [Vec3, Vec3] {
+  if (ws.shape === "box") return ws.bounds_m;
+  const [x, y, z] = ws.center_m;
+  const r = ws.radius_m;
+  return [
+    [x - r, y - r, z - r],
+    [x + r, y + r, z + r],
+  ];
+}
+
 export function workspaceCenter(ws: Workspace): Vec3 {
+  if (ws.shape === "sphere") return [ws.center_m[0], ws.center_m[1], ws.center_m[2]];
   const [lo, hi] = ws.bounds_m;
   return [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
 }
 
+/** Extent along X, Y and Z of the box around the workspace. */
 export function workspaceSize(ws: Workspace): Vec3 {
-  const [lo, hi] = ws.bounds_m;
+  const [lo, hi] = workspaceBounds(ws);
   return [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
+}
+
+/** Extent along X, Y and Z of the box around a region derived from the workspace. */
+export function regionSize(region: Region): Vec3 {
+  if (region.shape === "sphere") return [2 * region.radius_m, 2 * region.radius_m, 2 * region.radius_m];
+  const { lower_m: lo, upper_m: hi } = region;
+  return [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
+}
+
+/** The size of the workspace, or of a region derived from it, in words: the sides of a box, the diameter of a sphere. */
+export function sizeLabel(volume: Workspace | Region, unit: LengthUnit): string {
+  if (volume.shape === "sphere") return `sphere ⌀ ${formatLength(2 * volume.radius_m, unit)} ${unit}`;
+  const size = "bounds_m" in volume ? workspaceSize(volume) : regionSize(volume);
+  return `${size.map((side) => formatLength(side, unit)).join(" × ")} ${unit}`;
+}
+
+// Lengths are entered in millimetres or inches; a conversion should not leave binary noise in the document.
+const tidy = (value: number) => Number(value.toPrecision(12));
+
+/**
+ * The workspace as a box or as a sphere, keeping its centre, its grid and
+ * its margins. A box becomes the largest sphere inside it, so that nothing
+ * that was clear of the box comes to be inside the sphere; a sphere becomes
+ * the cube around it, which is the box the presets stand around either way.
+ * A cube therefore comes back unchanged from being a sphere.
+ */
+export function workspaceWithShape(ws: Workspace, shape: WorkspaceShape): Workspace {
+  if (ws.shape === shape) return ws;
+  const { grid_spacing_m, ball_clearance_m, coil_keepout_m } = ws;
+  const settings = { grid_spacing_m, ball_clearance_m, coil_keepout_m };
+  if (ws.shape === "box") {
+    const center = workspaceCenter(ws).map(tidy) as Vec3;
+    return { shape: "sphere", center_m: center, radius_m: tidy(Math.min(...workspaceSize(ws)) / 2), ...settings };
+  }
+  const [lower, upper] = workspaceBounds(ws);
+  return { shape: "box", bounds_m: [lower.map(tidy) as Vec3, upper.map(tidy) as Vec3], ...settings };
 }
 
 /**
@@ -100,14 +157,39 @@ export function slicePlane(scene: Scene, spec: SliceSpec): Plane {
 }
 
 /**
- * Arrow lattice filling the workspace: `density` samples along its longest
- * side and as many along the others as keeps the cells closest to cubes.
+ * Arrow lattice filling the workspace (the cube around a spherical one):
+ * `density` samples along its longest side and as many along the others as
+ * keeps the cells closest to cubes.
  */
 export function workspaceLattice(ws: Workspace, density: number): Box {
   const size = workspaceSize(ws);
   const pitch = Math.max(...size) / density;
   const count = (k: 0 | 1 | 2) => Math.max(1, Math.round(size[k] / pitch));
-  return { lower_m: ws.bounds_m[0], upper_m: ws.bounds_m[1], counts: [count(0), count(1), count(2)] };
+  const [lower_m, upper_m] = workspaceBounds(ws);
+  return { lower_m, upper_m, counts: [count(0), count(1), count(2)] };
+}
+
+/**
+ * Start points of field lines filling the workspace: the centres of the
+ * cells of `workspaceLattice`, and of those only the ones inside a
+ * spherical workspace.
+ */
+export function workspaceSeeds(ws: Workspace, density: number): Seeds {
+  const box = workspaceLattice(ws, density);
+  if (ws.shape === "box") return { kind: "box", box };
+  const points: Vec3[] = [];
+  const at = (k: 0 | 1 | 2, index: number) =>
+    box.lower_m[k] + ((index + 0.5) * (box.upper_m[k] - box.lower_m[k])) / box.counts[k];
+  for (let iz = 0; iz < box.counts[2]; iz++) {
+    for (let iy = 0; iy < box.counts[1]; iy++) {
+      for (let ix = 0; ix < box.counts[0]; ix++) {
+        const point: Vec3 = [at(0, ix), at(1, iy), at(2, iz)];
+        const distance = Math.hypot(point[0] - ws.center_m[0], point[1] - ws.center_m[1], point[2] - ws.center_m[2]);
+        if (distance <= ws.radius_m) points.push(point);
+      }
+    }
+  }
+  return { kind: "points", points_m: points };
 }
 
 export function findCoil(scene: Scene, id: string | null): Coil | undefined {
@@ -137,7 +219,16 @@ export function withCoilName(scene: Scene, id: string, name: string): Scene {
   return mapCoil(scene, id, (c) => ({ ...c, name }));
 }
 
-export function withWorkspace(scene: Scene, patch: Partial<Workspace>): Scene {
+/** What a workspace of either shape has: its grid and its two margins. */
+export type WorkspaceSettings = Pick<Workspace, "grid_spacing_m" | "ball_clearance_m" | "coil_keepout_m">;
+
+/** The scene with its workspace replaced. */
+export function withWorkspace(scene: Scene, workspace: Workspace): Scene {
+  return workspace === scene.workspace ? scene : { ...scene, workspace };
+}
+
+/** The scene with the grid or the margins of its workspace changed; its shape and extent stay. */
+export function withWorkspaceSettings(scene: Scene, patch: Partial<WorkspaceSettings>): Scene {
   return { ...scene, workspace: { ...scene.workspace, ...patch } };
 }
 
@@ -255,6 +346,14 @@ export function holdKey(scene: Scene, limits: HoldLimits, heat?: HeatModel): str
   return JSON.stringify({ coils, target: scene.target, limits, heat });
 }
 
+/** The workspace without its display grid: what its regions, and so the maps and scores over them, depend on. */
+function workspaceVolume(ws: Workspace): object {
+  const { ball_clearance_m, coil_keepout_m } = ws;
+  return ws.shape === "sphere"
+    ? { shape: ws.shape, center_m: ws.center_m, radius_m: ws.radius_m, ball_clearance_m, coil_keepout_m }
+    : { shape: ws.shape, bounds_m: ws.bounds_m, ball_clearance_m, coil_keepout_m };
+}
+
 /**
  * What a map of the hold or a scorecard depends on: the coils without their
  * currents, the ball without its position, the workspace and the limits. A
@@ -269,11 +368,10 @@ export function layoutKey(scene: Scene, limits: HoldLimits, heat?: HeatModel): s
     polarity: c.drive.polarity,
     enabled: c.drive.enabled,
   }));
-  const { bounds_m, ball_clearance_m, coil_keepout_m } = scene.workspace;
   return JSON.stringify({
     coils,
     target: targetForceKey(scene.target),
-    workspace: { bounds_m, ball_clearance_m, coil_keepout_m },
+    workspace: workspaceVolume(scene.workspace),
     limits,
     heat,
   });
@@ -290,11 +388,10 @@ export function windingKey(scene: Scene): string | null {
 
 /** What the workspace regions and the coils' clearance to the keep-out depend on. */
 export function regionsKey(scene: Scene): string {
-  const { bounds_m, ball_clearance_m, coil_keepout_m } = scene.workspace;
   return JSON.stringify({
     coils: scene.coils.map((c) => c.geometry),
     diameter_m: scene.target?.diameter_m ?? null,
-    workspace: { bounds_m, ball_clearance_m, coil_keepout_m },
+    workspace: workspaceVolume(scene.workspace),
   });
 }
 

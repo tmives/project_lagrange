@@ -7,6 +7,7 @@ import { useEffect, useMemo } from "react";
 
 import { api, ApiError, type ArrowGrid } from "../api/client";
 import type { Bounds, Seeds } from "../api/types";
+import { type ArrowSamples, arrowsWithin } from "../viz/arrows";
 import {
   findCoil,
   holdKey,
@@ -19,6 +20,7 @@ import {
   volumeLattice,
   windingKey,
   workspaceLattice,
+  workspaceSeeds,
 } from "./scene";
 import { type Results, useApp } from "./store";
 
@@ -30,6 +32,13 @@ const DEBOUNCE_MS = 80;
  * 5 x 5 x 5 lattice): it is the costly part of a node.
  */
 export const SCORE_RESERVE_STRIDE = 2;
+
+/** Marks the arrow samples outside the sphere `key` describes; leaves them alone if it is null. */
+function withinSphere<T extends ArrowSamples>(key: string | null): (samples: T) => T {
+  if (key === null) return (samples) => samples;
+  const { center_m, radius_m } = JSON.parse(key) as { center_m: number[]; radius_m: number };
+  return (samples) => arrowsWithin(samples, center_m, radius_m);
+}
 
 function run<K extends keyof Results>(
   kind: K,
@@ -100,6 +109,17 @@ export function useCompute(): void {
     return JSON.stringify(grid);
   }, [scene, placement, planeName, offset_m, halfExtent_m, planeDensity, volumeDensity]);
 
+  // Arrows that fill a spherical workspace are those of the lattice of the cube around it that are
+  // inside the sphere. The sphere as a string, since a box turned into a sphere keeps the lattice.
+  const workspace = scene?.workspace;
+  const arrowSphereKey = useMemo(
+    () =>
+      placement === "volume" && workspace?.shape === "sphere"
+        ? JSON.stringify({ center_m: workspace.center_m, radius_m: workspace.radius_m })
+        : null,
+    [placement, workspace],
+  );
+
   useEffect(() => {
     const current = useApp.getState().scene;
     if (!current || !coils || arrowGridKey === null || !arrowsVisible || quantity !== "field") {
@@ -107,8 +127,10 @@ export function useCompute(): void {
       return;
     }
     const coilIds = source === "combined" ? null : [source];
-    return run("arrows", (signal) => api.arrows(current, JSON.parse(arrowGridKey) as ArrowGrid, coilIds, signal));
-  }, [coils, arrowGridKey, arrowsVisible, quantity, source, setResult]);
+    return run("arrows", (signal) =>
+      api.arrows(current, JSON.parse(arrowGridKey) as ArrowGrid, coilIds, signal).then(withinSphere(arrowSphereKey)),
+    );
+  }, [coils, arrowGridKey, arrowSphereKey, arrowsVisible, quantity, source, setResult]);
 
   // The force map does not depend on where the ball is: each arrow is the
   // force with the ball's centre at that sample.
@@ -123,9 +145,11 @@ export function useCompute(): void {
     const coilIds = source === "combined" ? null : [source];
     const which = quantity === "net_force" ? "net" : "magnetic";
     return run("forceArrows", (signal) =>
-      api.forceArrows(current, JSON.parse(arrowGridKey) as ArrowGrid, which, coilIds, signal),
+      api
+        .forceArrows(current, JSON.parse(arrowGridKey) as ArrowGrid, which, coilIds, signal)
+        .then(withinSphere(arrowSphereKey)),
     );
-  }, [coils, forceKey, arrowGridKey, arrowsVisible, quantity, source, setResult]);
+  }, [coils, forceKey, arrowGridKey, arrowSphereKey, arrowsVisible, quantity, source, setResult]);
 
   const { visible: linesVisible, seeding, coilCount, planeDensity: seedsPerSide, volumeDensity: seedsPerEdge } = lineView;
 
@@ -137,7 +161,7 @@ export function useCompute(): void {
         ? { kind: "coil_bores", count: coilCount }
         : seeding === "slice"
           ? { kind: "plane", plane: slicePlane(scene, { plane: planeName, offset_m, halfExtent_m, resolution: seedsPerSide }) }
-          : { kind: "box", box: workspaceLattice(scene.workspace, seedsPerEdge) };
+          : workspaceSeeds(scene.workspace, seedsPerEdge);
     return JSON.stringify({ seeds, bounds: traceBounds(scene) });
   }, [scene, seeding, coilCount, planeName, offset_m, halfExtent_m, seedsPerSide, seedsPerEdge]);
 

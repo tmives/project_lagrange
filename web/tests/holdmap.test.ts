@@ -28,8 +28,8 @@ import {
   classCounts,
   holdMapImage,
   MAP_CLASS_COLORS,
+  mapCells,
   mapGridShape,
-  mapPlacement,
   mapRange,
   mapValues,
   nearestNode,
@@ -68,6 +68,7 @@ function scene(target: Target | null = BALL): Scene {
   return {
     schema_version: 1,
     workspace: {
+      shape: "box",
       bounds_m: [[-0.05, -0.05, -0.05], [0.05, 0.05, 0.05]],
       grid_spacing_m: 0.0127,
       ball_clearance_m: 0.003,
@@ -131,7 +132,7 @@ function sliceMap(lattice: MapLattice = { kind: "slice", normal: "y", offset_m: 
   const header = {
     kind: "hold_map",
     lattice,
-    region_m: { lower_m: [-0.04, -0.04, -0.04], upper_m: [0.04, 0.04, 0.04] },
+    region_m: { shape: "box", lower_m: [-0.04, -0.04, -0.04], upper_m: [0.04, 0.04, 0.04] },
     bounds_m: { lower_m: [-0.01, 0, 0], upper_m: [0.01, 0, 0.01] },
     shape: [2, 1, 3],
     spacing_m: [0.01, 0, 0.01],
@@ -276,13 +277,93 @@ describe("hold map: the picture", () => {
 });
 
 describe("hold map: where the picture is", () => {
-  it("centres every cell on its node, so the picture reaches half a cell past the lattice", () => {
-    const placement = mapPlacement(sliceMap());
-    expect(placement.center).toEqual([0, 0, 0.005]);
-    expect(placement.u).toEqual([1, 0, 0]);
-    expect(placement.v).toEqual([0, 0, 1]);
-    expect(placement.size[0]).toBeCloseTo(0.03, 12);
-    expect(placement.size[1]).toBeCloseTo(0.02, 12);
+  it("puts every node in the middle of its cell, so the picture reaches half a cell past the lattice", () => {
+    const map = sliceMap();
+    const { positions, uvs, indices } = mapCells(map);
+    expect(positions.length).toBe(6 * 4 * 3);
+    expect(uvs.length).toBe(6 * 4 * 2);
+    expect(Array.from(indices.subarray(0, 6))).toEqual([0, 1, 2, 0, 2, 3]);
+    expect(Array.from(indices.subarray(30))).toEqual([20, 21, 22, 20, 22, 23]);
+    const corner = (cell: number, k: number) => Array.from(positions.subarray(3 * (4 * cell + k), 3 * (4 * cell + k) + 3));
+    const close = (a: number[], b: number[]) => a.forEach((v, c) => expect(v).toBeCloseTo(b[c]!, 9));
+    // The first cell, around the node at (-10, 0, 0) mm: 10 mm square.
+    close(corner(0, 0), [-0.015, 0, -0.005]);
+    close(corner(0, 1), [-0.005, 0, -0.005]);
+    close(corner(0, 2), [-0.005, 0, 0.005]);
+    close(corner(0, 3), [-0.015, 0, 0.005]);
+    // The last one, around (10, 0, 10) mm: the picture spans 30 mm by 20 mm about (0, 0, 5) mm.
+    close(corner(5, 2), [0.015, 0, 0.015]);
+    // Neighbouring cells share their corners.
+    close(corner(1, 0), corner(0, 1));
+    close(corner(3, 1), corner(0, 2));
+    // A cell is one tile of the picture: column over columns, row over rows.
+    expect(Array.from(uvs.subarray(0, 8))).toEqual([0, 0, 1 / 3, 0, 1 / 3, 0.5, 0, 0.5].map(Math.fround));
+    expect(Array.from(uvs.subarray(40))).toEqual([2 / 3, 0.5, 1, 0.5, 1, 1, 2 / 3, 1].map(Math.fround));
+    // Every node is at the mean of its cell's corners.
+    for (let k = 0; k < 6; k++) {
+      const mean = [0, 1, 2].map((c) => (corner(k, 0)[c]! + corner(k, 1)[c]! + corner(k, 2)[c]! + corner(k, 3)[c]!) / 4);
+      close(mean, Array.from(map.points.subarray(3 * k, 3 * k + 3)));
+    }
+  });
+
+  it("bends the cells with the lattice of a sphere", () => {
+    // The 3 x 3 nodes of the cut of a spherical region of radius 20 mm by the plane z = 0.
+    const d = 0.02 / Math.SQRT2;
+    const disc: HoldMapResult = {
+      ...sliceMap({ kind: "slice", normal: "z", offset_m: 0, counts: [3, 3] }),
+      points: new Float32Array([-d, -d, 0, 0, -0.02, 0, d, -d, 0, -0.02, 0, 0, 0, 0, 0, 0.02, 0, 0, -d, d, 0, 0, 0.02, 0, d, d, 0]),
+      status: new Uint8Array(9),
+      flags: new Uint8Array(9),
+    };
+    disc.header = {
+      ...disc.header,
+      shape: [1, 3, 3],
+      region_m: { shape: "sphere", center_m: [0, 0, 0], radius_m: 0.02 },
+    } as HoldMapHeader;
+    expect(mapGridShape(disc)).toEqual([3, 3]);
+    const { positions } = mapCells(disc);
+    expect(positions.length).toBe(9 * 12);
+    const corner = (cell: number, k: number) => Array.from(positions.subarray(3 * (4 * cell + k), 3 * (4 * cell + k) + 3));
+    // The middle cell is the square between the four means of the nodes around each of its corners.
+    const inner = (0.02 + d) / 4;
+    [corner(4, 0), corner(4, 1), corner(4, 2), corner(4, 3)].forEach((at, k) => {
+      expect(at[0]).toBeCloseTo([-inner, inner, inner, -inner][k]!, 9);
+      expect(at[1]).toBeCloseTo([-inner, -inner, inner, inner][k]!, 9);
+      expect(at[2]).toBe(0);
+    });
+    // The picture keeps the symmetry of the lattice, and its outer cells reach past the circle.
+    for (let cell = 0; cell < 9; cell++) {
+      for (let k = 0; k < 4; k++) {
+        const [x, y] = corner(cell, k);
+        const mirrored = corner(8 - cell, (k + 2) % 4);
+        expect(mirrored[0]).toBeCloseTo(-x!, 9);
+        expect(mirrored[1]).toBeCloseTo(-y!, 9);
+      }
+    }
+    // The outer nodes are on the circle of the cut, and the picture ends on the circle half a ring outside it:
+    // above the outer nodes, and above the middle of each pair of them.
+    expect(corner(8, 2)[0]).toBeCloseTo(1.5 * d, 7);
+    expect(corner(8, 2)[1]).toBeCloseTo(1.5 * d, 7);
+    expect(corner(5, 1)[0]).toBeCloseTo(0.03 * Math.cos(Math.PI / 8), 7);
+    expect(corner(5, 1)[1]).toBeCloseTo(-0.03 * Math.sin(Math.PI / 8), 7);
+    for (const [cell, k] of [[0, 0], [0, 1], [1, 1], [2, 1], [5, 1], [5, 2], [8, 2], [7, 2], [7, 3], [6, 3], [3, 0]] as const) {
+      expect(Math.hypot(...corner(cell, k))).toBeCloseTo(0.03, 7);
+    }
+    // A click lands on the node of the cell it is in.
+    expect(nearestNode(disc, [0.012, 0.012, 0])).toBe(8);
+    expect(nearestNode(disc, [0.017, 0.002, 0])).toBe(5);
+  });
+
+  it("has nothing to draw where the cut is a single point", () => {
+    const point: HoldMapResult = {
+      ...sliceMap({ kind: "slice", normal: "z", offset_m: 0.02, counts: [3, 3] }),
+      points: new Float32Array([0, 0, 0.02]),
+      status: new Uint8Array(1),
+      flags: new Uint8Array(1),
+    };
+    point.header = { ...point.header, shape: [1, 1, 1] } as HoldMapHeader;
+    const { positions } = mapCells(point);
+    expect(Array.from(positions)).toEqual([0, 0, 0.02, 0, 0, 0.02, 0, 0, 0.02, 0, 0, 0.02].map(Math.fround));
   });
 
   it("finds the node under a point and gives its position without float32 residue", () => {

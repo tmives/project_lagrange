@@ -88,7 +88,7 @@ function report(coils: CoilWinding[]): WindingReport {
 function scene(count: number): Scene {
   return {
     schema_version: 1,
-    workspace: { bounds_m: [[-0.0508, -0.0508, -0.0508], [0.0508, 0.0508, 0.0508]], grid_spacing_m: 0.0127, ball_clearance_m: 0.003, coil_keepout_m: 0.005 },
+    workspace: { shape: "box", bounds_m: [[-0.0508, -0.0508, -0.0508], [0.0508, 0.0508, 0.0508]], grid_spacing_m: 0.0127, ball_clearance_m: 0.003, coil_keepout_m: 0.005 },
     coils: Array.from({ length: count }, (_, k) => ({
       id: `c${k + 1}`,
       name: `Coil ${k + 1}`,
