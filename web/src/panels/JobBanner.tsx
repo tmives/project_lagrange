@@ -17,10 +17,12 @@ export function JobBanner() {
   if (!job) return null;
 
   const view = bannerView(job, budget);
-  const { setOptimise, setOptimiseOpen } = useApp.getState();
+  const { setOptimise, setOptimiseOpen, leaveControl } = useApp.getState();
   const jobGoal = view.kind === "guided" ? "guided" : "layout";
   const shown = open && goal === jobGoal;
   const show = () => {
+    // The results are shown beside the design they are of, not beside the Control view.
+    leaveControl();
     setOptimise({ goal: jobGoal });
     setOptimiseOpen(true);
   };

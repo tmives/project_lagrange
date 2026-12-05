@@ -48,7 +48,12 @@ balance the ball at a position, with numbers that can be checked.
 - Get a winding spec: "Winding spec" lists for every coil its dimensions, turns, wire gauge, wire length,
   copper mass, resistance, inductance and heat limit, and what the coils ask of the drivers (channels,
   continuous and peak current, voltage, power). It exports as a table and as one design file.
-- Save a scene to a file and open it again (Scene → Save, Open).
+- See a design in operation: "Control" in the toolbar's Mode switch keeps the scene and the 3D view and
+  replaces the right-hand panels by what the coils draw to hold the ball where it is: current, voltage and
+  power of every coil, and the total current and power of the set. Drag the ball, and the figures, the
+  field lines and the force arrows follow it.
+- Save a scene to a file and open it again (Scene → Save, Open). A design file opens the same way, with
+  its limits.
 - Start from a preset: single coil, opposing pair, Helmholtz pair, anti-Helmholtz pair, a six-coil cube
   with selectable drive modes (gradient, or uniform along X, Y or Z), eight coils on the corners, or one
   coil above a ball.
@@ -267,6 +272,39 @@ uv run python engine/scripts/winding_study.py --start examples/layouts/eight-coi
     --symmetry rot4 --continuous 5 --peak 7.5 --inner 10:50 --build 8:50 --length 10:70 --out wound.json
 ```
 
+### Operate a design (Control view)
+
+The panels up to here make a design. The Control view shows one at work: the coils as they are wound,
+the ball put somewhere, and what each coil then carries.
+
+1. Scene → Open, and choose a scene or a design file, for example
+   `examples/designs/eight-coils-wound-design.json`. A design file brings its limits and heat model with
+   it (5 A continuous, 7.5 A peak, +40 K for this one).
+2. Set "Mode" in the toolbar to "Control". The scene tree stays on the left and the 3D view in the middle,
+   with the field lines and the net force on the ball switched on. The right side is now one panel. For
+   this design with the ball at the centre it reads 14.94 A and 42.7 W in all, with 4.19 A in the coil
+   that carries most and 3.95 V across the winding that needs most.
+3. Drag the ball in the 3D view. It moves in the plane through it parallel to the slice plane, and stays
+   inside the region its centre may occupy; a drag that starts anywhere else turns the camera as before.
+   The position can also be typed, or stepped with the buttons under it. The table, the slice, the arrows
+   and the field lines follow the ball while it moves, the field lines a second or two behind.
+4. Read the table: per coil the current, the voltage across the winding and the power in it, with a bar
+   for the current against its limit; under it the totals, the largest current and voltage and the
+   hottest coil. A coil over its current limit or over the heat limit is marked, and where the ball cannot
+   be held the panel says why and the figures are blank.
+5. "Design" in the Mode switch gives the scene back as it was: the ball where it stood, the currents, the
+   selection and the view. Nothing done in the Control view changes the design.
+
+Each position is the hold of the hold panel: the currents that balance the ball there at the least
+copper power, solved anew. Voltage and power are steady figures with each winding at the temperature it
+settles at after minutes in that hold; the figure for copper at 20 °C is beside the total. The total
+current is the sum of the magnitudes of the coil currents. Nothing here is a controller: the ball is
+placed, not moved, and the view says nothing of the way between two positions or of what keeps the ball
+in a hold, which is a balance and not a stable one. Where several holds take the same power, as on the
+axis of a symmetric layout, the one that continues from the position before is shown, and its figures
+then depend on where the ball came from. [docs/em-model.md](docs/em-model.md) §12 has the model and
+[ADR 0009](docs/decisions/0009-control-plant-view.md) the decisions.
+
 ### Develop
 
 Run the API and the UI's dev server side by side; the dev server proxies `/api` to port 8000 and reloads on
@@ -312,7 +350,7 @@ print(probe(scene.coils, [[0.0, 0.0, 0.0]]).B)  # tesla
 | `engine/` | `fluxlab_engine`: the physics. NumPy, SciPy and Magpylib; no web code, no I/O. |
 | `api/` | `fluxlab_api`: FastAPI service and the `fluxlab` command. No physics. |
 | `web/` | React + React Three Fiber client. Renders results; computes no physics. |
-| `docs/` | [Architecture](docs/architecture.md), [EM model and validation](docs/em-model.md), [API](docs/api.md), decisions ([foundation](docs/decisions/0001-v0.1-foundation.md), [field lines](docs/decisions/0002-field-lines.md), [holding a magnetic ball](docs/decisions/0003-ball-hold-problem.md), [maps and the layout scorecard](docs/decisions/0004-maps-and-scorecard.md), [the layout search, jobs and scene files](docs/decisions/0005-layout-search.md), [windings, the heat limit and the winding spec](docs/decisions/0006-windings-and-heat.md), [the guided design](docs/decisions/0007-guided-design.md), [the spherical workspace](docs/decisions/0008-spherical-workspace.md)), [validation report](docs/validation/report.md), [status and gaps](docs/status.md). |
+| `docs/` | [Architecture](docs/architecture.md), [EM model and validation](docs/em-model.md), [API](docs/api.md), decisions ([foundation](docs/decisions/0001-v0.1-foundation.md), [field lines](docs/decisions/0002-field-lines.md), [holding a magnetic ball](docs/decisions/0003-ball-hold-problem.md), [maps and the layout scorecard](docs/decisions/0004-maps-and-scorecard.md), [the layout search, jobs and scene files](docs/decisions/0005-layout-search.md), [windings, the heat limit and the winding spec](docs/decisions/0006-windings-and-heat.md), [the guided design](docs/decisions/0007-guided-design.md), [the spherical workspace](docs/decisions/0008-spherical-workspace.md), [the Control view](docs/decisions/0009-control-plant-view.md)), [validation report](docs/validation/report.md), [status and gaps](docs/status.md). |
 | `tools/` | Type generation for the web client. |
 | `examples/` | Engine usage from a script; `examples/layouts/`, layouts found by the search, as scene files; `examples/designs/`, the winding tables and design files of the wound designs. |
 
@@ -325,8 +363,9 @@ The work after it is holding a neodymium ball in the work area, in the stages
 the ball, the coil currents that balance it at one position, maps of that hold over the work area with
 a scorecard per layout, the search for coil layouts, and the windings: a heat limit, turns and wire for the
 drivers, and the search over the winding shape. On top of them the guided design finds the smallest coils
-within a watt budget. The workspace all of this holds the ball in is a box or a sphere. The heat model has
-not been checked against a wound coil.
+within a watt budget. The workspace all of this holds the ball in is a box or a sphere. The Control view
+shows a design in operation: what its coils draw as the ball is moved by hand. The heat model has not
+been checked against a wound coil, and nothing is controlled yet.
 
 ## Licence
 

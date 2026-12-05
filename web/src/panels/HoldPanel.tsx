@@ -1,14 +1,14 @@
 import type { HeatModel, HoldCoil, HoldResponse, HoldStatus, Scene, Vec3 } from "../api/types";
-import { nudgedPosition, unitVector } from "../state/scene";
+import { unitVector } from "../state/scene";
 import { useApp } from "../state/store";
-import { LengthInput, PositionInput, Row } from "../ui/fields";
+import { Row } from "../ui/fields";
 import { NumberInput } from "../ui/NumberInput";
+import { BallMover } from "./BallMover";
 import {
   fieldFromSI,
   fieldToSI,
   formatCurrent,
   formatField,
-  formatLength,
   formatPower,
   formatSignificant,
   formatWeights,
@@ -26,7 +26,7 @@ const DIRECTION_PRESETS: { label: string; axis: Vec3 }[] = [
   { label: "−Z", axis: [0, 0, -1] },
 ];
 
-const STATUS_BADGE: Record<HoldStatus, "ok" | "warn" | "error"> = {
+export const STATUS_BADGE: Record<HoldStatus, "ok" | "warn" | "error"> = {
   feasible: "ok",
   over_current: "warn",
   no_balance: "error",
@@ -368,17 +368,13 @@ export function HoldPanel() {
   const scene = useApp((s) => s.scene);
   const mode = useApp((s) => s.hold);
   const result = useApp((s) => s.results.hold);
-  const lengthUnit = useApp((s) => s.units.length);
   const target = scene?.target;
   if (!scene || !target || !mode.active) return null;
 
-  const { updateTarget, setHoldStep, setHoldActive } = useApp.getState();
+  const { updateTarget, setHoldActive } = useApp.getState();
   const hold = result.data;
   const busy = result.status === "loading";
   const direction = target.moment_direction ?? null;
-
-  const nudge = (axis: 0 | 1 | 2, sign: 1 | -1) =>
-    updateTarget({ position_m: nudgedPosition(target.position_m, axis, sign * mode.step_m) });
 
   return (
     <section className="panel-section" aria-label="Hold" data-testid="hold-panel">
@@ -390,39 +386,7 @@ export function HoldPanel() {
 
       <h3>Ball</h3>
 
-      <PositionInput
-        label="Position"
-        testId="hold-position"
-        value_m={target.position_m}
-        onCommit_m={(position_m) => updateTarget({ position_m })}
-      />
-      <Row label="Nudge">
-        <div className="segmented nudge" role="group" aria-label="Move the ball by one step">
-          {AXES.flatMap((name, k) =>
-            ([-1, 1] as const).map((sign) => (
-              <button
-                key={`${name}${sign}`}
-                type="button"
-                data-testid={`hold-nudge-${name.toLowerCase()}-${sign > 0 ? "plus" : "minus"}`}
-                title={`Move the ball ${formatLength(mode.step_m, lengthUnit)} ${lengthUnit} along ${sign > 0 ? "+" : "−"}${name}`}
-                onClick={() => nudge(k as 0 | 1 | 2, sign)}
-              >
-                {sign > 0 ? "+" : "−"}
-                {name}
-              </button>
-            )),
-          )}
-        </div>
-      </Row>
-      <Row label="Step" unit={lengthUnit}>
-        <LengthInput
-          label="Nudge step"
-          testId="hold-step"
-          value_m={mode.step_m}
-          validate_m={positive}
-          onCommit_m={setHoldStep}
-        />
-      </Row>
+      <BallMover testId="hold" />
 
       <Row label="Moment">
         <div className="segmented" role="group" aria-label="Orientation of the ball in the hold">

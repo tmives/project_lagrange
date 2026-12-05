@@ -870,9 +870,87 @@ Read with care:
 - A design that passes holds at the nodes of two lattices. That is evidence, not a bound (V7).
 - Quick effort; another seed or more effort moves the volumes by tens of percent (V1).
 
-## 12. Validation strategy
+## 12. The Control view: what the coils of a hold draw
 
-Validation is gated: a later gate is not trusted until earlier gates pass. Gates G1–G8 and G11–G29 are the tests in `engine/tests/gates` and run in CI on every change. The "Measured" column is from the first validated run; the [validation report](validation/report.md) has the current numbers.
+The sections up to here are about making a design. The Control view reads a design the other way: it
+stands as built, the ball is put somewhere, and the question is what each coil carries and what the
+drivers and the supply have to give for it. The decisions are in
+[ADR 0009](decisions/0009-control-plant-view.md), the assumptions are P1–P3, the gate is G30. Code:
+`fluxlab_engine.analysis.load` (`drive_load`).
+
+### Assumptions
+
+| # | Assumption | When it breaks |
+|---|---|---|
+| P1 | The currents shown for a ball position are those of the hold there: the least copper power found that balances the ball within the limits (H2), solved anew at every position. Of holds that take the same power, the one closest to the currents of the position before is shown. The ball is placed, not moved: there is no path, no speed and no controller | Moving the ball takes force on top of the balance, out of the reserve. From one position to the next the best hold can change solution branch, and the currents then jump where a controller would stay on one branch; the maps of the hold flag such places (M4). Where several holds take the same power at 20 °C, as on an axis of a symmetric layout, they differ in the figures shown, which then depend on where the ball came from. A hold is a balance point, not a stable one (H4) |
+| P2 | Voltage and power are steady figures: each winding at the temperature it settles at if the hold is kept up (W1), with voltage = current × resistance and power = current² × resistance of the warm copper. The figures at 20 °C are given beside them | A winding takes minutes to settle (W2): after a move it is between the temperatures of the two holds, and so are its voltage and power. Changing a current takes voltage for the inductance on top (W5). A coil above the power its surface can lose has no steady figures |
+| P3 | The total current is the sum of the magnitudes of the coil currents and the total power the sum of the copper powers: what ideal bipolar drivers pass on from the supply, with nothing lost in the drivers, the leads or the supply | Switching drivers draw less current from the supply than their coils carry (the coil's power over the supply voltage) and lose a few percent of their own; leads and connections add resistance (H1). Size a supply with margin on both figures |
+
+### The load of a coil and of the set
+
+A hold gives each driven coil k a current I_k (§7). Kept up, the coil settles at the rise ΔT_k of §10,
+and its winding then has the resistance, the voltage across it and the power in it
+
+    R_k = R20_k (c + α ΔT_k),    U_k = I_k R_k,    P_k = I_k² R_k = h S_k ΔT_k,
+
+with c = 1 + α (T_ambient − 20 °C) and α = 0.00393 /K as there. The voltage has the sign of the current.
+All of the power is heat in the copper, and in the steady state all of it leaves through the surface,
+which is the last equality. For the set of coils
+
+    total current = Σ |I_k|,    total power = Σ P_k,    largest voltage = max |U_k|.
+
+The currents are steady, so no voltage goes into the inductance; the figures say nothing about how fast a
+current can be changed (§10, W5). A coil whose power at 20 °C reaches h S_k / α has no steady
+temperature, since its heat can no longer leave: R_k, U_k and P_k are infinite, and so are the totals. A
+coil that is disabled carries nothing and is not in the sums.
+
+These are the figures the watt budget of §11 bounds at the worst node (V2). The hold problem itself
+still weighs the power at 20 °C (H2), as everywhere else: the Control view reports the warm figures of
+the hold it is given, and does not look for the hold of least warm power, which need not be the same
+hold.
+
+### Following the ball
+
+Each position is a hold solve of its own (P1). The solve is done without the force reserve, which
+changes none of the currents (G30), and it is given the currents of the position before: they are one of
+the points its search starts from, and among the holds it finds with the same power it returns the one
+closest to them. For a ball that is free to turn there are always two such holds, mirror images with
+every current reversed, and the currents then do not flip sign as the ball moves.
+
+A symmetric layout can have more. On the axis of the eight-coil design below the field at the ball can
+be turned about the axis at no cost, and the holds of least power are a family. 5 mm under the centre
+all of them take 52.112 W at 20 °C, and they differ in everything the view shows: reached from the centre
+in one step, 16.918 A and 58.9 W with the hottest coil at +34.5 K; in five steps of 1 mm, 16.910 A and
+58.9 W; solved from the currents the design is saved with, 17.633 A, 58.0 W and +30.0 K. The hold problem
+does not prefer one. The view shows the one that continues from where the ball was, so at such a
+position its figures depend on the way there. Off the axis the ways agree: at (10, 0, 0) mm, from the
+centre and from the saved currents, 15.777 A and 40.6 W.
+
+### Reference figures
+
+The six-coil cube with the placeholder winding (0.48146 Ω at 20 °C per coil), the default ball at the
+centre, 5 A limit, 25 °C air at 12 W/(m² K), by hand in gate G30:
+
+| Coil | I [A] | P at 20 °C [W] | ΔT [K] | P [W] | U [V] |
+|---|---|---|---|---|---|
+| Top | 2.5334 | 3.0901 | 10.886 | 3.2831 | 1.2959 |
+| Bottom | 1.2470 | 0.7487 | 2.556 | 0.7709 | 0.6182 |
+| Each of the four at the sides | 0.9451 | 0.4300 | 1.462 | 0.4409 | 0.4666 |
+| Set | 7.5608 | 5.559 | | 5.818 | 1.2959 at most |
+
+The eight-coil wound design of §10 (`examples/designs/eight-coils-wound-design.json`, 5 A continuous,
+7.5 A peak, +40 K), free ball; the first row solved from the currents the design is saved with, the
+others each continued from the first:
+
+| Ball at [mm] | Total current | Total power | at 20 °C | Largest current | Largest voltage | Hottest coil |
+|---|---|---|---|---|---|---|
+| (0, 0, 0) | 14.942 A | 42.7 W | 38.9 W | 4.186 A | 3.95 V | +24.1 K |
+| (0, 0, −5) | 16.918 A | 58.9 W | 52.1 W | 4.914 A | 4.81 V | +34.5 K |
+| (10, 0, 0) | 15.777 A | 40.6 W | 37.6 W | 4.025 A | 3.77 V | +22.2 K |
+
+## 13. Validation strategy
+
+Validation is gated: a later gate is not trusted until earlier gates pass. Gates G1–G8 and G11–G30 are the tests in `engine/tests/gates` and run in CI on every change. The "Measured" column is from the first validated run; the [validation report](validation/report.md) has the current numbers.
 
 | Gate | What | Reference | Tolerance (relative) | Measured |
 |---|---|---|---|---|
@@ -905,6 +983,7 @@ Validation is gated: a later gate is not trusted until earlier gates pass. Gates
 | G27 | Search over winding shapes (§10) | One coil above the ball, its length and standoff the variables, wound by the rule with wire of any diameter. Close ball: the length of least power, by a scan with the hold map. Far ball: the shortest coil that holds within the heat limit, by a scan; it holds at the current limit and at the heat limit. A returned design saved as a scene has the same scorecard from the hold map, and its spec is within the heat limit | Length 4 mm (close), −1.0/+1.5 mm (far); power 3e-3 and 1.2e-2; scorecard 1e-9 | pass |
 | G28 | Guided design: least winding volume (§11) | One coil above the ball, kept on its line, its length the variable and wire of any diameter, so the least volume is the shortest coil that meets everything and a scan of the length with the hold map gives it. Heat decides (ball 55 mm below the keep-out, 5 A drivers); a watt budget of 3.5 W decides (ball 35 mm below); a budget no length meets (3.0 W, the least is 3.08 W) returns the design of least power, labelled over budget; with the current open, at 12 V and at 6 V, the same length and a design that takes the voltage at the current it names. The six-coil cube sized per symmetry set: lines, axes and standoffs kept, and the heat limit and the budget met by the hold map of the returned coils alone | Length 1 to 2.5 mm (the scan's step and whole turns); power 0.3 %; voltage 1 %; scorecard counts exact | pass |
 | G29 | Spherical workspace (§8, §9) | The lattice of a sphere: no node outside the region, the outer ones on its surface, the symmetries of the cube. A 7 × 7 map on the disc through the centre against the single hold solve at each node; the nodes shared with the box lattice against the box's map. The scorecards of the six-coil cube and of the eight corner coils on 5 × 5 × 5 nodes of the sphere, as a regression, and the cube's worst case below 0.4 of its worst case in the box. The closed-form clearance to the keep-out sphere against a dense sample of the winding's surface; layouts of random variables in six symmetries with two openings; a coil with no standoff touching the keep-out; the start of an opening; the layouts of a short search | Nodes 1e-12 of the radius; status exact and power 1e-6 against the single solve; scorecard figures 0.2 %, the reserve 0.01 × weight; clearance never above the sampled one and within 0.5 mm of it; a placed coil at its standoff to 0.1 µm with exact placement and 0.2 mm as the search samples it | pass |
+| G30 | What the coils of a hold draw (§12) | Hand calculation with the heat model of G26: the placeholder coil at 5 A (0.58224 Ω warm, 2.911 V, 14.556 W), and the hold of the six-coil cube at the centre coil by coil (2.5334 A, +10.886 K, 3.2831 W and 1.2959 V in the top coil; 7.5608 A and 5.818 W for the set, 4.7 % above the 20 °C figure). At three positions: the totals are the sums over the coils, voltage × current is the power, the 20 °C figures are the hold's own. A hold solved without the force reserve has the currents of the hold with it. Along twelve steps of 1.35 mm from the centre, each solve given the currents of the one before, no current changes by more than 0.15 A | The digits quoted (1e-4 A, 2e-3 W and K, 2e-4 V); sums 1e-13; currents 1e-12 A | pass |
 
 Additional practice:
 
@@ -913,7 +992,7 @@ Additional practice:
 - **Sample where the error is.** Accuracy near the copper must be measured with points concentrated near the copper and on several coil shapes. A uniform sample over the workspace on one shape hid a roughly 10× error on the bench coil, and far larger errors on elongated coils, in the first revision of this work.
 - **Validation report.** `engine/scripts/validation_report.py` regenerates the accuracy and timing tables plus plots, so evidence is reproducible, not asserted.
 
-## 13. What results mean
+## 14. What results mean
 
 A displayed field value is "the magnetostatic field of the configured coils, modelled as uniform current density over their rectangular winding sections, in vacuum, with no background field, evaluated to better than 10⁻⁴ relative accuracy except where flagged close to the copper." A field line is a drawing of that field's direction, traced on a copy of it that is good to 10⁻³ (§5); its colour is not a value to quote.
 
@@ -928,5 +1007,7 @@ A layout search returns "layouts that keep the rules of placement, ordered first
 A coil temperature is "the temperature at which the copper power of that coil, kept up without end, leaves through the winding's surface to still air, with a film coefficient that is an estimate and has not been measured on a wound coil". A winding spec is "the turns of one wire gauge that fit the section and keep the coil within the heat limit at the driver's continuous current, with what that coil then is (resistance, inductance, mass) and what the set asks of the drivers. Former, insulation build, leads and the driver's own limits are not in it" (§10).
 
 A guided design returns "coils wound for the drivers, ordered first by what they meet (the ball held at every node with the force reserve, within the watt budget and the driver limits), then by winding volume, each with the scorecard its scene gets, the power in the warm copper and the current and voltage it asks of a driver channel. It does not change the scene until a design is applied, and it does not show that no smaller design exists."
+
+The Control view shows "a design in operation: for the ball where it is, the steady current, voltage and power of every coil in the hold there, and the total current and power of the set, each winding at the temperature it settles at. The design is not changed, and nothing is said of how the ball gets from one position to another or of what keeps it there" (§12).
 
 Anything else (a controller that keeps the ball there, how fast a winding warms and cools, heat passed between neighbouring coils, supply voltage during a transient, induced effects, ferromagnetic behaviour) is not computed and is not implied by the UI.

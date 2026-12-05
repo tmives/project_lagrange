@@ -241,10 +241,17 @@ export const api = {
   /**
    * The currents that hold the scene's ball where it is. Of a free ball's two
    * mirror solutions the one closer to the scene's present currents is
-   * returned, so a hold that follows a moving ball does not flip.
+   * returned, so a hold that follows a moving ball does not flip. The force
+   * reserve takes most of the time of a solve; without it the response has none.
    */
-  async hold(scene: Scene, limits: HoldLimits, heat: HeatModel, signal?: AbortSignal): Promise<HoldResponse> {
-    const body = { scene, limits, heat, reserve: true, near_scene_currents: true };
+  async hold(
+    scene: Scene,
+    limits: HoldLimits,
+    heat: HeatModel,
+    options: { reserve: boolean },
+    signal?: AbortSignal,
+  ): Promise<HoldResponse> {
+    const body = { scene, limits, heat, reserve: options.reserve, near_scene_currents: true };
     return (await post("/api/solve/hold", body, signal)).json() as Promise<HoldResponse>;
   },
 

@@ -8,7 +8,7 @@ import * as THREE from "three";
 import type { FieldLinesResult } from "../api/client";
 import type { SliceHeader } from "../api/types";
 import { sceneHalfSize, workspaceCenter } from "../state/scene";
-import { type CameraPreset, useApp } from "../state/store";
+import { type CameraPreset, currentsSolved, useApp } from "../state/store";
 import { ArrowLayer, ForceArrowLayer } from "../viz/ArrowLayer";
 import { FieldLineLayer } from "../viz/FieldLineLayer";
 import type { ColorScale } from "../viz/colormaps";
@@ -21,6 +21,7 @@ import { BallMesh } from "./BallMesh";
 import { CoilMesh } from "./CoilMesh";
 import { DimensionedGrid } from "./DimensionedGrid";
 import { RegionOutlines } from "./RegionOutlines";
+import { useBallDrag } from "./useBallDrag";
 import { WorkspaceOutline } from "./WorkspaceOutline";
 
 const FOV_DEG = 35;
@@ -101,7 +102,10 @@ function SceneContents() {
   const holdMap = useApp((s) => s.results.holdMap.data);
   const score = useApp((s) => (s.score.active && s.score.showPositions ? s.results.score.data : null));
   const regions = useApp((s) => s.results.regions.data);
-  const unstable = useApp((s) => (s.hold.active ? (s.results.hold.data?.stiffness?.unstable_direction ?? null) : null));
+  const unstable = useApp((s) =>
+    currentsSolved(s) ? (s.results.hold.data?.stiffness?.unstable_direction ?? null) : null,
+  );
+  const grabBall = useBallDrag(useApp((s) => s.control !== null));
   const { select, setProbePosition, updateTarget } = useApp.getState();
   const putBall = (position_m: [number, number, number]) => updateTarget({ position_m });
   if (!scene) return null;
@@ -180,6 +184,7 @@ function SceneContents() {
           weightLength={halfSize * 0.25}
           selected={selection?.kind === "target"}
           onSelect={() => select({ kind: "target" })}
+          onGrab={grabBall}
         />
       )}
       <ProbeMarker position={probe} size={halfSize * 0.022} />
@@ -215,6 +220,7 @@ class ViewportBoundary extends Component<{ children: ReactNode }, { error: strin
 
 export function Viewport() {
   const mapShown = useApp((s) => s.view.slice.visible && s.view.slice.quantity !== "B");
+  const controlling = useApp((s) => s.control !== null);
   return (
     <main className="viewport" data-testid="viewport">
       <ViewportBoundary>
@@ -228,7 +234,9 @@ export function Viewport() {
       </ViewportBoundary>
       <Legend />
       <div className="viewport-hint">
-        Drag: orbit · Right-drag: pan · Wheel: zoom · {mapShown ? "Click map: put the ball there" : "Click slice: place probe"}
+        {controlling ? "Drag the ball: move it · Drag elsewhere: orbit" : "Drag: orbit"} · Right-drag: pan · Wheel: zoom
+        {" · "}
+        {mapShown ? "Click map: put the ball there" : "Click slice: place probe"}
       </div>
     </main>
   );

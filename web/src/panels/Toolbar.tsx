@@ -61,8 +61,21 @@ export function Toolbar({ onShowAssumptions }: { onShowAssumptions: () => void }
   const windingOpen = useApp((s) => s.winding.open);
   const searchState = useApp((s) => s.optimise.job?.state ?? null);
   const fileInput = useRef<HTMLInputElement>(null);
-  const { loadScene, replaceScene, setUnits, setCamera, setNotice, setHoldActive, setScoreActive, setOptimiseOpen } =
-    useApp.getState();
+  const controlling = useApp((s) => s.control !== null);
+  const {
+    loadScene,
+    replaceScene,
+    setUnits,
+    setCamera,
+    setNotice,
+    setHoldActive,
+    setHoldLimits,
+    setHeat,
+    setScoreActive,
+    setOptimiseOpen,
+    enterControl,
+    leaveControl,
+  } = useApp.getState();
 
   const saveScene = () => {
     if (!scene) return;
@@ -86,6 +99,10 @@ export function Toolbar({ onShowAssumptions }: { onShowAssumptions: () => void }
       }
       // The server checks the scene against the schema and the model, and says what is wrong.
       loadScene(await api.validateScene(parsed.document), null, labelFromFileName(file.name));
+      // A design is judged, and operated, under the limits and the heat model it was made for.
+      const { limits, heat } = parsed.design ?? {};
+      if (limits) setHoldLimits({ ...limits, peak_current_A: limits.peak_current_A ?? null });
+      if (heat) setHeat(heat);
     } catch (error) {
       setNotice(`Could not open ${file.name}: ${message(error)}`);
     }
@@ -126,6 +143,34 @@ export function Toolbar({ onShowAssumptions }: { onShowAssumptions: () => void }
         FluxLab <span className="version">V0.1</span>
       </div>
 
+      {scene && (
+        <div className="tool">
+          <span>Mode</span>
+          <div className="segmented" role="group" aria-label="Mode">
+            <button
+              type="button"
+              className={controlling ? "" : "active"}
+              aria-pressed={!controlling}
+              data-testid="mode-design"
+              title="Edit the design: coils, workspace, ball, limits"
+              onClick={leaveControl}
+            >
+              Design
+            </button>
+            <button
+              type="button"
+              className={controlling ? "active" : ""}
+              aria-pressed={controlling}
+              data-testid="mode-control"
+              title="Operate the design: move the ball and see the current, voltage and power each coil and the whole set draws to hold it there. The design is not changed."
+              onClick={enterControl}
+            >
+              Control
+            </button>
+          </div>
+        </div>
+      )}
+
       <label className="tool">
         <span>Preset</span>
         <select
@@ -148,7 +193,7 @@ export function Toolbar({ onShowAssumptions }: { onShowAssumptions: () => void }
           <button
             type="button"
             data-testid="scene-open"
-            title="Open a scene saved as a file. It replaces the scene being edited."
+            title="Open a scene or a design saved as a file. It replaces the scene being edited."
             onClick={() => fileInput.current?.click()}
           >
             Open…
@@ -178,7 +223,7 @@ export function Toolbar({ onShowAssumptions }: { onShowAssumptions: () => void }
         />
       </div>
 
-      {scene && (
+      {scene && !controlling && (
         <label
           className="tool"
           title={
@@ -210,7 +255,7 @@ export function Toolbar({ onShowAssumptions }: { onShowAssumptions: () => void }
         </label>
       )}
 
-      {scene && (
+      {scene && !controlling && (
         <button
           type="button"
           className={scoring ? "active" : ""}
@@ -223,7 +268,7 @@ export function Toolbar({ onShowAssumptions }: { onShowAssumptions: () => void }
         </button>
       )}
 
-      {scene && (
+      {scene && !controlling && (
         <button
           type="button"
           className={optimising ? "active" : ""}
@@ -238,7 +283,7 @@ export function Toolbar({ onShowAssumptions }: { onShowAssumptions: () => void }
         </button>
       )}
 
-      {scene && (
+      {scene && !controlling && (
         <button
           type="button"
           className={windingOpen ? "active" : ""}

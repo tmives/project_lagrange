@@ -156,6 +156,26 @@ export function AssumptionsDialog({ onClose }: { onClose: () => void }) {
                 ))}
               </tbody>
             </table>
+            <h3>Control view</h3>
+            <p data-testid="control-statement">{model.control_statement}</p>
+            <table className="assumptions" data-testid="control-assumptions">
+              <thead>
+                <tr>
+                  <th />
+                  <th>Assumption</th>
+                  <th>Stops holding when</th>
+                </tr>
+              </thead>
+              <tbody>
+                {model.control_assumptions.map((a) => (
+                  <tr key={a.id}>
+                    <th>{a.id}</th>
+                    <td>{a.statement}</td>
+                    <td>{a.breaks_when}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
             <h3>Guided design</h3>
             <p data-testid="guided-statement">{model.guided_statement}</p>
             <table className="assumptions" data-testid="guided-assumptions">

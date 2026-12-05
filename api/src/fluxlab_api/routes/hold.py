@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import time
 
 import numpy as np
@@ -13,10 +14,9 @@ from fluxlab_engine import (
     COPPER_RESISTIVITY_20C,
     BasisCache,
     HoldResult,
+    drive_load,
     has_winding_section,
     hold_solve,
-    steady_rise,
-    surface_area,
     winding_copper,
     winding_heat,
 )
@@ -27,6 +27,11 @@ router = APIRouter(prefix="/api", tags=["hold"])
 def _vec(values: np.ndarray) -> tuple[float, float, float]:
     x, y, z = (float(v) for v in values)
     return (x, y, z)
+
+
+def _finite(value: float) -> float | None:
+    """A figure as JSON carries it: null where a coil has no steady temperature and the figure is infinite."""
+    return float(value) if math.isfinite(value) else None
 
 
 def _mat(values: np.ndarray) -> Mat3:
@@ -130,8 +135,13 @@ def solve_hold(request: S.HoldRequest, http: Request) -> S.HoldResponse:
     not a stable one), the force each ampere buys, and the force the limits
     leave in reserve, which is taken within the peak current if one is
     given. Each coil also has the temperature it settles at if the hold is
-    kept up. The scene is not changed: apply `coils[].current_A` to it to
-    see the field of the hold.
+    kept up, and what it then draws: the resistance, the voltage and the
+    power of the warm winding beside those at 20 °C, with the total current
+    and the total power of the set. The scene is not changed: apply
+    `coils[].current_A` to it to see the field of the hold.
+
+    Without the reserve (`reserve: false`) a solve takes tens of
+    milliseconds, which is what following a ball that is being moved needs.
     """
     scene = scene_to_engine(request.scene)
     target = scene.target
@@ -152,30 +162,29 @@ def solve_hold(request: S.HoldRequest, http: Request) -> S.HoldResponse:
     elapsed_ms = (time.perf_counter() - start) * 1e3
 
     ids = [c.id for c in request.scene.coils]
-    contributing = set(result.contributing)
     solved = result.solved
+    # What the coils draw if the hold is kept up: each winding at the temperature it settles at.
+    load = drive_load(scene.coils, result.currents, heat, driven=result.contributing) if solved else None
     rows = []
-    rises: list[float] = []
     for k, coil_id in enumerate(ids):
-        if k not in contributing:
-            rows.append(S.HoldCoil(coil_id=coil_id, used=False, current_A=None, resistance_ohm=None, voltage_V=None,
-                                   power_W=None, current_density_A_per_m2=None, over_limit=False,
-                                   temperature_rise_K=None, over_temperature=False))
+        used = k in result.contributing
+        drawn = None if load is None else load.coils[k]
+        if drawn is None:
+            rows.append(S.HoldCoil(
+                coil_id=coil_id, used=used, current_A=None,
+                resistance_ohm=float(result.resistance[k]) if used else None, voltage_V=None, power_W=None,
+                current_density_A_per_m2=None, over_limit=False, temperature_rise_K=None, over_temperature=False,
+                warm_resistance_ohm=None, warm_voltage_V=None, warm_power_W=None))
             continue
-        resistance = float(result.resistance[k])
-        current = float(result.currents[k]) if solved else None
-        rise = float(steady_rise(result.power[k], surface_area(scene.coils[k]), heat)) if solved else None
-        if rise is not None:
-            rises.append(rise)
         rows.append(S.HoldCoil(
-            coil_id=coil_id, used=True, current_A=current, resistance_ohm=resistance,
-            voltage_V=None if current is None else current * resistance,
-            power_W=float(result.power[k]) if solved else None,
-            current_density_A_per_m2=float(result.current_density[k]) if solved else None,
-            over_limit=bool(result.over_limit[k]) if solved else False,
-            temperature_rise_K=rise if rise is not None and np.isfinite(rise) else None,
-            over_temperature=rise is not None and rise > heat.max_rise * (1 + 1e-9)))
-    hottest = max(rises, default=None)
+            coil_id=coil_id, used=True, current_A=drawn.current, resistance_ohm=drawn.resistance_20c,
+            voltage_V=drawn.voltage_20c, power_W=drawn.power_20c,
+            current_density_A_per_m2=float(result.current_density[k]), over_limit=bool(result.over_limit[k]),
+            temperature_rise_K=_finite(drawn.rise), over_temperature=drawn.rise > heat.max_rise * (1 + 1e-9),
+            warm_resistance_ohm=_finite(drawn.resistance), warm_voltage_V=_finite(drawn.voltage),
+            warm_power_W=_finite(drawn.power)))
+    # Without a driven coil there is no hottest one.
+    hottest = load.max_rise if load is not None and load.driven else None
 
     return S.HoldResponse(
         status=result.status,
@@ -189,8 +198,11 @@ def solve_hold(request: S.HoldRequest, http: Request) -> S.HoldResponse:
         max_current_A=result.max_current if solved else None,
         least_peak_current_A=result.least_peak_current,
         total_power_W=result.total_power if solved else None,
+        total_current_A=None if load is None else load.total_current,
+        total_warm_power_W=None if load is None else _finite(load.total_power),
+        max_warm_voltage_V=None if load is None else _finite(load.max_voltage),
         heat=request.heat,
-        max_temperature_rise_K=hottest if hottest is not None and np.isfinite(hottest) else None,
+        max_temperature_rise_K=None if hottest is None else _finite(hottest),
         over_temperature=hottest is not None and hottest > heat.max_rise * (1 + 1e-9),
         B_T=_vec(result.B) if solved else None,
         B_mag_T=float(np.linalg.norm(result.B)) if solved else None,

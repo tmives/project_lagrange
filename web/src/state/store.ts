@@ -187,6 +187,20 @@ export const DEFAULT_HOLD: HoldMode = {
   step_m: 0.005,
 };
 
+/**
+ * The Control view: the design is not edited but operated. The ball is put
+ * somewhere, the currents that hold it there are solved for, and what the
+ * coils then draw is shown. View state, not part of the scene document.
+ */
+export interface ControlMode {
+  /** The design as it was when the view was entered. Leaving gives it back. */
+  design: Scene;
+  selection: Selection;
+  /** The view settings that entering changes, as they were. */
+  arrows: Pick<ArrowView, "visible" | "quantity">;
+  linesVisible: boolean;
+}
+
 /** A scorecard kept to compare the present layout against. */
 export interface ScoreReference {
   label: string;
@@ -335,12 +349,16 @@ export interface AppState {
   sceneLabel: string | null;
   /** The arrangement as it was loaded; null before a scene is loaded. */
   loadedArrangement: string | null;
+  /** How many scenes have been loaded. A load empties the results, so each is computed again for it. */
+  loads: number;
   presets: PresetInfo[];
   model: ModelInfo | null;
   selection: Selection;
   units: DisplayUnits;
   view: ViewSettings;
   hold: HoldMode;
+  /** Set while the Control view is on; null while the design is edited. */
+  control: ControlMode | null;
   /** How a winding loses heat and how warm it may get. One model for the whole app, like the limits. */
   heat: HeatModel;
   score: ScoreMode;
@@ -401,11 +419,23 @@ export interface AppState {
   setOptimiseSettings: (patch: Partial<OptimiseSettings>) => void;
   setGuidedSettings: (patch: Partial<GuidedSettings>) => void;
   setOptimise: (patch: Partial<Omit<OptimiseMode, "settings" | "guided">>) => void;
-  /** Write the currents of a hold solve into the scene, if hold mode is still on. */
+  /**
+   * Go to the Control view: the ball is selected (the default ball is added if the scene has none), and the
+   * field lines and the arrows of the net force are shown. Nothing happens if the view is on.
+   */
+  enterControl: () => void;
+  /** Go back to editing the design, as it was when the Control view was entered. */
+  leaveControl: () => void;
+  /** Write the currents of a hold solve into the scene, if the currents are still solved for. */
   applyHold: (hold: HoldResponse) => void;
   setProbePosition: (position: Vec3) => void;
   setCamera: (preset: CameraPreset) => void;
   setResult: <K extends keyof Results>(kind: K, patch: Partial<Results[K]>) => void;
+}
+
+/** Whether the coil currents are solved for, so that the ball is balanced where it is, instead of entered. */
+export function currentsSolved(state: Pick<AppState, "hold" | "control">): boolean {
+  return state.hold.active || state.control !== null;
 }
 
 function edit(state: AppState, change: (scene: Scene) => Scene): Partial<AppState> {
@@ -416,12 +446,14 @@ export const useApp = create<AppState>()((set) => ({
   scene: null,
   presetId: null,
   loadedArrangement: null,
+  loads: 0,
   presets: [],
   model: null,
   selection: null,
   units: DEFAULT_UNITS,
   view: DEFAULT_VIEW,
   hold: DEFAULT_HOLD,
+  control: null,
   heat: DEFAULT_HEAT,
   score: DEFAULT_SCORE,
   optimise: DEFAULT_OPTIMISE_MODE,
@@ -439,12 +471,16 @@ export const useApp = create<AppState>()((set) => ({
       // keeps the ball being studied, so arrangements can be compared on it.
       const kept = loaded.target ?? s.scene?.target ?? null;
       const scene: Scene = loaded.target || !kept ? loaded : { ...loaded, target: kept };
+      const selection: Selection = scene.coils[0] ? { kind: "coil", id: scene.coils[0].id } : { kind: "workspace" };
       return {
         scene,
         presetId,
         sceneLabel: presetId === null ? label : null,
         loadedArrangement: arrangement(scene),
-        selection: scene.coils[0] ? { kind: "coil", id: scene.coils[0].id } : { kind: "workspace" },
+        loads: s.loads + 1,
+        // In the Control view the loaded scene is the design that is operated from here on.
+        selection: s.control && scene.target ? { kind: "target" } : selection,
+        control: s.control && scene.target ? { ...s.control, design: scene, selection } : null,
         view: {
           ...s.view,
           slice: {
@@ -539,6 +575,7 @@ export const useApp = create<AppState>()((set) => ({
           slice: { ...s.view.slice, quantity: "B" },
         },
         hold: { ...s.hold, active: false },
+        control: null,
         score: { ...s.score, active: false },
       };
     }),
@@ -615,7 +652,49 @@ export const useApp = create<AppState>()((set) => ({
       },
     })),
   setHoldStep: (step_m) => set((s) => ({ hold: { ...s.hold, step_m } })),
-  applyHold: (hold) => set((s) => (s.hold.active ? edit(s, (scene) => withHoldCurrents(scene, hold)) : {})),
+  enterControl: () =>
+    set((s) => {
+      if (!s.scene || s.control) return {};
+      let scene = s.scene;
+      if (!scene.target) {
+        if (!s.model) return {};
+        scene = withAddedTarget(scene, defaultTarget(scene, s.model.default_target));
+      }
+      const { arrows, lines } = s.view;
+      return {
+        scene,
+        selection: { kind: "target" },
+        control: {
+          design: s.scene,
+          selection: s.selection,
+          arrows: { visible: arrows.visible, quantity: arrows.quantity },
+          linesVisible: lines.visible,
+        },
+        view: {
+          ...s.view,
+          arrows: { ...arrows, visible: true, quantity: "net_force" },
+          lines: { ...lines, visible: true },
+        },
+      };
+    }),
+  leaveControl: () =>
+    set((s) => {
+      if (!s.control) return {};
+      const { design, selection, arrows, linesVisible } = s.control;
+      return {
+        scene: design,
+        selection,
+        control: null,
+        view: {
+          ...s.view,
+          arrows: { ...s.view.arrows, ...arrows },
+          lines: { ...s.view.lines, visible: linesVisible },
+          // A map of the hold needs a ball, and the design may have none.
+          slice: design.target ? s.view.slice : { ...s.view.slice, quantity: "B" },
+        },
+      };
+    }),
+  applyHold: (hold) => set((s) => (currentsSolved(s) ? edit(s, (scene) => withHoldCurrents(scene, hold)) : {})),
 
   setUnits: (patch) => set((s) => ({ units: { ...s.units, ...patch } })),
   setSliceView: (patch) => set((s) => ({ view: { ...s.view, slice: { ...s.view.slice, ...patch } } })),

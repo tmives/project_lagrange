@@ -3206,6 +3206,42 @@
               }
             ],
             "title": "Voltage V"
+          },
+          "warm_power_W": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "In the warm winding: what the driver delivers",
+            "title": "Warm Power W"
+          },
+          "warm_resistance_ohm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of the winding at the temperature it settles at if the hold is kept up; null where the coil has no steady temperature",
+            "title": "Warm Resistance Ohm"
+          },
+          "warm_voltage_V": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Steady voltage across the warm winding, signed like the current: what the driver gives once the coil has settled",
+            "title": "Warm Voltage V"
           }
         },
         "required": [
@@ -3218,7 +3254,10 @@
           "current_density_A_per_m2",
           "over_limit",
           "temperature_rise_K",
-          "over_temperature"
+          "over_temperature",
+          "warm_resistance_ohm",
+          "warm_voltage_V",
+          "warm_power_W"
         ],
         "title": "HoldCoil",
         "type": "object"
@@ -3753,6 +3792,18 @@
             "description": "Steady rise of the hottest coil if the hold is kept up; null without a solution or where a coil has no steady temperature",
             "title": "Max Temperature Rise K"
           },
+          "max_warm_voltage_V": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Largest magnitude of `warm_voltage_V`: what the supply must at least give a channel",
+            "title": "Max Warm Voltage V"
+          },
           "moment_A_m2": {
             "anyOf": [
               {
@@ -3887,6 +3938,18 @@
               }
             ]
           },
+          "total_current_A": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Sum of the magnitudes of the solved currents: what linear drivers draw from the supply together, and more than switching drivers draw",
+            "title": "Total Current A"
+          },
           "total_power_W": {
             "anyOf": [
               {
@@ -3898,6 +3961,18 @@
             ],
             "description": "At the resistance of 20 \u00b0C",
             "title": "Total Power W"
+          },
+          "total_warm_power_W": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Sum of `warm_power_W` over the coils: what the supply delivers and the cooling removes if the hold is kept up; null without a solution or where a coil has no steady temperature",
+            "title": "Total Warm Power W"
           }
         },
         "required": [
@@ -3912,6 +3987,9 @@
           "max_current_A",
           "least_peak_current_A",
           "total_power_W",
+          "total_current_A",
+          "total_warm_power_W",
+          "max_warm_voltage_V",
           "heat",
           "max_temperature_rise_K",
           "over_temperature",
@@ -4290,6 +4368,18 @@
             "title": "Awg Gauges",
             "type": "array"
           },
+          "control_assumptions": {
+            "description": "What is assumed, on top of those of the hold and the windings, when a design is operated in the Control view",
+            "items": {
+              "$ref": "#/components/schemas/AssumptionInfo"
+            },
+            "title": "Control Assumptions",
+            "type": "array"
+          },
+          "control_statement": {
+            "title": "Control Statement",
+            "type": "string"
+          },
           "copper_density_kg_m3": {
             "title": "Copper Density Kg M3",
             "type": "number"
@@ -4456,6 +4546,8 @@
           "winding_statement",
           "guided_assumptions",
           "guided_statement",
+          "control_assumptions",
+          "control_statement",
           "nominal_coil_voltage_V",
           "default_heat",
           "copper_temperature_coefficient_per_K",
@@ -7581,7 +7673,7 @@
     },
     "/api/model": {
       "get": {
-        "description": "Assumptions and statements behind field values, forces on the ball, holds, maps, layout searches and windings.",
+        "description": "Assumptions and statements behind field values, forces on the ball, holds, maps, layout searches, windings,\nguided designs and the Control view.",
         "operationId": "model_api_model_get",
         "responses": {
           "200": {
@@ -7861,7 +7953,7 @@
     },
     "/api/solve/hold": {
       "post": {
-        "description": "The coil currents that hold the scene's ball where it is.\n\nZero net force (magnetic plus weight), |B| at the ball at or above the\nfloor, every current within the limit, and the least total copper power\nfound among such currents. A ball without a moment direction is free to\nturn and follows the field; with a direction, B at the ball is required\nto lie along it.\n\nWith the currents come the stiffness of the hold (it is a balance point,\nnot a stable one), the force each ampere buys, and the force the limits\nleave in reserve, which is taken within the peak current if one is\ngiven. Each coil also has the temperature it settles at if the hold is\nkept up. The scene is not changed: apply `coils[].current_A` to it to\nsee the field of the hold.",
+        "description": "The coil currents that hold the scene's ball where it is.\n\nZero net force (magnetic plus weight), |B| at the ball at or above the\nfloor, every current within the limit, and the least total copper power\nfound among such currents. A ball without a moment direction is free to\nturn and follows the field; with a direction, B at the ball is required\nto lie along it.\n\nWith the currents come the stiffness of the hold (it is a balance point,\nnot a stable one), the force each ampere buys, and the force the limits\nleave in reserve, which is taken within the peak current if one is\ngiven. Each coil also has the temperature it settles at if the hold is\nkept up, and what it then draws: the resistance, the voltage and the\npower of the warm winding beside those at 20 \u00b0C, with the total current\nand the total power of the set. The scene is not changed: apply\n`coils[].current_A` to it to see the field of the hold.\n\nWithout the reserve (`reserve: false`) a solve takes tens of\nmilliseconds, which is what following a ball that is being moved needs.",
         "operationId": "solve_hold_api_solve_hold_post",
         "requestBody": {
           "content": {

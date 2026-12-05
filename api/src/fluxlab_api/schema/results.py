@@ -68,6 +68,10 @@ class ModelInfo(WireModel):
     guided_assumptions: list[AssumptionInfo] = Field(
         description="What is assumed, on top of those of the search and the windings, when a guided design is run")
     guided_statement: str
+    control_assumptions: list[AssumptionInfo] = Field(
+        description="What is assumed, on top of those of the hold and the windings, when a design is operated "
+                    "in the Control view")
+    control_statement: str
     nominal_coil_voltage_V: float = Field(
         description="Steady voltage across a coil at its heat limit and largest current that a guided design "
                     "winds for when neither a current nor a voltage limit is given")
@@ -352,6 +356,13 @@ class HoldCoil(WireModel):
                     "has no steady temperature (see `over_temperature`)")
     over_temperature: bool = Field(description="True: kept up, the hold takes this winding above the heat "
                                                "limit")
+    warm_resistance_ohm: float | None = Field(
+        description="Of the winding at the temperature it settles at if the hold is kept up; null where the "
+                    "coil has no steady temperature")
+    warm_voltage_V: float | None = Field(
+        description="Steady voltage across the warm winding, signed like the current: what the driver gives "
+                    "once the coil has settled")
+    warm_power_W: float | None = Field(description="In the warm winding: what the driver delivers")
 
 
 class HoldStiffness(WireModel):
@@ -435,6 +446,14 @@ class HoldResponse(WireModel):
     least_peak_current_A: float | None = Field(
         description="For over_current: the smallest peak current found that balances the ball")
     total_power_W: float | None = Field(description="At the resistance of 20 °C")
+    total_current_A: float | None = Field(
+        description="Sum of the magnitudes of the solved currents: what linear drivers draw from the supply "
+                    "together, and more than switching drivers draw")
+    total_warm_power_W: float | None = Field(
+        description="Sum of `warm_power_W` over the coils: what the supply delivers and the cooling removes "
+                    "if the hold is kept up; null without a solution or where a coil has no steady temperature")
+    max_warm_voltage_V: float | None = Field(
+        description="Largest magnitude of `warm_voltage_V`: what the supply must at least give a channel")
     heat: HeatModel
     max_temperature_rise_K: float | None = Field(
         description="Steady rise of the hottest coil if the hold is kept up; null without a solution or where "

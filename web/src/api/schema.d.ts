@@ -334,7 +334,8 @@ export interface paths {
         };
         /**
          * Model
-         * @description Assumptions and statements behind field values, forces on the ball, holds, maps, layout searches and windings.
+         * @description Assumptions and statements behind field values, forces on the ball, holds, maps, layout searches, windings,
+         *     guided designs and the Control view.
          */
         get: operations["model_api_model_get"];
         put?: never;
@@ -494,8 +495,13 @@ export interface paths {
          *     not a stable one), the force each ampere buys, and the force the limits
          *     leave in reserve, which is taken within the peak current if one is
          *     given. Each coil also has the temperature it settles at if the hold is
-         *     kept up. The scene is not changed: apply `coils[].current_A` to it to
-         *     see the field of the hold.
+         *     kept up, and what it then draws: the resistance, the voltage and the
+         *     power of the warm winding beside those at 20 °C, with the total current
+         *     and the total power of the set. The scene is not changed: apply
+         *     `coils[].current_A` to it to see the field of the hold.
+         *
+         *     Without the reserve (`reserve: false`) a solve takes tens of
+         *     milliseconds, which is what following a ball that is being moved needs.
          */
         post: operations["solve_hold_api_solve_hold_post"];
         delete?: never;
@@ -2078,6 +2084,21 @@ export interface components {
             used: boolean;
             /** Voltage V */
             voltage_V: number | null;
+            /**
+             * Warm Power W
+             * @description In the warm winding: what the driver delivers
+             */
+            warm_power_W: number | null;
+            /**
+             * Warm Resistance Ohm
+             * @description Of the winding at the temperature it settles at if the hold is kept up; null where the coil has no steady temperature
+             */
+            warm_resistance_ohm: number | null;
+            /**
+             * Warm Voltage V
+             * @description Steady voltage across the warm winding, signed like the current: what the driver gives once the coil has settled
+             */
+            warm_voltage_V: number | null;
         };
         /** HoldCompute */
         HoldCompute: {
@@ -2348,6 +2369,11 @@ export interface components {
              * @description Steady rise of the hottest coil if the hold is kept up; null without a solution or where a coil has no steady temperature
              */
             max_temperature_rise_K: number | null;
+            /**
+             * Max Warm Voltage V
+             * @description Largest magnitude of `warm_voltage_V`: what the supply must at least give a channel
+             */
+            max_warm_voltage_V: number | null;
             /** Moment A M2 */
             moment_A_m2: [
                 number,
@@ -2401,10 +2427,20 @@ export interface components {
             status: "feasible" | "over_current" | "no_balance" | "touches_winding";
             stiffness: components["schemas"]["HoldStiffness"] | null;
             /**
+             * Total Current A
+             * @description Sum of the magnitudes of the solved currents: what linear drivers draw from the supply together, and more than switching drivers draw
+             */
+            total_current_A: number | null;
+            /**
              * Total Power W
              * @description At the resistance of 20 °C
              */
             total_power_W: number | null;
+            /**
+             * Total Warm Power W
+             * @description Sum of `warm_power_W` over the coils: what the supply delivers and the cooling removes if the hold is kept up; null without a solution or where a coil has no steady temperature
+             */
+            total_warm_power_W: number | null;
         };
         /**
          * HoldStiffness
@@ -2552,6 +2588,13 @@ export interface components {
              * @description The wire gauges a winding is chosen from
              */
             awg_gauges: number[];
+            /**
+             * Control Assumptions
+             * @description What is assumed, on top of those of the hold and the windings, when a design is operated in the Control view
+             */
+            control_assumptions: components["schemas"]["AssumptionInfo"][];
+            /** Control Statement */
+            control_statement: string;
             /** Copper Density Kg M3 */
             copper_density_kg_m3: number;
             /**
