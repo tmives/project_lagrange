@@ -224,3 +224,103 @@ class NodeGrid:
 
     def key(self) -> str:
         return points_key(np.concatenate([[1.0], self.lower, self.upper, np.asarray(self.counts, dtype=float)]))
+
+
+def cube_to_ball(q: np.ndarray) -> np.ndarray:
+    """Points (..., 3) of the cube [-1, 1]^3 drawn in onto the unit ball.
+
+    A point keeps its share of the way out: one on the cube's surface
+    scaled by s lands on the sphere of radius s. Its direction is that of
+    the equiangular cubed sphere (Ronchi, Iacono and Paolucci 1996): along
+    a face of the cube, equal steps become equal angles seen from the
+    centre, so the points of a regular lattice end up spread evenly, where
+    a plain projection would crowd them toward the cube's corners.
+
+    The map is continuous and one to one, keeps the centre, the three axes
+    and the planes through two of them, and commutes with the 48 maps of
+    the cube onto itself (mirrors and quarter turns).
+    """
+    q = np.asarray(q, dtype=float)
+    s = np.abs(q).max(axis=-1, keepdims=True)
+    t = np.tan((np.pi / 4) * q / np.where(s > 0, s, 1.0))
+    norm = np.linalg.norm(t, axis=-1, keepdims=True)
+    return np.where(s > 0, s * t / np.where(norm > 0, norm, 1.0), 0.0)
+
+
+@dataclass(frozen=True, eq=False)
+class SphereGrid:
+    """Node lattice in a sphere: what `NodeGrid` is to a box.
+
+    The n_x x n_y x n_z nodes of the lattice of the cube around the sphere,
+    its faces included, drawn in onto the ball by `cube_to_ball`. So
+
+    - every node is inside the sphere, and the nodes of the cube's surface
+      (all but (n_x - 2)(n_y - 2)(n_z - 2) of them) lie on the sphere;
+    - with the same count on every axis the nodes lie on concentric
+      spheres whose radii are evenly spaced;
+    - nodes that are neighbours in index are neighbours in space, as in a
+      box, and the straight line between them stays inside the sphere;
+    - the lattice has the symmetries of the cube's.
+
+    An axis with one node has it in the plane through the centre across
+    that axis: a planar slice is a `SphereGrid` with one count of 1, a
+    lattice over the disc of radius `radius` in that plane. Node (k, j, i)
+    is node i along x, j along y and k along z.
+    """
+
+    center: np.ndarray
+    radius: float
+    counts: tuple[int, int, int]  # (n_x, n_y, n_z)
+
+    def __post_init__(self) -> None:
+        center = np.asarray(self.center, dtype=float).reshape(3)
+        if not np.all(np.isfinite(center)):
+            raise ValueError("sphere centre must be finite")
+        counts = tuple(int(n) for n in self.counts)
+        if len(counts) != 3 or min(counts) < 1:
+            raise ValueError("node counts must be three integers >= 1")
+        if not (np.isfinite(self.radius) and self.radius >= 0):
+            raise ValueError("sphere radius must be >= 0")
+        if max(counts) > 1 and not self.radius > 0:
+            raise ValueError("sphere radius must be > 0 for a lattice of more than one node")
+        object.__setattr__(self, "center", center)
+        object.__setattr__(self, "radius", float(self.radius))
+        object.__setattr__(self, "counts", counts)
+
+    @property
+    def shape(self) -> tuple[int, int, int]:
+        n_x, n_y, n_z = self.counts
+        return (n_z, n_y, n_x)
+
+    @property
+    def size(self) -> int:
+        n_x, n_y, n_z = self.counts
+        return n_x * n_y * n_z
+
+    @property
+    def lower(self) -> np.ndarray:
+        """Lower corner [m] of the box the nodes span: no extent on an axis with one node."""
+        return self.center - self.radius * (np.asarray(self.counts) > 1)
+
+    @property
+    def upper(self) -> np.ndarray:
+        return self.center + self.radius * (np.asarray(self.counts) > 1)
+
+    @property
+    def steps(self) -> np.ndarray:
+        """Distance between neighbouring nodes along the diameters parallel to x, y and z [m]; 0 on an
+        axis with one node. Elsewhere neighbours are between about half and 1.3 times as far apart."""
+        return np.array([2 * self.radius / (n - 1) if n > 1 else 0.0 for n in self.counts])
+
+    def points(self) -> np.ndarray:
+        """World points, shape (n_z, n_y, n_x, 3)."""
+        ux, uy, uz = (np.linspace(-1.0, 1.0, n) if n > 1 else np.zeros(1) for n in self.counts)
+        z, y, x = np.meshgrid(uz, uy, ux, indexing="ij")
+        return self.center + self.radius * cube_to_ball(np.stack([x, y, z], axis=-1))
+
+    def key(self) -> str:
+        return points_key(np.concatenate([[2.0], self.center, [self.radius], np.asarray(self.counts, dtype=float)]))
+
+
+#: A lattice of nodes with the neighbours of a box lattice: what a map of the hold is solved on.
+Lattice = NodeGrid | SphereGrid

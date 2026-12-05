@@ -261,7 +261,12 @@ SliceCount = Annotated[int, Field(ge=2, le=MAX_MAP_NODES_PER_AXIS)]
 
 
 class RegionSlice(WireModel):
-    """Nodes on the cut of the ball-centre region by a plane normal to a world axis."""
+    """Nodes on the cut of the ball-centre region by a plane normal to a world axis.
+
+    The cut of a box is a rectangle with the nodes in rows and columns. The
+    cut of a sphere is a disc, and the rows and columns bend to fill it: the
+    outer nodes lie on its rim.
+    """
 
     kind: Literal["slice"]
     normal: Literal["x", "y", "z"]
@@ -271,7 +276,13 @@ class RegionSlice(WireModel):
 
 
 class RegionVolume(WireModel):
-    """Nodes throughout the ball-centre region."""
+    """Nodes throughout the ball-centre region.
+
+    In a box the nodes stand in rows, columns and layers. In a sphere the
+    same lattice is bent to fill the ball: the outer nodes lie on its
+    surface, and the nodes in between on evenly spaced shells around the
+    centre if the three counts are equal.
+    """
 
     kind: Literal["volume"]
     counts: tuple[MapCount, MapCount, MapCount] = Field(description="Nodes along X, Y and Z")
@@ -283,7 +294,7 @@ MapLattice = Annotated[RegionSlice | RegionVolume, Field(discriminator="kind")]
 class HoldMapRequest(WireModel):
     """Solve the hold with the ball's centre at every node of a lattice in the ball-centre region.
 
-    The nodes include the faces of the region. The scene's enabled coils are
+    The nodes include the boundary of the region. The scene's enabled coils are
     used, with their polarity; their currents and the ball's position are not.
     """
 

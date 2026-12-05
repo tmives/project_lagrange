@@ -7,7 +7,7 @@ from typing import Literal, cast
 import numpy as np
 
 from fluxlab_api import schema as S
-from fluxlab_engine import BoxGrid, CircularCoil, MagneticSphere, PlaneGrid, Pose
+from fluxlab_engine import BoxGrid, CircularCoil, MagneticSphere, PlaneGrid, Pose, Sphere, Volume
 from fluxlab_engine import HeatModel as EngineHeat
 from fluxlab_engine import HoldLimits as EngineLimits
 from fluxlab_engine import Scene as EngineScene
@@ -17,6 +17,11 @@ from fluxlab_engine import Workspace as EngineWorkspace
 
 class SceneError(ValueError):
     """The request is well-formed but describes something the model rejects."""
+
+
+def _vec(values: np.ndarray) -> tuple[float, float, float]:
+    x, y, z = (float(v) for v in values)
+    return (x, y, z)
 
 
 def coil_to_engine(doc: S.Coil) -> CircularCoil:
@@ -54,13 +59,35 @@ def target_from_engine(target: MagneticSphere) -> S.Target:
     )
 
 
-def scene_to_engine(doc: S.Scene) -> EngineScene:
+def workspace_to_engine(doc: S.Workspace) -> EngineWorkspace:
+    settings = (doc.grid_spacing_m, doc.ball_clearance_m, doc.coil_keepout_m)
     try:
-        lower, upper = (np.array(corner, dtype=float) for corner in doc.workspace.bounds_m)
-        workspace = EngineWorkspace(lower, upper, doc.workspace.grid_spacing_m, doc.workspace.ball_clearance_m,
-                                    doc.workspace.coil_keepout_m)
+        if isinstance(doc, S.SphereWorkspace):
+            return EngineWorkspace.sphere(np.array(doc.center_m, dtype=float), doc.radius_m, *settings)
+        lower, upper = (np.array(corner, dtype=float) for corner in doc.bounds_m)
+        return EngineWorkspace.box(lower, upper, *settings)
     except ValueError as e:
         raise SceneError(str(e)) from e
+
+
+def workspace_from_engine(workspace: EngineWorkspace) -> S.Workspace:
+    settings = {"grid_spacing_m": workspace.grid_spacing, "ball_clearance_m": workspace.ball_clearance,
+                "coil_keepout_m": workspace.coil_keepout}
+    volume = workspace.volume
+    if isinstance(volume, Sphere):
+        return S.SphereWorkspace(shape="sphere", center_m=_vec(volume.center), radius_m=volume.radius, **settings)
+    return S.BoxWorkspace(shape="box", bounds_m=(_vec(volume.lower), _vec(volume.upper)), **settings)
+
+
+def region_from_engine(volume: Volume) -> S.Region:
+    """A region derived from the workspace on the wire."""
+    if isinstance(volume, Sphere):
+        return S.SphereRegion(shape="sphere", center_m=_vec(volume.center), radius_m=volume.radius)
+    return S.BoxRegion(shape="box", lower_m=_vec(volume.lower), upper_m=_vec(volume.upper))
+
+
+def scene_to_engine(doc: S.Scene) -> EngineScene:
+    workspace = workspace_to_engine(doc.workspace)
     target = None if doc.target is None else target_to_engine(doc.target)
     return EngineScene(tuple(coil_to_engine(c) for c in doc.coils), workspace, target)
 
@@ -88,12 +115,7 @@ def scene_from_engine(scene: EngineScene, drive_mode: S.DriveMode | None = None,
     ids = coil_ids or [f"c{k + 1}" for k in range(len(scene.coils))]
     return S.Scene(
         schema_version=S.SCHEMA_VERSION,
-        workspace=S.Workspace(
-            bounds_m=(tuple(scene.workspace.lower.tolist()), tuple(scene.workspace.upper.tolist())),
-            grid_spacing_m=scene.workspace.grid_spacing,
-            ball_clearance_m=scene.workspace.ball_clearance,
-            coil_keepout_m=scene.workspace.coil_keepout,
-        ),
+        workspace=workspace_from_engine(scene.workspace),
         coils=[coil_from_engine(c, i) for c, i in zip(scene.coils, ids, strict=True)],
         drive_mode=drive_mode,
         target=None if scene.target is None else target_from_engine(scene.target),

@@ -1,13 +1,14 @@
-"""The two regions a workspace defines for holding a ball (ADR 0003, T5).
+"""The two regions a workspace defines for holding a ball (ADR 0003, T5; ADR 0008).
 
 - The ball-centre region: where the centre of the ball may be. The workspace
-  shrunk on every face by the ball's radius plus the workspace's ball
-  clearance. Maps of the hold and the layout score sample it.
-- The coil keep-out: the workspace grown on every face by the workspace's
-  keep-out margin. No part of a winding should be inside it.
+  drawn in by the ball's radius plus the workspace's ball clearance. Maps of
+  the hold and the layout score sample it.
+- The coil keep-out: the workspace grown by the workspace's keep-out margin.
+  No part of a winding should be inside it.
 
-Both are axis-aligned boxes. Neither restricts what a scene may contain: a
-winding inside the keep-out is reported, not rejected.
+Both have the shape of the workspace: axis-aligned boxes for a box, spheres
+about the same centre for a sphere. Neither restricts what a scene may
+contain: a winding inside the keep-out is reported, not rejected.
 """
 
 from __future__ import annotations
@@ -16,10 +17,11 @@ from collections.abc import Sequence
 
 import numpy as np
 
-from fluxlab_engine.analysis.grids import NodeGrid
+from fluxlab_engine.analysis.grids import Lattice, NodeGrid, SphereGrid
 from fluxlab_engine.fields.biot_savart import winding_clearance
 from fluxlab_engine.model.coil import CircularCoil
 from fluxlab_engine.model.scene import Workspace
+from fluxlab_engine.model.volume import Sphere, Volume
 
 _AXES = {"x": 0, "y": 1, "z": 2}
 
@@ -35,58 +37,78 @@ _ZOOMS = 5
 _ZOOM_SAMPLES = 17
 
 
-def ball_centre_region(workspace: Workspace, ball_radius: float) -> tuple[np.ndarray, np.ndarray]:
-    """Lower and upper corner [m] of the box the ball's centre may be in.
+def ball_centre_region(workspace: Workspace, ball_radius: float) -> Volume:
+    """The volume the ball's centre may be in: a box in a box, a sphere in a sphere.
 
     Raises ValueError if the workspace is too small to leave any.
     """
     if not (np.isfinite(ball_radius) and ball_radius >= 0):
         raise ValueError("ball radius must be >= 0")
     margin = ball_radius + workspace.ball_clearance
-    lower, upper = workspace.lower + margin, workspace.upper - margin
-    if np.any(upper < lower):
+    try:
+        return workspace.volume.grown(-margin)
+    except ValueError:
+        what = "its diameter is" if isinstance(workspace.volume, Sphere) else "it is"
+        where = "" if isinstance(workspace.volume, Sphere) else " on at least one axis"
         raise ValueError(
-            f"the workspace leaves no room for the ball's centre: it is smaller than the ball's diameter "
-            f"plus twice the clearance ({2e3 * margin:.4g} mm) on at least one axis")
-    return lower, upper
+            f"the workspace leaves no room for the ball's centre: {what} smaller than the ball's diameter "
+            f"plus twice the clearance ({2e3 * margin:.4g} mm){where}") from None
 
 
-def keepout_box(workspace: Workspace) -> tuple[np.ndarray, np.ndarray]:
-    """Lower and upper corner [m] of the box no winding should enter."""
-    return workspace.lower - workspace.coil_keepout, workspace.upper + workspace.coil_keepout
+def keepout_region(workspace: Workspace) -> Volume:
+    """The volume no winding should enter: the workspace grown by its keep-out margin."""
+    return workspace.volume.grown(workspace.coil_keepout)
 
 
-def region_grid(workspace: Workspace, ball_radius: float, counts) -> NodeGrid:
-    """Node lattice over the whole ball-centre region, its faces included. `counts` is (n_x, n_y, n_z)."""
-    lower, upper = ball_centre_region(workspace, ball_radius)
+def region_grid(workspace: Workspace, ball_radius: float, counts) -> Lattice:
+    """Node lattice over the whole ball-centre region, its surface included. `counts` is (n_x, n_y, n_z).
+
+    In a box the nodes are evenly spaced from face to face (`NodeGrid`). In
+    a sphere they are the nodes of that lattice drawn in onto the ball
+    (`SphereGrid`): as many of them, with the same neighbours, the outer
+    ones on the sphere.
+    """
+    region = ball_centre_region(workspace, ball_radius)
     n_x, n_y, n_z = (int(n) for n in counts)
+    if isinstance(region, Sphere):
+        # A region that is a single point has one node.
+        return SphereGrid(region.center, region.radius, (n_x, n_y, n_z) if region.radius > 0 else (1, 1, 1))
     # A region with no extent on an axis has one node there.
-    flat = upper <= lower
-    return NodeGrid(lower, upper, (1 if flat[0] else n_x, 1 if flat[1] else n_y, 1 if flat[2] else n_z))
+    flat = region.upper <= region.lower
+    return NodeGrid(region.lower, region.upper, (1 if flat[0] else n_x, 1 if flat[1] else n_y, 1 if flat[2] else n_z))
 
 
-def region_slice(workspace: Workspace, ball_radius: float, normal: str, offset: float, counts) -> NodeGrid:
+def region_slice(workspace: Workspace, ball_radius: float, normal: str, offset: float, counts) -> Lattice:
     """Node lattice over the cut of the ball-centre region by the plane
     `normal` = `offset` ("x", "y" or "z"; `offset` in world coordinates [m]).
 
     `counts` is the number of nodes along the two in-plane axes, in the
-    order x, y, z with the normal left out. Raises ValueError if the plane
+    order x, y, z with the normal left out. The cut of a box is a
+    rectangle; the cut of a sphere is a disc, sampled like the sphere
+    itself, its outer nodes on the circle. Raises ValueError if the plane
     does not cut the region.
     """
     if normal not in _AXES:
         raise ValueError(f"normal must be one of {sorted(_AXES)}")
     axis = _AXES[normal]
-    lower, upper = ball_centre_region(workspace, ball_radius)
+    region = ball_centre_region(workspace, ball_radius)
+    lower, upper = region.lower, region.upper
     tolerance = 1e-9 * max(float(np.max(upper - lower)), 1e-6)
     if not (lower[axis] - tolerance <= offset <= upper[axis] + tolerance):
         raise ValueError(
             f"the plane {normal} = {1e3 * offset:.4g} mm does not cut the ball-centre region, which spans "
             f"{1e3 * lower[axis]:.4g} mm to {1e3 * upper[axis]:.4g} mm along {normal}")
     n_u, n_v = (int(n) for n in counts)
-    lower, upper = lower.copy(), upper.copy()
-    lower[axis] = upper[axis] = float(np.clip(offset, lower[axis], upper[axis]))
+    offset = float(np.clip(offset, lower[axis], upper[axis]))
     full = [n_u, n_v]
     full.insert(axis, 1)
+    if isinstance(region, Sphere):
+        centre = region.center.copy()
+        centre[axis] = offset
+        radius = float(np.sqrt(max(region.radius**2 - (offset - region.center[axis]) ** 2, 0.0)))
+        return SphereGrid(centre, radius, (full[0], full[1], full[2]) if radius > 0 else (1, 1, 1))
+    lower, upper = lower.copy(), upper.copy()
+    lower[axis] = upper[axis] = offset
     full = [1 if hi <= lo else n for lo, hi, n in zip(lower, upper, full, strict=True)]
     return NodeGrid(lower, upper, (full[0], full[1], full[2]))
 
@@ -95,6 +117,16 @@ def _box_distance(points: np.ndarray, lower: np.ndarray, upper: np.ndarray) -> n
     """Signed distance [m] from points (..., 3) to an axis-aligned box: negative inside."""
     q = np.abs(points - 0.5 * (lower + upper)) - 0.5 * (upper - lower)
     return np.linalg.norm(np.maximum(q, 0.0), axis=-1) + np.minimum(q.max(axis=-1), 0.0)
+
+
+def solid_distance(local: np.ndarray, inner_radius: float, outer_radius: float, length: float) -> np.ndarray:
+    """Signed distance [m] from points in a coil's frame (..., 3) to a winding of
+    the given section: negative inside the copper, by the depth below its surface."""
+    rho = np.hypot(local[..., 0], local[..., 1])
+    radial = np.maximum(inner_radius - rho, rho - outer_radius)
+    axial = np.abs(local[..., 2]) - length / 2
+    outside = np.hypot(np.maximum(radial, 0.0), np.maximum(axial, 0.0))
+    return np.where((radial < 0) & (axial < 0), np.maximum(radial, axial), outside)
 
 
 def winding_box_clearance(coil: CircularCoil, lower, upper) -> float:
@@ -160,13 +192,37 @@ def winding_box_clearance(coil: CircularCoil, lower, upper) -> float:
     return float(best)
 
 
+def winding_sphere_clearance(coil: CircularCoil, center, radius: float) -> float:
+    """Distance [m] between a coil's winding and a sphere, with the signs of `winding_box_clearance`.
+
+    Exact: the distance from the sphere's centre to the winding, less the
+    radius. Negative by the depth of the winding's deepest point inside the
+    sphere; with the centre itself in the copper, by the radius plus the
+    centre's depth below the winding's surface.
+    """
+    if not (np.isfinite(radius) and radius >= 0):
+        raise ValueError("sphere radius must be >= 0")
+    local = coil.pose.to_local(np.asarray(center, dtype=float).reshape(1, 3))[0]
+    return float(solid_distance(local, coil.inner_radius, coil.outer_radius, coil.length)) - float(radius)
+
+
+def winding_clearance_to(coil: CircularCoil, volume: Volume) -> float:
+    """Distance [m] between a coil's winding and a volume: positive is the
+    gap between them, zero is touching, negative is the depth of the
+    winding's deepest point inside the volume."""
+    if isinstance(volume, Sphere):
+        return winding_sphere_clearance(coil, volume.center, volume.radius)
+    return winding_box_clearance(coil, volume.lower, volume.upper)
+
+
 def keepout_clearance(coils: Sequence[CircularCoil], workspace: Workspace) -> np.ndarray:
-    """Distance [m] from each coil's winding to the keep-out box, one per coil
+    """Distance [m] from each coil's winding to the coil keep-out, one per coil
     (disabled coils included: their copper is there all the same). A value
     below -`KEEPOUT_TOLERANCE` means the winding is inside the keep-out; a
-    winding that touches its surface, as the coils of the cube preset do, is not."""
-    lower, upper = keepout_box(workspace)
-    return np.array([winding_box_clearance(coil, lower, upper) for coil in coils])
+    winding that touches its surface, as the coils of the cube preset do
+    around a box, is not."""
+    keepout = keepout_region(workspace)
+    return np.array([winding_clearance_to(coil, keepout) for coil in coils])
 
 
 def winding_gap(a: CircularCoil, b: CircularCoil) -> float:

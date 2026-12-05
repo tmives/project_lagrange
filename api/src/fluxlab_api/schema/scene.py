@@ -26,16 +26,32 @@ class WireModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class Workspace(WireModel):
-    """Axis-aligned control volume in the world frame (Z up)."""
-
-    bounds_m: tuple[Vec3, Vec3] = Field(description="[lower corner, upper corner]")
+class _WorkspaceSettings(WireModel):
     grid_spacing_m: Annotated[Finite, Field(gt=0)]
     ball_clearance_m: Annotated[Finite, Field(ge=0)] = Field(
-        default=0.003, description="Gap kept between the ball's surface and the faces of the workspace: the "
-                                   "ball's centre stays this plus its radius inside every face")
+        default=0.003, description="Gap kept between the ball's surface and the boundary of the workspace: the "
+                                   "ball's centre stays this plus its radius inside the boundary")
     coil_keepout_m: Annotated[Finite, Field(ge=0)] = Field(
         default=0.005, description="Margin around the workspace that no winding should enter")
+
+
+class BoxWorkspace(_WorkspaceSettings):
+    """Axis-aligned box in the world frame (Z up)."""
+
+    shape: Literal["box"]
+    bounds_m: tuple[Vec3, Vec3] = Field(description="[lower corner, upper corner]")
+
+
+class SphereWorkspace(_WorkspaceSettings):
+    """Ball in the world frame."""
+
+    shape: Literal["sphere"]
+    center_m: Vec3
+    radius_m: Annotated[Finite, Field(gt=0)]
+
+
+#: The control volume: where the ball is to be held. A document without `shape` is a box.
+Workspace = Annotated[BoxWorkspace | SphereWorkspace, Field(discriminator="shape")]
 
 
 class CoilGeometry(WireModel):
@@ -97,6 +113,16 @@ class Scene(WireModel):
         default=None, description="Set for arrangements that offer drive modes (the six-coil cube)")
     target: Target | None = Field(
         default=None, description="The magnetic ball the coils act on; null: the scene has none")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _workspace_shape(cls, data: object) -> object:
+        """Scenes saved before workspaces had a shape hold a box."""
+        if isinstance(data, dict):
+            workspace = data.get("workspace")
+            if isinstance(workspace, dict) and "shape" not in workspace:
+                return {**data, "workspace": {"shape": "box", **workspace}}
+        return data
 
     @model_validator(mode="after")
     def _unique_coil_ids(self) -> Scene:

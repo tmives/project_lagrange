@@ -70,4 +70,4 @@ def test_default_workspace_is_a_4_inch_cube_at_the_origin():
 ])
 def test_invalid_workspaces_are_rejected(lower, upper, spacing):
     with pytest.raises(ValueError):
-        Workspace(lower, upper, spacing)
+        Workspace.box(lower, upper, spacing)

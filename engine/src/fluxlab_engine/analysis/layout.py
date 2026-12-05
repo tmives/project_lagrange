@@ -12,7 +12,8 @@ workspace and how it is turned, not by its position:
   about the vertical, and the cosine of the angle from it);
 - the tilt of its axis away from that direction (two angles; zero tilt is
   a coil that faces the centre, as every preset coil does);
-- its standoff: the gap between its winding and the coil keep-out.
+- its standoff: the gap between its winding and the coil keep-out, a box
+  around a box workspace and a sphere around a spherical one.
 
 The coil's distance from the centre is not a variable. It follows: the coil
 sits on its ray as close to the centre as its standoff and the access
@@ -37,11 +38,13 @@ their axes along it. The six-coil cube is "rot4" with two coils on the
 axis; the eight corner coils are "rot4" or "mirror2" with none.
 
 Access openings. An opening is a square passage from one face of the
-workspace outward, kept free of copper. A coil may surround it: the
-passage may run through a bore.
+workspace outward, kept free of copper; from a spherical workspace it runs
+outward along the axis of that face. A coil may surround it: the passage
+may run through a bore.
 
-The clearances used while searching are sampled (to about 0.1 mm); `decode`
-with `exact` and `check` use the engine's own measures (`analysis.region`).
+The clearances to a box used while searching are sampled (to about 0.1 mm);
+`decode` with `exact` and `check` use the engine's own measures
+(`analysis.region`). The clearance to a sphere is exact in both.
 """
 
 from __future__ import annotations
@@ -55,13 +58,15 @@ import numpy as np
 from fluxlab_engine.analysis.region import (
     KEEPOUT_TOLERANCE,
     _box_distance,
-    keepout_box,
-    winding_box_clearance,
+    keepout_region,
+    solid_distance,
+    winding_clearance_to,
     winding_gap,
 )
 from fluxlab_engine.model.coil import DEFAULT_FILL_FACTOR, CircularCoil
 from fluxlab_engine.model.pose import Pose
 from fluxlab_engine.model.scene import Workspace
+from fluxlab_engine.model.volume import Box, Sphere, Volume
 
 SYMMETRIES = ("none", "mirror", "mirror2", "rot2", "rot3", "rot4")
 FACES = ("+x", "-x", "+y", "-y", "+z", "-z")
@@ -119,7 +124,11 @@ class Winding:
 
 @dataclass(frozen=True)
 class Opening:
-    """A square passage of side `width` [m] from the middle of one face of the workspace outward."""
+    """A square passage of side `width` [m] from the middle of one face of the workspace outward.
+
+    The faces of a spherical workspace are those of the cube around it: the
+    passage runs along that axis, from where its corners leave the sphere.
+    """
 
     face: str
     width: float
@@ -130,16 +139,23 @@ class Opening:
         if not (math.isfinite(self.width) and self.width > 0):
             raise ValueError("the width of an opening must be > 0")
 
-    def box(self, workspace: Workspace) -> tuple[np.ndarray, np.ndarray]:
-        """Lower and upper corner [m] of the passage."""
+    def box(self, workspace: Workspace) -> Box:
+        """The passage."""
         axis = "xyz".index(self.face[1])
         lower = workspace.center - self.width / 2
         upper = workspace.center + self.width / 2
+        # Where the passage starts: at the face of a box, and in a sphere where its corners
+        # meet the surface, so that nothing is left between the two.
+        low, high = workspace.lower[axis], workspace.upper[axis]
+        volume = workspace.volume
+        if isinstance(volume, Sphere):
+            start = math.sqrt(max(volume.radius**2 - self.width**2 / 2, 0.0))
+            low, high = volume.center[axis] - start, volume.center[axis] + start
         if self.face[0] == "+":
-            lower[axis], upper[axis] = workspace.upper[axis], workspace.upper[axis] + _REACH
+            lower[axis], upper[axis] = high, workspace.upper[axis] + _REACH
         else:
-            lower[axis], upper[axis] = workspace.lower[axis] - _REACH, workspace.lower[axis]
-        return lower, upper
+            lower[axis], upper[axis] = workspace.lower[axis] - _REACH, low
+        return Box(lower, upper)
 
 
 @dataclass(frozen=True, eq=False)
@@ -214,11 +230,7 @@ def _turn(vector: np.ndarray, about: np.ndarray) -> np.ndarray:
 
 def _solid_distance(local: np.ndarray, winding: Winding) -> np.ndarray:
     """Signed distance [m] from points in a coil's frame (..., 3) to its winding: negative inside the copper."""
-    rho = np.hypot(local[..., 0], local[..., 1])
-    radial = np.maximum(winding.inner_radius - rho, rho - winding.outer_radius)
-    axial = np.abs(local[..., 2]) - winding.length / 2
-    outside = np.hypot(np.maximum(radial, 0.0), np.maximum(axial, 0.0))
-    return np.where((radial < 0) & (axial < 0), np.maximum(radial, axial), outside)
+    return solid_distance(local, winding.inner_radius, winding.outer_radius, winding.length)
 
 
 def _circle(rho, z, angle, position: np.ndarray, rotation: np.ndarray) -> np.ndarray:
@@ -272,6 +284,41 @@ def _box_clearance(position: np.ndarray, rotation: np.ndarray, winding: Winding,
             nearest, centre = float(values[k]), float(along[k])
         span /= 4
     return min(best, nearest)
+
+
+@dataclass(frozen=True, eq=False)
+class _Obstacle:
+    """A volume the windings stay clear of: the keep-out, or an access opening."""
+
+    volume: Volume
+    edges: tuple[np.ndarray, np.ndarray] | None  # of a box, for the sampled clearance
+
+    @classmethod
+    def of(cls, volume: Volume) -> _Obstacle:
+        return cls(volume, _box_edges(volume.lower, volume.upper) if isinstance(volume, Box) else None)
+
+    def clearance(self, position: np.ndarray, rotation: np.ndarray, winding: Winding) -> float:
+        """Signed distance [m] between a winding and the obstacle: sampled for a box, exact for a sphere."""
+        volume = self.volume
+        if isinstance(volume, Sphere):
+            return float(_solid_distance((volume.center - position) @ rotation, winding)) - volume.radius
+        assert self.edges is not None
+        return _box_clearance(position, rotation, winding, volume.lower, volume.upper, self.edges)
+
+    def maps_onto(self, operation: np.ndarray, centre: np.ndarray, other: _Obstacle) -> bool:
+        """True if `operation` about `centre` maps this obstacle onto `other`."""
+        a, b = self.volume, other.volume
+        if isinstance(a, Sphere):
+            return isinstance(b, Sphere) and abs(a.radius - b.radius) <= 1e-9 and bool(
+                np.allclose((a.center - centre) @ operation.T + centre, b.center, atol=1e-9))
+        if not isinstance(b, Box):
+            return False
+        # A turn by other than a right angle does not map a box onto a box.
+        if abs(abs(operation[0, 0]) + abs(operation[0, 1]) - 1.0) >= 1e-12:
+            return False
+        corners = (np.array([a.lower, a.upper]) - centre) @ operation.T + centre
+        return bool(np.allclose(corners.min(axis=0), b.lower, atol=1e-9)
+                    and np.allclose(corners.max(axis=0), b.upper, atol=1e-9))
 
 
 def _surface(winding: Winding) -> tuple[np.ndarray, np.ndarray, float]:
@@ -370,25 +417,17 @@ class LayoutSpace:
                 orbits.append(_Orbit(kind, coil, size, variable, self.windings[coil], 1.0 if k == 0 else -1.0))
                 coil += size
                 variable += _VARIABLES[kind]
-        boxes = [keepout_box(self.workspace)] + [opening.box(self.workspace) for opening in self.openings]
+        # What the windings stay clear of: the keep-out first, then the access openings.
+        obstacles = [_Obstacle.of(keepout_region(self.workspace))]
+        obstacles += [_Obstacle.of(opening.box(self.workspace)) for opening in self.openings]
         centre = self.workspace.center
-
-        def mapped(operation: np.ndarray, box: tuple[np.ndarray, np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
-            corners = (np.array(box) - centre) @ operation.T + centre
-            return corners.min(axis=0), corners.max(axis=0)
-
-        def same(a: tuple[np.ndarray, np.ndarray], b: tuple[np.ndarray, np.ndarray]) -> bool:
-            return bool(np.allclose(a[0], b[0], atol=1e-9) and np.allclose(a[1], b[1], atol=1e-9))
-
-        # A turn by other than a right angle does not map a box onto a box, which this test also catches.
+        # Does the symmetry map the obstacles onto themselves? Then the coils of a set are equally clear.
         invariant = all(
-            abs(abs(operation[0, 0]) + abs(operation[0, 1]) - 1.0) < 1e-12
-            and all(any(same(mapped(operation, box), other) for other in boxes) for box in boxes)
+            all(any(obstacle.maps_onto(operation, centre, other) for other in obstacles) for obstacle in obstacles)
             for operation in operations)
         object.__setattr__(self, "_orbits", tuple(orbits))
         object.__setattr__(self, "_operations", operations)
-        object.__setattr__(self, "_boxes", tuple(boxes))
-        object.__setattr__(self, "_edges", tuple(_box_edges(lo, hi) for lo, hi in boxes))
+        object.__setattr__(self, "_obstacles", tuple(obstacles))
         object.__setattr__(self, "_invariant", invariant)
         object.__setattr__(self, "_size", variable)
         object.__setattr__(self, "_last", (None, None))
@@ -456,17 +495,17 @@ class LayoutSpace:
         centre = self.workspace.center
         images = self.operations[:orbit.size] if not self._invariant else self.operations[:1]  # type: ignore[attr-defined]
         placed = [(operation @ direction, _frame(operation @ axis)) for operation in images]
-        boxes, edges = self._boxes, self._edges  # type: ignore[attr-defined]
+        obstacles: tuple[_Obstacle, ...] = self._obstacles  # type: ignore[attr-defined]
 
         def margin(distance: float, measured: bool = False) -> float:
             least = math.inf
             for towards, rotation in placed:
                 position = centre + distance * towards
-                for k, (lower, upper) in enumerate(boxes):
+                for k, obstacle in enumerate(obstacles):
                     if measured:
-                        clear = winding_box_clearance(winding.coil("probe", position, rotation[:, 2]), lower, upper)
+                        clear = winding_clearance_to(winding.coil("probe", position, rotation[:, 2]), obstacle.volume)
                     else:
-                        clear = _box_clearance(position, rotation, winding, lower, upper, edges[k])
+                        clear = obstacle.clearance(position, rotation, winding)
                     least = min(least, clear - standoff if k == 0 else clear)
                     if least < 0:
                         return least
@@ -481,7 +520,7 @@ class LayoutSpace:
                     inside = middle
             return outside
 
-        far = float(np.linalg.norm(boxes[0][1] - boxes[0][0])) / 2 + winding.reach + standoff + 1e-3
+        far = obstacles[0].volume.reach + winding.reach + standoff + 1e-3
         if margin(far) < 0:
             return None
         found = bisect(0.0, far, _FAST_STEPS, False)
@@ -562,9 +601,9 @@ class LayoutSpace:
 
     def check(self, coils: Sequence[CircularCoil]) -> LayoutCheck:
         """`coils` against the rules of this space, by the engine's own measures."""
-        boxes = self._boxes  # type: ignore[attr-defined]
-        keepout = np.array([winding_box_clearance(coil, *boxes[0]) for coil in coils])
-        openings = min((winding_box_clearance(coil, lower, upper) for coil in coils for lower, upper in boxes[1:]),
+        obstacles: tuple[_Obstacle, ...] = self._obstacles  # type: ignore[attr-defined]
+        keepout = np.array([winding_clearance_to(coil, obstacles[0].volume) for coil in coils])
+        openings = min((winding_clearance_to(coil, obstacle.volume) for coil in coils for obstacle in obstacles[1:]),
                        default=math.inf)
         gap = math.inf
         for i, a in enumerate(coils):
@@ -600,8 +639,8 @@ class LayoutSpace:
             return None
 
         def standoff_of(orbit: _Orbit, k: int) -> float:
-            body = (coils[k].pose.position, _frame(axes[k]), orbit.winding)
-            clear = _box_clearance(body[0], body[1], body[2], *self._boxes[0], self._edges[0])  # type: ignore[attr-defined]
+            keepout: _Obstacle = self._obstacles[0]  # type: ignore[attr-defined]
+            clear = keepout.clearance(coils[k].pose.position, _frame(axes[k]), orbit.winding)
             return float(np.clip(clear, 0.0, self.max_standoff))
 
         for orbit in self.orbits:

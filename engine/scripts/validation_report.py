@@ -640,7 +640,7 @@ def search_check(maps):
 
     # One thin loop on the vertical above the ball; the closed form puts it at half its radius.
     radius, turns = 0.060, 200
-    flat = Workspace(np.array([-0.1, -0.1, -0.01]), np.array([0.1, 0.1, 0.01]))
+    flat = Workspace.box(np.array([-0.1, -0.1, -0.01]), np.array([0.1, 0.1, 0.01]))
     loop = Winding(inner_radius=radius - 0.001, outer_radius=radius + 0.001, length=0.002, turns=turns)
     space = LayoutSpace(flat, (loop,), "rot4", on_axis=1)
     settings = SearchSettings(counts=(1, 1, 1), reserve_requirement=0.0, fine_counts=None, detect_jumps=False,

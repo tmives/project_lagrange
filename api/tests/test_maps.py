@@ -335,3 +335,98 @@ def test_exit_check_scorecards_of_the_cube_and_of_eight_coils(client, cube, corn
     c = after["scorecard"]
     assert c["n_feasible"] < a["n_feasible"] and c["power_W"]["median"] > 1.5 * a["power_W"]["median"]
     assert after["keepout"][4]["clearance_m"] == pytest.approx(0.030, abs=1e-9)
+
+
+# --- a spherical workspace -----------------------------------------------------------------------------------
+
+
+def _in_a_sphere(scene, center=(0, 0, 0), radius=0.0508, **settings):
+    scene = _with_ball(scene)
+    scene["workspace"] = {"shape": "sphere", "center_m": list(center), "radius_m": radius,
+                          "grid_spacing_m": 0.0127, "ball_clearance_m": 0.003, "coil_keepout_m": 0.005, **settings}
+    return scene
+
+
+def test_a_box_names_its_shape_and_an_old_document_still_loads(client, cube):
+    assert cube["workspace"]["shape"] == "box"
+    old = copy.deepcopy(cube)
+    del old["workspace"]["shape"]
+    r = client.post("/api/scene/validate", json=old)
+    assert r.status_code == 200 and r.json() == cube
+    body = client.post("/api/workspace/regions", json={"scene": _with_ball(old)}).json()
+    assert body["ball_centre_region_m"]["shape"] == "box" and body["keepout_m"]["shape"] == "box"
+
+
+def test_regions_of_a_spherical_workspace(client, cube):
+    scene = _in_a_sphere(cube)
+    assert client.post("/api/scene/validate", json=scene).json() == scene
+    body = client.post("/api/workspace/regions", json={"scene": scene}).json()
+    assert body["ball_centre_region_m"] == {"shape": "sphere", "center_m": [0, 0, 0],
+                                            "radius_m": pytest.approx(REACH, abs=1e-12)}
+    assert body["keepout_m"] == {"shape": "sphere", "center_m": [0, 0, 0], "radius_m": pytest.approx(0.0558, abs=1e-12)}
+    # The cube's coils stand around the bounding cube: each faces the sphere on its axis, where the sphere
+    # bulges toward the bore, so its inner rim is the nearest copper.
+    inner = cube["coils"][0]["geometry"]["inner_radius_m"]
+    assert all(c["clearance_m"] == pytest.approx(np.hypot(inner, 0.0558) - 0.0558, abs=1e-9) for c in body["coils"])
+    assert body["inside_keepout_coil_ids"] == []
+
+    moved = _in_a_sphere(cube, center=(0, 0, 0.012))
+    body = client.post("/api/workspace/regions", json={"scene": moved}).json()
+    assert body["ball_centre_region_m"]["center_m"] == [0, 0, 0.012]
+    assert body["inside_keepout_coil_ids"] == ["c5"]  # the top coil
+    assert body["coils"][4]["clearance_m"] == pytest.approx(np.hypot(inner, 0.0438) - 0.0558, abs=1e-9)
+
+    small = _in_a_sphere(cube, radius=0.009)
+    body = client.post("/api/workspace/regions", json={"scene": small}).json()
+    assert body["ball_centre_region_m"] is None and "no room" in body["ball_centre_region_missing"]
+    assert body["keepout_m"]["radius_m"] == pytest.approx(0.014)
+
+    # The preset endpoints and the drive modes carry the workspace through unchanged.
+    driven = client.post("/api/scene/drive-mode", json={"scene": scene, "mode": "uniform_z"}).json()
+    assert driven["workspace"] == scene["workspace"]
+
+
+def test_a_map_of_a_spherical_workspace(client, cube):
+    scene = _in_a_sphere(cube)
+    header, arrays = _map(client, scene, _slice("y", 0.0, (5, 5)))
+    assert header["shape"] == [5, 1, 5]
+    assert header["region_m"] == {"shape": "sphere", "center_m": [0, 0, 0], "radius_m": pytest.approx(REACH)}
+    np.testing.assert_allclose(header["bounds_m"]["lower_m"], [-REACH, 0, -REACH], atol=1e-12)
+    np.testing.assert_allclose(header["bounds_m"]["upper_m"], [REACH, 0, REACH], atol=1e-12)
+    np.testing.assert_allclose(header["spacing_m"], [REACH / 2, 0, REACH / 2], atol=1e-12)
+    points = arrays["points_m"].astype(float)
+    radius = np.linalg.norm(points, axis=1).reshape(5, 5)
+    # The outer nodes are on the circle, the next ring half way in, and the middle one at the centre.
+    rim = np.ones((5, 5), dtype=bool)
+    rim[1:-1, 1:-1] = False
+    np.testing.assert_allclose(radius[rim], REACH, rtol=1e-6)
+    np.testing.assert_allclose(np.delete(radius[1:-1, 1:-1].ravel(), 4), REACH / 2, rtol=1e-6)
+    assert radius[2, 2] == 0.0
+    np.testing.assert_allclose(points[:, 1], 0.0)
+    np.testing.assert_allclose(points[10], [-REACH, 0, 0], atol=1e-7)
+    np.testing.assert_allclose(points[0], [-REACH / np.sqrt(2), 0, -REACH / np.sqrt(2)], atol=1e-7)
+    for k in (0, 6, 12, 23):
+        hold = client.post("/api/solve/hold", json={"scene": _with_ball(scene, points[k].tolist())}).json()
+        assert header["status_names"][arrays["status"][k]] == hold["status"]
+        assert arrays["total_power_W"][k] == pytest.approx(hold["total_power_W"], rel=1e-5)
+
+    # A cut off the centre is a smaller disc.
+    header, arrays = _map(client, scene, _slice("z", 0.02, (3, 3)))
+    rim = np.sqrt(REACH**2 - 0.02**2)
+    np.testing.assert_allclose(header["bounds_m"]["upper_m"], [rim, rim, 0.02], atol=1e-12)
+    np.testing.assert_allclose(arrays["points_m"][:, 2], 0.02, atol=1e-7)
+    np.testing.assert_allclose(np.linalg.norm(arrays["points_m"], axis=1), [REACH] * 4 + [0.02] + [REACH] * 4,
+                               rtol=1e-6)
+    r = client.post("/api/compute/hold-map", json={"scene": scene, "lattice": _slice("z", 0.045)})
+    assert r.status_code == 422 and "does not cut" in r.text
+
+    # The volume lattice: as many nodes as in a box, none outside the sphere, and the scorecard over them.
+    header, arrays = _map(client, scene, _volume((3, 3, 3)))
+    assert header["shape"] == [3, 3, 3] and header["scorecard"]["n_positions"] == 27
+    radius = np.linalg.norm(arrays["points_m"].astype(float), axis=1)
+    np.testing.assert_allclose(np.delete(radius, 13), REACH, rtol=1e-6)
+    assert radius[13] == 0.0
+    boxed, _ = _map(client, _with_ball(cube), _volume((3, 3, 3)))
+    # The sphere leaves out the corners of the box, where the cube holds worst.
+    assert header["scorecard"]["objective_W"] < 0.5 * boxed["scorecard"]["objective_W"]
+    assert "inside_keepout" not in header["scorecard"]["flags"]

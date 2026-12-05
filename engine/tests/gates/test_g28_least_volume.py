@@ -60,7 +60,7 @@ FIVE_AMPERES = DriveLimits(5.0)
 
 
 def _problem(half_height: float, drive: DriveLimits):
-    workspace = Workspace(np.array([-0.1, -0.1, -half_height]), np.array([0.1, 0.1, half_height]))
+    workspace = Workspace.box(np.array([-0.1, -0.1, -half_height]), np.array([0.1, 0.1, half_height]))
     ball = MagneticSphere("Ball", workspace.center)
     start = LayoutSpace(workspace, (Winding(0.030, 0.050, 0.040),), "rot4", on_axis=1).decode(np.array([0.0]))
     assert start is not None

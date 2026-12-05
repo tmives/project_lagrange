@@ -41,7 +41,7 @@ from fluxlab_engine.analysis.force import (
     dipole_torque,
     target_force,
 )
-from fluxlab_engine.analysis.grids import BoxGrid, NodeGrid, PlaneGrid
+from fluxlab_engine.analysis.grids import BoxGrid, Lattice, NodeGrid, PlaneGrid, SphereGrid, cube_to_ball
 from fluxlab_engine.analysis.guided import (
     GUIDED_MODES,
     GuidedProgress,
@@ -96,12 +96,14 @@ from fluxlab_engine.analysis.quickhold import QuickHold, quick_hold, quick_hold_
 from fluxlab_engine.analysis.region import (
     KEEPOUT_TOLERANCE,
     ball_centre_region,
-    keepout_box,
     keepout_clearance,
+    keepout_region,
     region_grid,
     region_slice,
     winding_box_clearance,
+    winding_clearance_to,
     winding_gap,
+    winding_sphere_clearance,
 )
 from fluxlab_engine.analysis.sampling import Validity, validity
 from fluxlab_engine.analysis.thermal import (
@@ -155,6 +157,7 @@ from fluxlab_engine.model.discretize import AdaptiveDiscretization, Discretizati
 from fluxlab_engine.model.pose import Pose
 from fluxlab_engine.model.scene import DEFAULT_BALL_CLEARANCE, DEFAULT_COIL_KEEPOUT, Scene, Workspace
 from fluxlab_engine.model.target import DEFAULT_GRAVITY, STANDARD_GRAVITY, MagneticSphere
+from fluxlab_engine.model.volume import Box, Sphere, Volume
 
 __version__ = "0.1.0.dev0"
 
@@ -208,6 +211,7 @@ __all__ = [
     "Authority",
     "AxisProfile",
     "BasisCache",
+    "Box",
     "BoxGrid",
     "CircularCoil",
     "CoilBasis",
@@ -225,6 +229,7 @@ __all__ = [
     "LineEnd",
     "MagneticSphere",
     "MapCancelled",
+    "Lattice",
     "NodeGrid",
     "Opening",
     "OptimiseCancelled",
@@ -236,6 +241,9 @@ __all__ = [
     "QuickHold",
     "Reserve",
     "Scene",
+    "Sphere",
+    "SphereGrid",
+    "Volume",
     "SceneField",
     "Scorecard",
     "SearchProgress",
@@ -275,8 +283,9 @@ __all__ = [
     "hold_map",
     "hold_solve",
     "hold_solve_from_basis",
-    "keepout_box",
+    "cube_to_ball",
     "keepout_clearance",
+    "keepout_region",
     "layout_distance",
     "on_axis_profile",
     "optimise_layout",
@@ -293,8 +302,10 @@ __all__ = [
     "validity",
     "winding_box_clearance",
     "winding_clearance",
+    "winding_clearance_to",
     "winding_copper",
     "winding_gap",
+    "winding_sphere_clearance",
     "winding_resistance",
     "coils_volume",
     "kept_design",

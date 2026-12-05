@@ -88,12 +88,17 @@ HOLD_ASSUMPTIONS: tuple[Assumption, ...] = (
 MAP_ASSUMPTIONS: tuple[Assumption, ...] = (
     Assumption("M1", "A map is the hold solve at the nodes of a lattice of ball-centre positions, and a scorecard "
                      "is the worst and the median over those nodes. Nothing is interpolated between them.",
-               "A worse position between nodes. The hold changes fastest near the faces of the region; a finer "
-               "lattice shows whether a figure has settled."),
+               "A worse position between nodes. The hold changes fastest near the boundary of the region; a "
+               "finer lattice shows whether a figure has settled."),
     Assumption("M2", "The ball-centre region is the workspace shrunk by the ball's radius plus a clearance "
                      "(3 mm unless set); the coil keep-out is the workspace grown by a margin (5 mm unless set). "
-                     "Both are boxes aligned with the axes.",
-               "A workspace of another shape. A winding inside the keep-out is reported, not prevented."),
+                     "Both have the workspace's shape: boxes aligned with the axes, or spheres about its centre. "
+                     "In a sphere the nodes are those of a box lattice drawn in onto the ball, the outer ones on "
+                     "its surface, so they are not evenly spaced: between about half and 1.3 times the spacing "
+                     "along the axes.",
+               "A workspace of another shape. A winding inside the keep-out is reported, not prevented. A "
+               "figure from a spherical region and one from a box are over different positions; compare "
+               "layouts within one workspace."),
     Assumption("M3", "A position where the ball balances only above the current limit counts as not held. Its "
                      "power is the least found with the limit ignored and its peak current the least found that "
                      "balances, so that a layout which misses the limit can still be ranked.",
@@ -165,7 +170,8 @@ SEARCH_ASSUMPTIONS: tuple[Assumption, ...] = (
                "Positions between the nodes, which a searched layout serves worse than its scorecard says, "
                "more so than a layout placed by hand. Every result is checked on a finer lattice; read both."),
     Assumption("L4", "The rules of placement are: no winding inside the coil keep-out, none in an access "
-                     "opening (a square passage from the middle of a face outward, which a coil may surround), "
+                     "opening (a square passage from the middle of a face outward, which a coil may surround; on a "
+                     "sphere, from where the passage's corners meet it), "
                      "and a least gap between windings. Every layout tried keeps the first two by the way it is "
                      "built; the gap is measured to about 0.1 mm while searching.",
                "Anything else a build needs: supports, leads, an outer envelope, a way to reach between coils."),

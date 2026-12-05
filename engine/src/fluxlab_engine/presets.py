@@ -14,6 +14,11 @@ Placement conventions:
   inside the default workspace.
 - The eight corner coils sit on the diagonals of the workspace, as close as
   the same `gap` to the workspace allows.
+- Around a spherical workspace every preset stands where it would around the
+  cube that bounds the sphere (ADR 0008): the same coils as for a box of
+  that size. That is clear of the sphere's keep-out but not the closest the
+  sphere allows, since the cube's corners are not there and the sphere
+  bulges toward a bore that faces it. A layout search draws the coils in.
 """
 
 from __future__ import annotations

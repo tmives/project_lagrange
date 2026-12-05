@@ -259,6 +259,39 @@ def test_the_scene_gives_the_windings_and_the_openings_are_kept_clear(client, cu
         assert layout["clearance"]["ok"] and layout["clearance"]["openings_m"] >= -1e-9
 
 
+def test_a_search_around_a_spherical_workspace(client, cube):
+    scene = copy.deepcopy(cube)
+    scene["workspace"] = {"shape": "sphere", "center_m": [0, 0, 0], "radius_m": 0.0508, "grid_spacing_m": 0.0127,
+                          "ball_clearance_m": 0.003, "coil_keepout_m": 0.005}
+    body = {**SMALL, "reference": "cube", "openings": [{"face": "+z", "width_m": 0.03}]}
+    job = client.post("/api/jobs/optimise", json={"scene": scene, **body}).json()
+    done = _finished(client, job["id"])
+    assert done["state"] == "done", done["error"]
+    result = done["result"]
+    # The reference is the six-coil cube around the cube that bounds the sphere, scored on the sphere's lattice.
+    reference = result["reference"]
+    assert reference["name"] == "Six-coil cube" and reference["scorecard"]["n_positions"] == 27
+    assert [c["geometry"]["position_m"] for c in reference["scene"]["coils"]] == [
+        c["geometry"]["position_m"] for c in cube["coils"]]
+    (layout,) = result["layouts"]
+    assert layout["scene"]["workspace"] == scene["workspace"]
+    assert layout["clearance"]["ok"] and layout["clearance"]["keepout_m"] > -1e-9
+    assert layout["clearance"]["openings_m"] >= -1e-9
+
+    # The layout's scorecard is that of the hold map of its scene, on the lattice of the sphere.
+    r = client.post("/api/compute/hold-map", json={
+        "scene": layout["scene"], "lattice": {"kind": "volume", "counts": [3, 3, 3]}, "reserve": True,
+        "reserve_stride": 2, "reserve_count": 6, "detect_jumps": False})
+    header, arrays = decode_frame(r.content)
+    assert header["region_m"]["shape"] == "sphere"
+    assert header["scorecard"]["n_feasible"] == layout["scorecard"]["n_feasible"]
+    assert header["scorecard"]["objective_W"] == pytest.approx(layout["scorecard"]["objective_W"], rel=1e-9)
+    # No winding is inside the keep-out sphere.
+    regions = client.post("/api/workspace/regions", json={"scene": layout["scene"]}).json()
+    assert regions["inside_keepout_coil_ids"] == []
+    assert min(c["clearance_m"] for c in regions["coils"]) == pytest.approx(layout["clearance"]["keepout_m"], abs=1e-12)
+
+
 def test_model_info_states_what_a_search_assumes(client):
     model = client.get("/api/model").json()
     assert [a["id"] for a in model["search_assumptions"]] == ["L1", "L2", "L3", "L4", "L5"]

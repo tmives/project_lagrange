@@ -158,7 +158,7 @@ def test_corner_coils_geometry():
 def test_corner_coils_follow_the_workspace_and_reject_intersecting_windings():
     from fluxlab_engine import Workspace, winding_box_clearance, winding_gap
 
-    ws = Workspace((-0.07, -0.06, -0.05), (0.07, 0.06, 0.05))
+    ws = Workspace.box((-0.07, -0.06, -0.05), (0.07, 0.06, 0.05))
     scene = P.eight_coil_corners(workspace=ws, gap=0.002)
     for coil in scene.coils:
         assert abs(winding_box_clearance(coil, ws.lower - 0.002, ws.upper + 0.002)) < 1e-7
