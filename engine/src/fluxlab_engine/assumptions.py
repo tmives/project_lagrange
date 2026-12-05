@@ -1,5 +1,6 @@
 """Model assumptions behind every field value, every force on a target,
-every hold solve and every map or score of the hold (see docs/em-model.md).
+every hold solve, every map or score of the hold and every figure of a
+design in operation (see docs/em-model.md).
 
 Kept as data so that any presentation layer can show them beside results
 without restating physics of its own.
@@ -276,6 +277,37 @@ GUIDED_ASSUMPTIONS: tuple[Assumption, ...] = (
                "of a feature narrower than the spacing of the finer one. With the check turned off, or on "
                "a coarse lattice, \"meets everything\" says nothing of the positions in between."),
 )
+
+#: What is assumed, on top of those of the hold and the windings, when a design is operated in the Control view.
+CONTROL_ASSUMPTIONS: tuple[Assumption, ...] = (
+    Assumption("P1", "The currents shown for a ball position are those of the hold there: the least copper power "
+                     "found that balances the ball within the limits (H2), solved anew at every position. The "
+                     "ball is placed, not moved: there is no path, no speed and no controller.",
+               "Moving the ball takes force on top of the balance, out of the reserve. From one position to "
+               "the next the best hold can change solution branch, and the currents then jump where a "
+               "controller would stay on one branch; the maps of the hold flag such places (M4). A hold is a "
+               "balance point, not a stable one (H4)."),
+    Assumption("P2", "Voltage and power are steady figures: each winding at the temperature it settles at if the "
+                     "hold is kept up (W1), with voltage = current x resistance and power = current² x "
+                     "resistance of the warm copper. The figures at 20 °C are given beside them.",
+               "A winding takes minutes to settle (W2): after a move it is between the temperatures of the "
+               "two holds, and so are its voltage and power. Changing a current takes voltage for the "
+               "inductance on top (W5). A coil above the power its surface can lose has no steady figures."),
+    Assumption("P3", "The total current is the sum of the magnitudes of the coil currents and the total power "
+                     "the sum of the copper powers: what ideal bipolar drivers pass on from the supply, with "
+                     "nothing lost in the drivers, the leads or the supply.",
+               "Switching drivers draw less current from the supply than their coils carry (the coil's power "
+               "over the supply voltage) and lose a few percent of their own; leads and connections add "
+               "resistance (H1). Size a supply with margin on both figures."),
+)
+
+CONTROL_STATEMENT = (
+    "The Control view shows a design in operation: for the ball where it is, the steady current, voltage and "
+    "power of every coil in the hold there, and the total current and power of the set, each winding at the "
+    "temperature it settles at. The design is not changed, and nothing is said of how the ball gets from one "
+    "position to another or of what keeps it there."
+)
+
 
 GUIDED_STATEMENT = (
     "A guided design returns coils wound for the drivers, ordered first by what they meet (the ball held at every "

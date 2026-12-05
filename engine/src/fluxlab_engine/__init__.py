@@ -74,6 +74,7 @@ from fluxlab_engine.analysis.holdmap import (
     hold_map,
 )
 from fluxlab_engine.analysis.layout import FACES, SYMMETRIES, LayoutCheck, LayoutSpace, Opening, Winding
+from fluxlab_engine.analysis.load import CoilLoad, DriveLoad, drive_load
 from fluxlab_engine.analysis.optimise import (
     MEETS,
     LayoutEstimate,
@@ -324,4 +325,7 @@ __all__ = [
     "warm_power",
     "NOMINAL_COIL_VOLTAGE",
     "DriveLimits",
+    "CoilLoad",
+    "DriveLoad",
+    "drive_load",
 ]
