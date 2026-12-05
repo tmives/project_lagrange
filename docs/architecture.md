@@ -106,12 +106,17 @@ the physics is in [em-model.md](em-model.md); the wire format is in
   `volume`, reported as phases ([em-model.md](em-model.md) §11, [ADR 0007](decisions/0007-guided-design.md)).
   For it `design.py` keeps a scene's layout as lines (`kept_layout`), `wire.py` has the drivers' limits with
   a current or a voltage left open (`DriveLimits`), and `thermal.py` the power in the warm copper.
+  `load.py` is what coils draw at steady currents (`drive_load`): per coil the current, the resistance,
+  voltage and power of the winding at its steady temperature and at 20 °C, and for the set the sum of the
+  current magnitudes, the power and the largest voltage. The Control view reads it for the hold at the
+  ball's position ([em-model.md](em-model.md) §12, [ADR 0009](decisions/0009-control-plant-view.md)).
 - `presets.py` — single coil, opposing pair, Helmholtz, anti-Helmholtz, six-coil cube and eight coils on the
   corners, built around the workspace, plus the four drive modes of the cube; and one coil above a ball,
   the force check case.
 - `assumptions.py` — the field assumptions (A1–A5), the target assumptions (F1–F5), the hold assumptions
-  (H1–H5), the map assumptions (M1–M5), the search assumptions (L1–L5), the winding assumptions (W1–W5) and
-  the six result statements as data, so the UI and the documents show the same text.
+  (H1–H5), the map assumptions (M1–M5), the search assumptions (L1–L5), the winding assumptions (W1–W5),
+  those of the guided design (V1–V7) and of the Control view (P1–P3), and the result statements as data, so
+  the UI and the documents show the same text.
 
 ### Basis cache
 
@@ -174,6 +179,10 @@ followed and cancelled like a search. Its status carries `guided_progress`, with
 the best design so far, and `guided_result`; the fields of the layout search are untouched
 ([ADR 0007](decisions/0007-guided-design.md), V-8).
 
+The Control view adds no route and no state: the hold response carries what its coils draw, worked out
+by the engine from the currents of that hold (`routes/hold.py`), and the client asks for one hold per
+ball position, without the force reserve ([ADR 0009](decisions/0009-control-plant-view.md), C-5).
+
 `fluxlab serve` runs the API with uvicorn on 127.0.0.1 and, if `web/dist` exists, serves the built UI from the
 same origin.
 
@@ -181,10 +190,11 @@ same origin.
 
 - `state/store.ts` — one zustand store: the scene document, selection, display units, view settings, hold
   mode (on or off, its limits, the nudge step), score mode (on or off, the lattice size, the kept reference
-  scorecard) and the latest results. Scene edits are pure functions in
-  `state/scene.ts`.
+  scorecard), the Control view (`control`: off, or the design as it was on entering, to give back on
+  leaving) and the latest results. Scene edits are pure functions in `state/scene.ts`.
 - `state/sceneFile.ts` — a scene as a file: the document as JSON, the name it is saved under, and the
-  checks on a file before the server validates it. The toolbar's Scene → Save and Open use it.
+  checks on a file before the server validates it. The toolbar's Scene → Save and Open use it. A design
+  file, as the winding panel exports it, opens as its scene with its limits and heat model.
 - `state/optimise.ts`, `state/optimiseJob.ts`, `api/jobs.ts` — the layout search: its settings and the
   request made from them, which symmetries fit a coil count, the words for a job's stage and estimate, the
   rows of the comparison of results; starting, following (server-sent events, with polling as a fallback),
@@ -211,14 +221,30 @@ same origin.
   Arrows and field lines placed in a spherical workspace are asked for on the cube around it: the arrow
   samples outside the sphere are marked and not drawn (`arrowsWithin`), and field lines start from the
   lattice points inside it (`workspaceSeeds`).
-  Requests are debounced and the newest one wins: an older request still in flight is aborted, and a failed
-  request clears its result so that a stale picture cannot stay on screen.
+  A failed request clears its result so that a stale picture cannot stay on screen. Loading a scene
+  empties the results, and every one of them is asked for again, also where the loaded scene says what
+  the one before said.
+- `state/requests.ts` — when a request is made. A `RequestChannel` carries the requests for one result
+  under one of two policies. `settle`, for editing a design: a request waits 80 ms for the input to stop
+  changing, and a newer one aborts the one in flight. `follow`, for the Control view: a request starts at
+  once, one is in flight at a time and is never aborted by a newer one, only the newest waits behind it,
+  and every result is shown, in order, so the picture keeps up with a ball that is being dragged instead
+  of waiting for it to stop. A `Lane` makes tasks take turns. In the Control view the hold follows on its
+  own, the quick pictures (slice, arrows, the force on the ball) follow in one lane so that they leave the
+  server's time to the hold, the field lines follow on their own and trail, and the probe, the copper
+  figures and the profile are not asked for ([ADR 0009](decisions/0009-control-plant-view.md), C-6).
+- `state/control.ts` — what the plant panel shows of a hold: a row per coil and the totals, as text,
+  with the load of each coil against the current limit.
 - `viewport/` — the 3D scene: Z-up camera with view presets, the workspace's outline (a box, or a sphere as
   three great circles and its rim as the camera sees it, `SphereOutline.tsx`), dimensioned grid, coils as
   translucent annular solids with an arrow for the direction of B at the coil centre, probe marker, and the
   ball to scale with its poles coloured along its moment and an arrow for the net force on it (as long as a
   quarter of the workspace's half-size for a force equal to the weight, capped at three times that). In
   hold mode a dashed purple line with a head at each end marks the direction in which the ball leaves fastest.
+  In the Control view the ball is dragged with the pointer (`useBallDrag.ts`, with the geometry in
+  `drag.ts`): in the plane through it parallel to the slice, or facing the camera when that plane is seen
+  nearly edge-on, kept inside the ball-centre region and on a lattice of 0.1 mm; a drag that starts
+  anywhere else orbits the camera as before.
 - `viz/` — the slice texture and its legend, both driven by the same colour-mapping functions, and the arrow
   grid. `arrows.ts` decides which samples get an arrow and how long it is; the instanced arrows in the
   viewport and the arrow legend are both made from it. Arrows are centred on their samples, point along B,
@@ -250,7 +276,10 @@ same origin.
   with its winding options, its progress with the best layout so far, and its results beside the
   reference, each of which opens as a scene; `JobBanner`, the band under the toolbar while a job runs
   (mode, phase, percent, best so far, cancel) and after it ends; and `WindingPanel`, the winding spec of
-  the scene.
+  the scene. In the Control view the right side is `PlantPanel` alone: the ball's position (`BallMover`,
+  shared with `HoldPanel`), the status of the hold, current, voltage and power per coil with a bar for
+  the current against its limit, the totals, the hottest coil, and the way back to the design. The
+  toolbar's Mode switch enters and leaves; the scene tree stays, for selecting, with its editing off.
 - `viewport/RegionOutlines.tsx` — the ball-centre region and the coil keep-out as dashed outlines, boxes or
   spheres as the workspace is, the keep-out in red while a winding is inside it.
 
@@ -258,11 +287,11 @@ same origin.
 
 | Layer | Where | What |
 |---|---|---|
-| Physics gates G1–G8, G11–G29 | `engine/tests/gates` | Closed forms, an independent kernel, field invariants, multi-coil identities, presets; the field table against the quadrature; the gradient of B, the force and torque on a dipole and on a sphere, the single-coil balance current; hold currents (balance, limits, least power), second derivatives and stiffness, copper power against turn count, hold figures as a regression; maps against the single solve and jump flags against their definition, layout scorecards as a regression; the layout search on planted problems, its layouts against the rules of placement, and its scorecards against the hold map; resistance and power of a wound coil against a hand calculation, the heat model as documented, and the search over winding shapes on planted problems; the guided design on planted problems with a known least volume, and a kept layout against what it must keep |
-| Engine units | `engine/tests/unit` | Poses, coils, the ball, quadrature, grids, basis cache, probe, masks, drive modes, field tables, the field-line tracer on analytic fields and on coils, regions and clearances, hold maps and scorecards, the quick bound on the hold, layouts as variables, the search, the heat model, the wire table and the winding rule, inductance, designs as variables, the parts of the guided design (warm power, drive limits, kept layouts, the volume score, its modes and phases), import isolation |
+| Physics gates G1–G8, G11–G30 | `engine/tests/gates` | Closed forms, an independent kernel, field invariants, multi-coil identities, presets; the field table against the quadrature; the gradient of B, the force and torque on a dipole and on a sphere, the single-coil balance current; hold currents (balance, limits, least power), second derivatives and stiffness, copper power against turn count, hold figures as a regression; maps against the single solve and jump flags against their definition, layout scorecards as a regression; the layout search on planted problems, its layouts against the rules of placement, and its scorecards against the hold map; resistance and power of a wound coil against a hand calculation, the heat model as documented, and the search over winding shapes on planted problems; the guided design on planted problems with a known least volume, and a kept layout against what it must keep; what the coils of a hold draw against a hand calculation, and the hold without the force reserve against the hold with it |
+| Engine units | `engine/tests/unit` | Poses, coils, the ball, quadrature, grids, basis cache, probe, masks, drive modes, field tables, the field-line tracer on analytic fields and on coils, regions and clearances, hold maps and scorecards, the quick bound on the hold, layouts as variables, the search, the heat model, the wire table and the winding rule, inductance, designs as variables, the parts of the guided design (warm power, drive limits, kept layouts, the volume score, its modes and phases), the load of coils at steady currents, import isolation |
 | Golden fixtures | `engine/tests/golden`, `api/tests/test_golden_http.py` | Frozen (scene, points, B) values, checked in the engine and again over HTTP |
 | API contract | `api/tests` | Schema strictness, endpoints, binary frames, forces in the probe and force arrows, the hold solve and copper figures, regions, hold maps, scorecards and their cancellation, the job registry, the layout search as a job with its event stream and cancellation, coil temperatures, the winding spec and the winding options of the search, the guided design as a job in its four modes, the example layouts and designs, cache behaviour, OpenAPI copy up to date |
-| Web units | `web/tests` | Unit conversion and formatting, colour mapping and legend ticks, arrow layout for fields and forces, field-line geometry and counts, frame decoding, scene edits including the ball, hold mode, hold-map pictures, scorecard rows and comparison, score mode, scene files, the settings and words of the layout search, following a job, winding tables and their files, the settings, modes and words of the guided design, the progress banner, applying a design and restoring the scene, store |
+| Web units | `web/tests` | Unit conversion and formatting, colour mapping and legend ticks, arrow layout for fields and forces, field-line geometry and counts, frame decoding, scene edits including the ball, hold mode, hold-map pictures, scorecard rows and comparison, score mode, scene files, the settings and words of the layout search, following a job, winding tables and their files, the settings, modes and words of the guided design, the progress banner, applying a design and restoring the scene, when requests are made (settling, following, taking turns), the Control view (entering and leaving, the rows of the plant panel, the drag of the ball), design files, store |
 | End to end | `web/e2e` | The built UI against the real server in a headless browser |
 
 ## Not implemented
@@ -271,4 +300,6 @@ The force on the ball, the hold solve at one position, maps of the hold with a l
 search over coil layouts, and windings with a steady-state heat limit are the five stages of the work
 [ADR 0003](decisions/0003-ball-hold-problem.md) defines up to a design that can be built; the guided design
 puts the last two behind one question, the smallest coils within a watt budget. Not implemented:
-a temperature against time, voltage-driven electrical models, dynamics and control.
+a temperature against time, voltage-driven electrical models, dynamics and control. The Control view
+shows a design at a ball position that is set by hand; it controls nothing
+([ADR 0009](decisions/0009-control-plant-view.md)).

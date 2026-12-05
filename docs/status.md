@@ -6,8 +6,10 @@ visualisation), and the stages of holding a magnetic ball in the work area, whic
 hold solve at one position, maps of the hold with a layout scorecard, the search for coil layouts, and the
 windings with a heat limit, are done: Stage 5 ends on a design that can be built. On top of them the guided
 design answers one question from the Optimise panel: the smallest coils that hold the ball within a watt
-budget. The workspace in which the ball is held is a box (the default, 4 inches a side) or a sphere. The
-heat model has not been checked against a wound coil. Dynamics and control are not started.
+budget. The workspace in which the ball is held is a box (the default, 4 inches a side) or a sphere. A
+design can be looked at in operation: the Control view shows what each coil and the set of coils draw as
+the ball is moved by hand. The heat model has not been checked against a wound coil. Dynamics and control
+are not started.
 
 ## Ball-hold stages
 
@@ -21,6 +23,7 @@ heat model has not been checked against a wound coil. Dynamics and control are n
 | 5 Windings | Done | A steady-state heat model per coil (copper power against surface, with a film coefficient that is an estimate); coil temperatures in the hold, on maps and in the scorecard, with a flag for holds above the heat limit; a wire table and a rule that winds a coil for the drivers; a peak current for the force reserve; inductance; a winding spec per coil and driver requirements for the set, exportable; the winding shape (bore, build, length) as variables of the layout search. In the engine, the API and the UI ("Winding spec", "Windings" in Optimise, temperatures in the hold panel, maps and score); gates G25–G27; [ADR 0006](decisions/0006-windings-and-heat.md). The design it ends on is below. |
 | Guided design | Done | The coils of least winding volume that hold the ball everywhere within a watt budget (worst-case power in the warm copper), the heat limit and, if given, a current and a voltage limit of the drivers; a limit left open is reported by each design. Four modes from two switches: the layout kept (each coil on its line, with its axis and standoff) or searched, the coils identical or sized per symmetry set; the joint search of places and sizes is named as such. A second kind of job on the same channel, with phases; a progress banner; designs applied to the scene only on request, with the scene before kept. In the engine, the API and the UI ("Optimise", "Smallest coils"); gate G28; [ADR 0007](decisions/0007-guided-design.md). Details below. |
 | Spherical workspace | Done | The workspace as a sphere (centre and radius) beside the box, which stays the default. The ball-centre region and the coil keep-out are spheres; maps, scorecards, the layout search and the guided design sample the sphere on a box lattice drawn in onto the ball, with the same node counts and API limits; the clearance to the keep-out sphere is exact, and searched layouts stand against it. In the engine, the API (a `shape` on the workspace and on the regions; documents without one are boxes) and the UI (shape control, sphere outlines, disc maps); gate G29. Details below. |
+| Control view | Done | A design in operation: with the scene, or a design file, loaded, the toolbar's Mode switch replaces the right-hand panels by the plant panel: current, voltage and power of every coil in the hold at the ball's position, each winding at its steady temperature, and the total current (the sum of the magnitudes) and power of the set. The ball is dragged in the 3D view or stepped; the figures, the slice, the force arrows and the field lines follow it while it moves. The design is not edited, and leaving gives it back. In the engine (`drive_load`), the API (in the hold response) and the UI; gate G30; assumptions P1–P3; [ADR 0009](decisions/0009-control-plant-view.md). Details below. |
 
 ## V0.1 milestones
 
@@ -550,6 +553,60 @@ Known limits:
 - An access opening is a square passage along an axis, also on a sphere.
 - Holding between the positions is not known, as for a box.
 
+## Control view
+
+The model is in [em-model.md](em-model.md) §12, the decisions in
+[ADR 0009](decisions/0009-control-plant-view.md).
+
+### Results
+
+The eight-coil wound design (`examples/designs/eight-coils-wound-design.json`: 5 A continuous, 7.5 A
+peak, +40 K) opened and put in the Control view, the ball at the centre: 14.94 A in all and 42.7 W
+(38.9 W in copper at 20 °C), the largest coil current 4.19 A, the largest voltage 3.95 V. Stepped 5 mm
+down from there: 16.92 A and 58.9 W, the hottest coil 34.5 K above the air of the 40 K allowed. The
+six-coil cube with its placeholder winding at the centre: 7.56 A and 5.82 W, 2.53 A in the top coil; 20 mm
+lower the hold needs 6.46 A in a coil where 5 A is the limit, and the panel says so.
+
+How fast the figures follow, measured against `fluxlab serve` on four cores with the requests of the
+client played by a script, the ball moving all the time on the eight-coil design: a hold alone, 28 a
+second; with the pictures as the view asks for them (the slice, the force arrows and the force on the
+ball taking turns, the field lines on their own), 11 holds a second, 18 of the quick pictures, and a
+field-line picture every 2 s. With every picture asked for at once the hold fell to 2.5 a second, which
+is why they take turns (ADR 0009, C-6). The drawing in a browser with a graphics card has not been
+timed: the automated tests run on software WebGL.
+
+### What is in
+
+| Capability | Result | Evidence |
+|---|---|---|
+| What coils draw | `drive_load`: per coil the resistance, voltage and power of the winding at its steady temperature and at 20 °C; for the set the sum of the current magnitudes, the power and the largest voltage; infinite where a coil has no steady temperature; a disabled coil draws nothing | Gate G30 (by hand for one coil and for the cube's hold), `engine/tests/unit/test_load.py` |
+| The load in the hold response | `warm_resistance_ohm`, `warm_voltage_V`, `warm_power_W` per coil, `total_current_A`, `total_warm_power_W`, `max_warm_voltage_V`; `null` without a steady temperature and without a hold; P1–P3 and the statement in `/api/model` | `api/tests/test_hold.py` |
+| A hold per position, quickly | The hold without the force reserve has the currents of the hold with it, to 1e-12 A; a few tens of milliseconds for eight coils | Gate G30 |
+| Entering and leaving | Mode → Control: the ball is selected (a default ball is added to a scene without one), force arrows and field lines are switched on, the right side is the plant panel, the tools that edit or search are hidden, the scene tree selects only. Mode → Design gives back the scene, the selection and the view as they were; opening a scene or a design file in Control stays in Control | `web/tests/control.test.ts`, `web/e2e/control.spec.ts` |
+| The plant panel | Per coil: current, voltage, power, a bar of the current against its limit, flags for a coil over the current or the heat limit; totals of current and power, the largest current and voltage, the hottest coil; the status of the hold in words, and the figures blank where nothing holds | `web/tests/control.test.ts`, `web/e2e/control.spec.ts` |
+| Moving the ball | Dragged in the 3D view in the plane through it parallel to the slice (facing the camera when that plane is nearly edge-on), kept inside the ball-centre region, on a 0.1 mm lattice; typed and stepped as in the hold panel; a drag elsewhere orbits | `web/tests/control.test.ts` (the geometry), `web/e2e/control.spec.ts` (a drag in the browser) |
+| Following | Requests start at once, one in flight per result, the newest waiting, results in order; the quick pictures take turns; a result that is behind the ball is shown and marked as still computing | `web/tests/requests.test.ts`, `web/e2e/control.spec.ts` |
+| Design files | Scene → Open reads a design file as its scene with its limits and heat model | `web/tests/control.test.ts`, `web/e2e/control.spec.ts` |
+
+Known limits:
+
+- Nothing is controlled. The ball is placed, each position is a hold of its own, and nothing is said of
+  the way between two positions, of the force a move takes or of what keeps the ball in a hold that is
+  not stable (P1).
+- The figures are steady: every winding at the temperature it reaches after minutes in that hold. While
+  the ball is moved the copper is somewhere between, and so are voltage and power (P2). The voltage a
+  change of current takes is not in them (W5).
+- Where several holds take the same power, the one that continues from the position before is shown, and
+  the figures then depend on where the ball came from: on the axis of the eight-coil design 5 mm under
+  the centre, 16.92 A and 58.9 W from the centre against 17.63 A and 58.0 W from the currents the design
+  is saved with (em-model.md §12).
+- The total current is the sum of the coil currents' magnitudes, which is what linear drivers draw. A
+  switching driver draws less from its supply (P3).
+- The field lines trail the ball by a second or two while it is dragged, on four cores.
+- The ball is dragged in one plane at a time; the third coordinate is typed or stepped, or the slice
+  plane is changed.
+- A coil cannot be switched off in the Control view, and limits are those of the design.
+
 ## Gaps to finish V0.1
 
 Field views
@@ -583,8 +640,8 @@ Validation
 
 - G9: cross-check against an axisymmetric FEM solve (FEMM). Not run. (G11, the field table behind field
   lines, G12–G15, gradient and force, G16–G19, the hold solve, G20–G21, maps and the scorecard, G22–G24, the
-  layout search, G25–G27, windings and heat, G28, the guided design, and G29, the spherical workspace, are in
-  place and run in CI.)
+  layout search, G25–G27, windings and heat, G28, the guided design, G29, the spherical workspace, and G30,
+  what the coils of a hold draw, are in place and run in CI.)
 - G10: comparison with a Hall-probe measurement of a wound coil. Not run; until then the accuracy statement
   is about the model, not about a physical coil. The same coil would give the heat model its first
   measurement (G26).

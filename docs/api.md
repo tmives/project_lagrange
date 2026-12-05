@@ -98,7 +98,7 @@ it is 9.80665 m/s² along −Z, reported by `GET /api/model`.
 | Method and path | Purpose |
 |---|---|
 | `GET /api/health` | Versions, kernel name, schema version. |
-| `GET /api/model` | Assumptions A1–A5, the result statement, accuracy target, reduced-accuracy fraction and the accuracy target of the field table behind field lines; the target assumptions F1–F5, the force statement, gravity and the default ball; the hold assumptions H1–H5, the hold statement, the default hold limits and the copper resistivity; the map assumptions M1–M5, the map statement and the default reserve requirement; the winding assumptions W1–W5, the winding statement, the default heat model, the temperature coefficient and density of copper and the gauges of the wire table. As shown in the UI's assumptions dialog. |
+| `GET /api/model` | Assumptions A1–A5, the result statement, accuracy target, reduced-accuracy fraction and the accuracy target of the field table behind field lines; the target assumptions F1–F5, the force statement, gravity and the default ball; the hold assumptions H1–H5, the hold statement, the default hold limits and the copper resistivity; the map assumptions M1–M5, the map statement and the default reserve requirement; the winding assumptions W1–W5, the winding statement, the default heat model, the temperature coefficient and density of copper and the gauges of the wire table; the assumptions P1–P3 and the statement of the Control view (`control_assumptions`, `control_statement`). As shown in the UI's assumptions dialog. |
 | `GET /api/presets` | The available presets and their drive modes. |
 | `GET /api/presets/{id}?drive_mode=` | A preset as a scene document. |
 | `POST /api/scene/validate` | Check a scene; returns it normalised or 422 with the reason. |
@@ -157,19 +157,24 @@ missing one.
 (`null`: the current limit); the hold must be within `max_current_A`, the force reserve is taken within the
 peak. `heat` is the heat model the coil temperatures are worked out with, and can be left out. The scene's enabled coils are used with their polarity; the
 ball's position and `moment_direction` (`null`: free to turn; a vector: B at the ball commanded along it) come
-from the scene's `target`. The scene's currents do not affect the result, except that with
-`near_scene_currents` the solution closer to them is returned where a free ball has two mirror solutions.
-`reserve: false` skips the force reserve, which is most of the time of a solve.
+from the scene's `target`. The scene's currents do not affect the power of the result. With
+`near_scene_currents` they are one of the points the search for a free ball starts from, and of solutions
+with the same power the one closest to them is returned: of the two mirror solutions a free ball always
+has, and of the others a symmetric layout can have ([em-model.md](em-model.md) §12).
+`reserve: false` skips the force reserve, which is most of the time of a solve, and changes nothing else
+in the response. The Control view asks for it at every position of the ball: a few tens of milliseconds a
+solve for eight coils, where the solve with the reserve takes some tenths of a second.
 
 | Key | Meaning |
 |---|---|
 | `status` | `feasible`, `over_current` (balanced, but not within the current limit), `no_balance` or `touches_winding` |
 | `solved` | True for `feasible` and `over_current`: the currents given balance the ball |
-| `coils` | Per coil: `current_A`, `resistance_ohm`, `voltage_V`, `power_W`, `current_density_A_per_m2`, `over_limit`, `temperature_rise_K` (the steady rise above ambient if the hold is kept up; `null` with `over_temperature` true: no steady temperature) and `over_temperature`; `used` is false for a disabled coil, whose figures are `null` |
+| `coils` | Per coil: `current_A`, `resistance_ohm`, `voltage_V`, `power_W`, `current_density_A_per_m2`, `over_limit`, `temperature_rise_K` (the steady rise above ambient if the hold is kept up; `null` with `over_temperature` true: no steady temperature) and `over_temperature`; `warm_resistance_ohm`, `warm_voltage_V` (signed as the current) and `warm_power_W`, the winding at that steady temperature where `resistance_ohm`, `voltage_V` and `power_W` are at 20 °C (`null` where there is no steady temperature); `used` is false for a disabled coil, whose figures are `null` |
 | `max_temperature_rise_K`, `over_temperature`, `heat` | The rise of the hottest coil, whether a coil is above the heat limit, and the heat model used. A hold above the heat limit is still `feasible`: it is held, but not for long |
 | `limit_active` | Feasible only with at least one coil at the limit |
 | `max_current_A`, `least_peak_current_A` | Largest \|current\| of the solution; for `over_current`, the smallest peak current found that still balances the ball |
-| `total_power_W`, `B_T`, `B_mag_T`, `moment_A_m2` | Copper power, and the field and the ball's moment at the hold |
+| `total_power_W`, `B_T`, `B_mag_T`, `moment_A_m2` | Copper power at 20 °C, and the field and the ball's moment at the hold |
+| `total_current_A`, `total_warm_power_W`, `max_warm_voltage_V` | What the set of coils draws once every winding has settled: the sum of the magnitudes of the currents, the copper power, and the largest voltage across a winding. The last two are `null` if a coil has no steady temperature |
 | `net_force_N`, `net_force_per_weight` | The residual of the balance |
 | `stiffness` | `matrix_N_per_m`, `eigenvalues_N_per_m` (ascending; negative is unstable), `eigenvectors` (rows), `trace_N_per_m`, `unstable_count`, `unstable_direction`, `time_constant_ms` |
 | `authority` | Net force per ampere of each coil, `direct_N_per_A` (moment kept as it is) and `turning_N_per_A` (ball following the field), keyed by coil id, with their singular values and directions |
@@ -177,7 +182,7 @@ from the scene's `target`. The scene's currents do not affect the result, except
 | `compute` | `elapsed_ms` and the number of starting points the free search refined |
 
 When there is no solution (`no_balance`, `touches_winding`) every current and derived figure is `null`. The
-model behind these numbers is in [em-model.md](em-model.md) §7.
+model behind these numbers is in [em-model.md](em-model.md) §7, that of the warm figures and the totals in §12.
 
 ### Workspace regions
 
