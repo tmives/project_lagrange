@@ -3,9 +3,11 @@
     uv run python engine/scripts/layout_study.py --coils 8 --symmetry rot4 --out study/8-rot4.json
     uv run python engine/scripts/layout_study.py --coils 6 --symmetry rot4 --on-axis 2
     uv run python engine/scripts/layout_study.py --coils 8 --start study/8-rot4.json   # refine without symmetry
+    uv run python engine/scripts/layout_study.py --coils 6 --symmetry rot4 --on-axis 2 --workspace sphere
 
-The default workspace (4 in cube), ball (12.7 mm N42, free to turn) and
-placeholder winding are used. The layouts found are printed with their
+The default workspace (4 in cube, or with `--workspace sphere` the sphere
+of that diameter), ball (12.7 mm N42, free to turn) and placeholder
+winding are used. The layouts found are printed with their
 scorecards, and written to `--out` as JSON with the settings they were
 scored with, each layout also as a scene document that the app opens.
 """
@@ -30,6 +32,7 @@ from fluxlab_engine import (
     Scorecard,
     SearchProgress,
     SearchSettings,
+    Sphere,
     Winding,
     Workspace,
     design_key,
@@ -77,11 +80,22 @@ def coil_summary(coil: CircularCoil) -> dict:
     return {"name": coil.name, "position_m": coil.pose.position.tolist(), "axis": coil.axis.tolist()}
 
 
+#: The workspaces a study can be run on: the default 4 in cube, and the sphere inside it.
+WORKSPACES = {"box": Workspace.cube, "sphere": Workspace.sphere}
+
+
+def workspace_document(workspace: Workspace) -> dict:
+    volume = workspace.volume
+    if isinstance(volume, Sphere):
+        return {"shape": "sphere", "center_m": volume.center.tolist(), "radius_m": volume.radius}
+    return {"shape": "box", "bounds_m": [volume.lower.tolist(), volume.upper.tolist()]}
+
+
 def scene_document(coils, workspace: Workspace, target: MagneticSphere) -> dict:
     """The layout as a scene document of schema version 1, as the app saves and opens it."""
     return {
         "schema_version": 1,
-        "workspace": {"bounds_m": [workspace.lower.tolist(), workspace.upper.tolist()],
+        "workspace": {**workspace_document(workspace),
                       "grid_spacing_m": workspace.grid_spacing, "ball_clearance_m": workspace.ball_clearance,
                       "coil_keepout_m": workspace.coil_keepout},
         "coils": [{
@@ -110,6 +124,8 @@ def coils_of(document: dict, winding: Winding) -> tuple[CircularCoil, ...]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--coils", type=int, required=True)
+    parser.add_argument("--workspace", choices=sorted(WORKSPACES), default="box",
+                        help="the default 4 in cube, or the sphere of that diameter")
     parser.add_argument("--symmetry", default="none")
     parser.add_argument("--on-axis", type=int, default=0)
     parser.add_argument("--opening", action="append", default=[], metavar="FACE:WIDTH_MM",
@@ -132,7 +148,7 @@ def main() -> None:
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
 
-    workspace = Workspace.cube()
+    workspace = WORKSPACES[args.workspace]()
     target = MagneticSphere("Ball", workspace.center)
     winding = Winding()
     islands, population, generations, polish = EFFORT[args.effort]

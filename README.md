@@ -11,7 +11,8 @@ circular air-core coils in 3D, the force that field puts on a magnetic ball and 
 balance the ball at a position, with numbers that can be checked.
 
 - Place coils (inner and outer diameter, length, turns, current, polarity, position, axis) around a
-  workspace, 4 in (101.6 mm) cubic by default.
+  workspace, 4 in (101.6 mm) cubic by default. The workspace can also be a sphere, a centre and a radius:
+  the maps, the score and the searches then hold the ball in that sphere.
 - See |B| on a slice plane, the direction of B as arrows on that plane or through the workspace, and field
   lines in 3D coloured by |B|. Read B at a probe point with each coil's contribution, and compare a coil's
   on-axis field with its closed-form solution.
@@ -69,7 +70,9 @@ A hold is such a balance point with the least copper power found. It is not stab
 the time constant with which the ball leaves it when nothing corrects the currents.
 
 A map or a scorecard is that hold at the positions of a lattice and nowhere between them. A layout that
-does not hold the ball everywhere within the current limit is still scored, and flagged.
+does not hold the ball everywhere within the current limit is still scored, and flagged. The positions
+fill the region the ball's centre may occupy, a box or a sphere as the workspace is; scores of the two
+shapes are over different positions and are not compared with each other.
 
 A layout search finds good layouts, not the best one, and judges them at the positions of its lattice: its
 results come with a check on a finer lattice, which can read much worse.
@@ -120,6 +123,12 @@ other quantities colour the same positions by value. Click a cell to put the bal
 box is the region the ball's centre may occupy and the dashed amber box the coil keep-out; their margins
 are in the workspace's properties.
 
+To hold the ball in a sphere instead, select the workspace in the scene tree and set "Shape" to "Sphere".
+The box becomes the largest sphere inside it (⌀ 101.6 mm for the default), with a centre and a radius to
+edit; "Box" turns it back into the cube around it. The workspace, the region of the ball's centre and the
+keep-out are then drawn as spheres, a map of the hold is a disc, and the score and the searches sample
+the sphere. The presets keep their coils where they stand around the box.
+
 ### Score a layout and move coils
 
 1. Load "Six-coil cube" and press "Score layout" in the toolbar. A ball is added if the scene has none.
@@ -138,7 +147,12 @@ are in the workspace's properties.
 
 "Positions" sets the lattice: 3 × 3 × 3 answers in a few seconds and is enough to see the direction of a
 change; 5 × 5 × 5 is the default. The worst case is set by a few positions at the faces of the region and
-changes with the lattice, so compare layouts on the same one. The coloured dots in the 3D view are the
+changes with the lattice, so compare layouts on the same one.
+
+In a spherical workspace the same number of positions fills the sphere, the outer ones on its surface.
+The six-coil cube then reads 48.9 W worst case and holds 120 of 125 positions: the corners and edges of
+the box, where it holds worst, are not asked for. Scores of a sphere and of a box are over different
+positions; compare layouts within one shape. The coloured dots in the 3D view are the
 scored positions; click one to put the ball there.
 
 ### Find the smallest coils (guided design)
@@ -298,7 +312,7 @@ print(probe(scene.coils, [[0.0, 0.0, 0.0]]).B)  # tesla
 | `engine/` | `fluxlab_engine`: the physics. NumPy, SciPy and Magpylib; no web code, no I/O. |
 | `api/` | `fluxlab_api`: FastAPI service and the `fluxlab` command. No physics. |
 | `web/` | React + React Three Fiber client. Renders results; computes no physics. |
-| `docs/` | [Architecture](docs/architecture.md), [EM model and validation](docs/em-model.md), [API](docs/api.md), decisions ([foundation](docs/decisions/0001-v0.1-foundation.md), [field lines](docs/decisions/0002-field-lines.md), [holding a magnetic ball](docs/decisions/0003-ball-hold-problem.md), [maps and the layout scorecard](docs/decisions/0004-maps-and-scorecard.md), [the layout search, jobs and scene files](docs/decisions/0005-layout-search.md), [windings, the heat limit and the winding spec](docs/decisions/0006-windings-and-heat.md), [the guided design](docs/decisions/0007-guided-design.md)), [validation report](docs/validation/report.md), [status and gaps](docs/status.md). |
+| `docs/` | [Architecture](docs/architecture.md), [EM model and validation](docs/em-model.md), [API](docs/api.md), decisions ([foundation](docs/decisions/0001-v0.1-foundation.md), [field lines](docs/decisions/0002-field-lines.md), [holding a magnetic ball](docs/decisions/0003-ball-hold-problem.md), [maps and the layout scorecard](docs/decisions/0004-maps-and-scorecard.md), [the layout search, jobs and scene files](docs/decisions/0005-layout-search.md), [windings, the heat limit and the winding spec](docs/decisions/0006-windings-and-heat.md), [the guided design](docs/decisions/0007-guided-design.md), [the spherical workspace](docs/decisions/0008-spherical-workspace.md)), [validation report](docs/validation/report.md), [status and gaps](docs/status.md). |
 | `tools/` | Type generation for the web client. |
 | `examples/` | Engine usage from a script; `examples/layouts/`, layouts found by the search, as scene files; `examples/designs/`, the winding tables and design files of the wound designs. |
 
@@ -311,7 +325,8 @@ The work after it is holding a neodymium ball in the work area, in the stages
 the ball, the coil currents that balance it at one position, maps of that hold over the work area with
 a scorecard per layout, the search for coil layouts, and the windings: a heat limit, turns and wire for the
 drivers, and the search over the winding shape. On top of them the guided design finds the smallest coils
-within a watt budget. The heat model has not been checked against a wound coil.
+within a watt budget. The workspace all of this holds the ball in is a box or a sphere. The heat model has
+not been checked against a wound coil.
 
 ## Licence
 

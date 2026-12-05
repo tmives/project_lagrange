@@ -300,17 +300,31 @@ The hold solve of §7 with the ball's centre at every node of a lattice, and the
 
 | # | Assumption | When it breaks |
 |---|---|---|
-| M1 | A map is the hold solve at the nodes of a lattice of ball-centre positions, and a scorecard is the worst and the median over those nodes. Nothing is interpolated between them | A worse position between nodes. The hold changes fastest near the faces of the region; a finer lattice shows whether a figure has settled |
-| M2 | The ball-centre region is the workspace shrunk by the ball's radius plus a clearance (3 mm unless set); the coil keep-out is the workspace grown by a margin (5 mm unless set). Both are boxes aligned with the axes | A workspace of another shape. A winding inside the keep-out is reported, not prevented |
+| M1 | A map is the hold solve at the nodes of a lattice of ball-centre positions, and a scorecard is the worst and the median over those nodes. Nothing is interpolated between them | A worse position between nodes. The hold changes fastest near the boundary of the region; a finer lattice shows whether a figure has settled |
+| M2 | The ball-centre region is the workspace shrunk by the ball's radius plus a clearance (3 mm unless set); the coil keep-out is the workspace grown by a margin (5 mm unless set). Both have the workspace's shape: boxes aligned with the axes, or spheres about its centre. In a sphere the nodes are those of a box lattice drawn in onto the ball, the outer ones on its surface, so they are not evenly spaced: between about half and 1.3 times the spacing along the axes | A workspace of another shape. A winding inside the keep-out is reported, not prevented. A figure from a spherical region and one from a box are over different positions; compare layouts within one workspace |
 | M3 | A position where the ball balances only above the current limit counts as not held. Its power is the least found with the limit ignored and its peak current the least found that balances, so that a layout which misses the limit can still be ranked | Reading the worst-case power of a flagged layout as achievable: it is not, at that limit |
 | M4 | A jump is flagged between two neighbouring nodes when the hold of neither is carried to the other, in four steps that can each be retraced, onto a hold as good as the best found there. Only a ball that is free to turn has more than one branch | A branch that ends and another that begins within one step are taken for one, so the flags are a lower bound: on the 5 × 5 × 5 lattice of the six-coil cube 136 of the 152 jumps found in 0.26 mm steps. A branch change and its return between two nodes is not seen. For a few pairs the outcome depends on rounding |
 | M5 | On a map the force reserve is evaluated on 6 directions (the axes) unless more are asked for, and a scorecard may evaluate it on a subset of its nodes. Fewer directions never give a lower figure than more | The least reserve of a layout is somewhat lower than the scorecard's: check the worst positions in the hold panel, which uses 26 directions |
 
 ### Regions
 
-The workspace box carries two margins. The **ball-centre region** is the workspace shrunk on every face by the ball's radius plus the ball clearance: where the ball's centre may be with the whole ball inside the workspace and the clearance to spare. For the 101.6 mm workspace, the 12.7 mm ball and the default 3 mm it is ±41.45 mm. The **coil keep-out** is the workspace grown by the keep-out margin, ±55.8 mm with the default 5 mm; no winding should enter it. The distance from a winding to the keep-out (`keepout_clearance`) is the least distance between the box and the winding's surface, found on a sample of the surface refined around its closest point; it is negative by the depth of the deepest point of a winding that is inside. The windings of the six-coil cube and of the eight corner coils stand exactly at the default keep-out. A winding inside the keep-out is reported and flags the scorecard; the scene stays valid, since the Helmholtz presets put their windings there on purpose.
+The workspace is a box aligned with the axes (the default, 4 inches a side) or a sphere, and carries two margins ([ADR 0008](decisions/0008-spherical-workspace.md)). The **ball-centre region** is the workspace shrunk all round by the ball's radius plus the ball clearance: where the ball's centre may be with the whole ball inside the workspace and the clearance to spare. For the 101.6 mm box, the 12.7 mm ball and the default 3 mm it is ±41.45 mm; for the sphere of that diameter it is a sphere of radius 41.45 mm. The **coil keep-out** is the workspace grown by the keep-out margin, ±55.8 mm or a radius of 55.8 mm with the default 5 mm; no winding should enter it. Both regions have the workspace's shape and its centre.
 
-Maps sample the ball-centre region on a lattice of nodes that includes its faces, edges and corners: n × n × n nodes for a scorecard, or the nodes of the region's cut by a plane normal to a world axis for a slice map.
+The distance from a winding to the keep-out (`keepout_clearance`) is negative by the depth of the deepest point of a winding that is inside. To a box it is the least distance between the box and the winding's surface, found on a sample of the surface refined around its closest point. To a sphere it is exact: the distance from the sphere's centre to the winding, a hollow cylinder, less the sphere's radius. The windings of the six-coil cube and of the eight corner coils stand exactly at the default keep-out of a box. Around a sphere the presets stand where they would around the box of its size, clear of the keep-out sphere: the cube's coils by 7.55 mm, measured from the rim of the bore, toward which the sphere bulges, and the corner coils by 25.4 mm. A winding inside the keep-out is reported and flags the scorecard; the scene stays valid, since the Helmholtz presets put their windings there on purpose.
+
+Maps sample the ball-centre region on a lattice of nodes that includes its boundary: n × n × n nodes for a scorecard, or the nodes of the region's cut by a plane normal to a world axis for a slice map. In a box the nodes are evenly spaced from face to face, so the lattice includes the faces, edges and corners.
+
+**The lattice of a sphere.** In a sphere the nodes are those of the box lattice on the cube [−1, 1]³, each moved by
+
+q ↦ R · s · t / ‖t‖, with s = max \|q_i\| and t_i = tan(π/4 · q_i / s),
+
+and the centre staying where it is (`cube_to_ball`, `SphereGrid`). The surface of every cube about the centre goes onto a sphere of radius sR, by the equiangular map of cubed-sphere grids, which spreads the nodes of a face more evenly than a radial projection does (the spacing on a shell varies by a factor of 1.4, against 2). What follows from it:
+
+- The outer nodes, 6n² − 12n + 8 of n³, are on the surface of the region: 98 of 125, as in a box. With equal counts the others are on evenly spaced shells, and with odd counts the centre is a node.
+- Neighbouring nodes on the axes through the centre are R/((n − 1)/2) apart, the step a box of side 2R would have; elsewhere they are between 0.56 and 1.26 of that apart.
+- The lattice has the symmetries of the cube, and the same indices as the box lattice: a node has the neighbours, the layer and the place in the arrays that it has in a box. The maps, the jumps, the reserve at every second node and the symmetry of a searched layout (§9) work on it unchanged.
+- The cut of a spherical region by a plane is a disc, sampled by the same map in two dimensions: the outer nodes on its rim. The cut through the centre is the middle layer of the volume lattice; a cut elsewhere is a lattice of its own.
+- Only the centre and the nodes on the axes through it are also nodes of the box lattice of the same counts. Gate G29 checks that those hold exactly as they do in the box.
 
 ### Maps
 
@@ -367,6 +381,25 @@ The eight coils are the bench coil on the eight diagonals of the workspace, each
 
 The cube's worst node is on a lower side edge of the region, next to two windings, and the power is steep there: the validation report follows it along a line through that node, where the last 2 mm before the face take it from 2 W to 128 W. The worst case of the same coils is 32 W on the ±40 mm lattice of gate G19 and 76.9 W on 3 × 3 × 3 nodes over the region. A scorecard is therefore a statement about its lattice and its ball clearance, and two layouts are compared on the same ones.
 
+**In a spherical workspace.** The same two layouts, coil for coil where they stand around the box, scored on the sphere of 101.6 mm diameter with the same settings (gate G29):
+
+| | Six-coil cube | | Eight coils on the corners | |
+|---|---|---|---|---|
+| Held within 5 A | 120 of 125 | | 100 of 125 | |
+| Of those, with a coil at the limit | 12 | | 36 | |
+| Balance only above 5 A | 5 | | 25 | |
+| | worst | median | worst | median |
+| Copper power [W] | 48.93 | 9.285 | 75.27 | 37.61 |
+| Peak current [A] | 7.593 | 2.813 | 5.338 | 4.969 |
+| Fall-away time constant [ms] | 14.20 | 33.89 | 26.23 | 31.48 |
+| \|B\| at the ball [mT] | 0.5 | 1.369 | 0.5 | 0.7953 |
+| Force reserve [× weight] | 0.696 | 1.53 | 0.393 | 0.52 |
+| Held nodes short of 0.5 × weight | 0 of 27 | | 4 of 11 | |
+| Jump pairs, about | 100 of 300 | | 98 of 300 | |
+| Flags | `over_current` | | `over_current`, `reserve_short` | |
+
+The cube's worst case is 38 % of what it is in the box. The box's worst nodes are on its lower edges, next to two windings, and a sphere has none: four of the cube's five positions over the limit are on the lower half of the sphere's surface and need 7.6 A, the fifth is on the vertical axis and needs 5.1 A. On 7 × 7 × 7 nodes the cube holds 327 of 343 in the sphere at a worst case of 54.7 W, and 295 of 343 in the box at 296 W. The corner coils gain less, since the corners are what they face: their 25 positions over the limit need 5.1 to 5.3 A. On worst-case power the corner coils rank ahead of the cube in the box and behind it in the sphere. The two tables are over different positions (M2); what they compare is the same hardware asked for two different volumes.
+
 ## 9. Searching for a layout
 
 Where to put the coils and how to turn them, so that the scorecard of §8 is as good as it can be: Stage 4 of [ADR 0003](decisions/0003-ball-hold-problem.md), decided in [ADR 0005](decisions/0005-layout-search.md). Code: `fluxlab_engine.analysis.layout` (a layout as variables), `fluxlab_engine.analysis.quickhold` (a quick bound on the hold), `fluxlab_engine.analysis.optimise` (the search).
@@ -378,7 +411,7 @@ Where to put the coils and how to turn them, so that the scorecard of §8 is as 
 | L1 | A search finds good layouts, not the best one. It tries layouts at random from several starts (differential evolution), refines the best that differ from each other, and stops after the effort it was given | Reading a result as a proof that nothing better exists. Another seed, more effort or another start can find a better layout; a search that starts from a layout returns nothing worse than it |
 | L2 | While it runs, a search ranks layouts by a bound on the hold that is quick to compute. A position the bound counts as held is held, at no more than the power it gives. The layouts a search returns are scored with the hold map itself, as a scene's layout score is | The bound misses holds at the current limit, so the best-so-far figures shown during a search can be worse than the final ones, and the search may pass over a layout that holds |
 | L3 | A layout is judged at the nodes of the search's lattice (5 × 5 × 5 unless set), and a search arranges the coils so that those nodes are cheap to hold | Positions between the nodes, which a searched layout serves worse than its scorecard says, more so than a layout placed by hand. Every result is checked on a finer lattice; read both |
-| L4 | The rules of placement are: no winding inside the coil keep-out, none in an access opening (a square passage from the middle of a face outward, which a coil may surround), and a least gap between windings. Every layout tried keeps the first two by the way it is built; the gap is measured to about 0.1 mm while searching | Anything else a build needs: supports, leads, an outer envelope, a way to reach between coils |
+| L4 | The rules of placement are: no winding inside the coil keep-out, none in an access opening (a square passage from the middle of a face outward, which a coil may surround; on a sphere, from where the passage's corners meet it), and a least gap between windings. Every layout tried keeps the first two by the way it is built; the gap is measured to about 0.1 mm while searching | Anything else a build needs: supports, leads, an outer envelope, a way to reach between coils |
 | L5 | The windings are given: identical copies of one, or those of the scene's coils. With a symmetry, the coils are placed as its images of each other, and a coil's axis leans at most a set angle (60° unless set) from the direction to the workspace centre. The force reserve is asked for on 6 directions at every second node | A better layout without the symmetry or with other windings: refine a result with the symmetry off, and see the winding search for the coil itself |
 
 ### What is asked for
@@ -393,7 +426,9 @@ and within each group by the worst-case power of §8. Within the third group tha
 
 ### A layout as variables
 
-Each coil has five variables: the direction from the workspace centre to the coil's centre (azimuth about the vertical, and the cosine of the angle from it), the tilt of its axis away from that direction (two angles; zero is a coil facing the centre), and its standoff, the gap between its winding and the coil keep-out, from zero to a largest value (60 mm unless set). The coil's distance from the centre follows from these: it sits on its ray as close to the centre as its standoff and the access openings allow, found by bisection on the clearance of the winding to the keep-out box and to the opening passages. So every set of values is a layout with all windings outside the keep-out and the openings.
+Each coil has five variables: the direction from the workspace centre to the coil's centre (azimuth about the vertical, and the cosine of the angle from it), the tilt of its axis away from that direction (two angles; zero is a coil facing the centre), and its standoff, the gap between its winding and the coil keep-out, from zero to a largest value (60 mm unless set). The coil's distance from the centre follows from these: it sits on its ray as close to the centre as its standoff and the access openings allow, found by bisection on the clearance of the winding to the keep-out and to the opening passages. So every set of values is a layout with all windings outside the keep-out and the openings.
+
+Around a spherical workspace the keep-out is a sphere and the clearance to it is the exact one of §8; the variables, their ranges and the symmetries are the same. A coil with no standoff that faces the centre touches the keep-out sphere with the rim of its bore, so it stands closer to the centre than the same coil at the keep-out of the box around the sphere. An opening is a square passage of side w along an axis, as on a box; it starts where its four corners meet the workspace, √(R² − w²/2) from the centre.
 
 With a symmetry the coils come in sets that it maps onto each other, and one coil of each set has the variables:
 
@@ -406,7 +441,7 @@ With a symmetry the coils come in sets that it maps onto each other, and one coi
 | Third of a turn | threes | 0, 1 or 2 | — (6 coils: 10) | 125 |
 | Quarter turn | fours | 0, 1 or 2 | 10 | 35 |
 
-A coil on the vertical has one variable, its standoff. A layout with a symmetry that maps the lattice onto itself holds the ball at a position exactly as it does at the images of that position (the ball turned accordingly), so one position of each set of images is solved; a third of a turn does not map a cubic lattice onto itself.
+A coil on the vertical has one variable, its standoff. A layout with a symmetry that maps the lattice onto itself holds the ball at a position exactly as it does at the images of that position (the ball turned accordingly), so one position of each set of images is solved; a third of a turn does not map a cubic lattice onto itself. The lattice of a sphere has the symmetries of the cubic one (§8), so the table holds for it as it stands.
 
 The gap between two windings is the one rule the variables do not enforce. While searching it is measured by sampling the surface of each winding against the other, to about 0.1 mm; layouts that are returned are placed and measured with the exact clearances of §8.
 
@@ -837,7 +872,7 @@ Read with care:
 
 ## 12. Validation strategy
 
-Validation is gated: a later gate is not trusted until earlier gates pass. Gates G1–G8 and G11–G28 are the tests in `engine/tests/gates` and run in CI on every change. The "Measured" column is from the first validated run; the [validation report](validation/report.md) has the current numbers.
+Validation is gated: a later gate is not trusted until earlier gates pass. Gates G1–G8 and G11–G29 are the tests in `engine/tests/gates` and run in CI on every change. The "Measured" column is from the first validated run; the [validation report](validation/report.md) has the current numbers.
 
 | Gate | What | Reference | Tolerance (relative) | Measured |
 |---|---|---|---|---|
@@ -869,6 +904,7 @@ Validation is gated: a later gate is not trusted until earlier gates pass. Gates
 | G26 | Heat model (§10) | The documented balance, by hand: the placeholder coil at 5 A (0.025133 m², +48.26 K, 73.3 °C, 14.556 W warm); its continuous power, 10.25 W (the 10 W of ADR 0003), 4.614 A; every node of a map against the formula, and heat made = heat lost in the warm coil; in coils wound by the rule no hold within the current limit is above the heat limit, in the placeholder winding some are. **Not yet a measurement:** gains the rise of a wound coil at a known current when there is one | 0.01 K; 1e-4; 1e-12; exact | pass |
 | G27 | Search over winding shapes (§10) | One coil above the ball, its length and standoff the variables, wound by the rule with wire of any diameter. Close ball: the length of least power, by a scan with the hold map. Far ball: the shortest coil that holds within the heat limit, by a scan; it holds at the current limit and at the heat limit. A returned design saved as a scene has the same scorecard from the hold map, and its spec is within the heat limit | Length 4 mm (close), −1.0/+1.5 mm (far); power 3e-3 and 1.2e-2; scorecard 1e-9 | pass |
 | G28 | Guided design: least winding volume (§11) | One coil above the ball, kept on its line, its length the variable and wire of any diameter, so the least volume is the shortest coil that meets everything and a scan of the length with the hold map gives it. Heat decides (ball 55 mm below the keep-out, 5 A drivers); a watt budget of 3.5 W decides (ball 35 mm below); a budget no length meets (3.0 W, the least is 3.08 W) returns the design of least power, labelled over budget; with the current open, at 12 V and at 6 V, the same length and a design that takes the voltage at the current it names. The six-coil cube sized per symmetry set: lines, axes and standoffs kept, and the heat limit and the budget met by the hold map of the returned coils alone | Length 1 to 2.5 mm (the scan's step and whole turns); power 0.3 %; voltage 1 %; scorecard counts exact | pass |
+| G29 | Spherical workspace (§8, §9) | The lattice of a sphere: no node outside the region, the outer ones on its surface, the symmetries of the cube. A 7 × 7 map on the disc through the centre against the single hold solve at each node; the nodes shared with the box lattice against the box's map. The scorecards of the six-coil cube and of the eight corner coils on 5 × 5 × 5 nodes of the sphere, as a regression, and the cube's worst case below 0.4 of its worst case in the box. The closed-form clearance to the keep-out sphere against a dense sample of the winding's surface; layouts of random variables in six symmetries with two openings; a coil with no standoff touching the keep-out; the start of an opening; the layouts of a short search | Nodes 1e-12 of the radius; status exact and power 1e-6 against the single solve; scorecard figures 0.2 %, the reserve 0.01 × weight; clearance never above the sampled one and within 0.5 mm of it; a placed coil at its standoff to 0.1 µm with exact placement and 0.2 mm as the search samples it | pass |
 
 Additional practice:
 
@@ -885,7 +921,7 @@ A displayed force is "the magnetic force of those coils on the ball, modelled as
 
 A hold result is "the set of steady coil currents that balances the ball at its position: zero net force, the field at the ball at or above the floor, every current within the limit, and the least copper power found among such currents. Where the currents exceed the limit or no balance exists, that is stated instead." It is a balance point, not a stable one: the unstable direction and the time constant say how fast the ball leaves it without feedback (§7).
 
-A map is "the hold solve at each node of a lattice of ball-centre positions, each with the limits of the hold panel"; a scorecard is "the worst and the median over the nodes of the ball-centre region. A position that balances only above the current limit is not held; it enters the power with the least power found ignoring the limit and the peak current with the least peak found. Positions between nodes are not checked" (§8).
+A map is "the hold solve at each node of a lattice of ball-centre positions, each with the limits of the hold panel"; a scorecard is "the worst and the median over the nodes of the ball-centre region, a box or a sphere as the workspace is. A position that balances only above the current limit is not held; it enters the power with the least power found ignoring the limit and the peak current with the least peak found. Positions between nodes are not checked" (§8).
 
 A layout search returns "layouts that keep the rules of placement, ordered first by what they meet (the ball held at every node within the limits, and with the force reserve), then by worst-case power, each with the scorecard its scene gets. It does not show that no better layout exists, and its figures are for the lattice it searched on: the check on the finer lattice says how much they depend on it" (§9).
 

@@ -56,7 +56,10 @@ the physics is in [em-model.md](em-model.md); the wire format is in
 
 ## Engine
 
-- `model/` — immutable dataclasses. A coil is a pose, a rectangular winding section (inner radius, outer
+- `model/` — immutable dataclasses. `volume.py` has the two shapes a workspace can have, a box aligned with
+  the axes and a sphere, each with its extent, its distance to a point and the volume grown or shrunk by a
+  margin; a `Workspace` is one of them with its grid spacing and two margins
+  ([ADR 0008](decisions/0008-spherical-workspace.md)). A coil is a pose, a rectangular winding section (inner radius, outer
   radius, length), turns, current, polarity and an enabled flag. `discretize.py` turns a section into
   Gauss–Legendre filament loops, with the order chosen per evaluation point and per winding dimension.
   `target.py` is the ball: a uniformly magnetised sphere with its diameter, remanence or measured moment,
@@ -69,7 +72,8 @@ the physics is in [em-model.md](em-model.md); the wire format is in
   over the same quadrature, one step tighter, behind the same protocol. `hessian.py` gives the second derivatives of B from
   differences of that gradient, for the stiffness of a held ball. `tabulated.py` holds an interpolated
   table of each winding shape's field, for field lines only.
-- `analysis/` — what views are made of: plane grids and box lattices, validity masks, probes with per-coil
+- `analysis/` — what views are made of: plane grids and box lattices, the lattice of a sphere (`SphereGrid`:
+  a box lattice drawn in onto the ball, with the box lattice's indices), validity masks, probes with per-coil
   breakdown, the on-axis profile with its closed-form comparison, the basis cache, the field-line
   tracer with its start points, and `force.py`: force and torque on the ball anywhere, with the weight, each
   coil's share, and the per-ampere field and force matrix of a fixed moment (`actuation`). `copper.py` gives
@@ -77,14 +81,15 @@ the physics is in [em-model.md](em-model.md); the wire format is in
   at a position within a current limit and a field floor at the least copper power, for a free or a commanded
   ball, and reports the stiffness, the unstable direction and its time constant, the force per ampere and
   the force reserve ([em-model.md](em-model.md) §7). `region.py` derives the ball-centre region and the coil
-  keep-out from the workspace and its two margins, lays node lattices in the region, and measures the
-  distance from a winding to a box and between two windings. `holdmap.py` solves the hold at every node of
+  keep-out from the workspace and its two margins, each in the workspace's shape, lays node lattices in the
+  region (a `Lattice`: `NodeGrid` in a box, `SphereGrid` in a sphere), and measures the distance from a
+  winding to a box (sampled), to a sphere (closed form) and between two windings. `holdmap.py` solves the hold at every node of
   such a lattice, each node continued from a solved neighbour, flags the pairs of neighbours between which
   the best hold changes solution branch, and reduces the map to a `Scorecard`: worst and median figures,
   counts, flags and the key layouts are ranked by ([em-model.md](em-model.md) §8). It takes a `should_stop`
   callback, checked between nodes. `layout.py` describes a layout of coils around a workspace as a vector
   of variables (direction, tilt and standoff of each coil, with an optional symmetry and access openings),
-  every value of which is a placement outside the keep-out and the openings. `quickhold.py` bounds the hold
+  every value of which is a placement outside the keep-out, a box or a sphere, and the openings. `quickhold.py` bounds the hold
   at all positions of a layout at once, from the safe side. `optimise.py` searches the variables with
   differential evolution from several starts and Powell's method, ranking with the bound, and returns
   distinct layouts with their scorecards from `holdmap.py` ([em-model.md](em-model.md) §9). It reports
@@ -200,12 +205,16 @@ same origin.
   current. The solve is keyed on everything but the currents, so writing them back does not start another.
   A slice map of the hold is requested when the slice shows a hold quantity, and the layout's scorecard
   while score mode is on. Both are keyed on the layout: coil geometry, polarity and enable, the ball without
-  its position, the workspace with its margins, and the limits. Editing a coil therefore starts a new
+  its position, the workspace with its shape and margins, and the limits. Editing a coil therefore starts a new
   score, and writing solved currents or moving the ball does not. The regions are fetched when the
   workspace, the ball's size or a coil's geometry changes.
+  Arrows and field lines placed in a spherical workspace are asked for on the cube around it: the arrow
+  samples outside the sphere are marked and not drawn (`arrowsWithin`), and field lines start from the
+  lattice points inside it (`workspaceSeeds`).
   Requests are debounced and the newest one wins: an older request still in flight is aborted, and a failed
   request clears its result so that a stale picture cannot stay on screen.
-- `viewport/` — the 3D scene: Z-up camera with view presets, workspace box, dimensioned grid, coils as
+- `viewport/` — the 3D scene: Z-up camera with view presets, the workspace's outline (a box, or a sphere as
+  three great circles and its rim as the camera sees it, `SphereOutline.tsx`), dimensioned grid, coils as
   translucent annular solids with an arrow for the direction of B at the coil centre, probe marker, and the
   ball to scale with its poles coloured along its moment and an arrow for the net force on it (as long as a
   quarter of the workspace's half-size for a force equal to the weight, capped at three times that). In
@@ -220,8 +229,9 @@ same origin.
   no arrow where the ball would touch a winding or has no defined direction, and the legend counts both.
 - `viz/holdmap.ts` turns a hold-map frame into a picture, one cell per node: a class colour (held, held at
   the limit, over the limit, no balance, touching a winding) or a value on a colour scale, with nodes over
-  the limit hatched and jumps dotted; and into the counts the legend shows. `HoldMapLayer.tsx` draws the
-  picture on the slice plane and the scored positions as dots; a click on either moves the ball to that
+  the limit hatched and jumps dotted; and into the counts the legend shows. `mapCells` places the picture: one four-sided cell per node, built from the nodes' positions, so the
+  cut of a box is a rectangle of cells and the cut of a sphere a disc of bent ones. `HoldMapLayer.tsx`
+  draws the cells on the slice plane and the scored positions as dots; a click on either moves the ball to that
   node. `state/score.ts` turns a scorecard into the rows, flags and words of the score panel and compares two.
 - `viz/fieldlines.ts` turns the polylines of a field-line result into what is drawn and what the legend
   says: segments coloured per vertex by |B| (on the heatmap's scale while the slice is shown, otherwise on
@@ -241,14 +251,14 @@ same origin.
   reference, each of which opens as a scene; `JobBanner`, the band under the toolbar while a job runs
   (mode, phase, percent, best so far, cancel) and after it ends; and `WindingPanel`, the winding spec of
   the scene.
-- `viewport/RegionBoxes.tsx` — the ball-centre region and the coil keep-out as dashed boxes, the keep-out in
-  red while a winding is inside it.
+- `viewport/RegionOutlines.tsx` — the ball-centre region and the coil keep-out as dashed outlines, boxes or
+  spheres as the workspace is, the keep-out in red while a winding is inside it.
 
 ## Tests
 
 | Layer | Where | What |
 |---|---|---|
-| Physics gates G1–G8, G11–G28 | `engine/tests/gates` | Closed forms, an independent kernel, field invariants, multi-coil identities, presets; the field table against the quadrature; the gradient of B, the force and torque on a dipole and on a sphere, the single-coil balance current; hold currents (balance, limits, least power), second derivatives and stiffness, copper power against turn count, hold figures as a regression; maps against the single solve and jump flags against their definition, layout scorecards as a regression; the layout search on planted problems, its layouts against the rules of placement, and its scorecards against the hold map; resistance and power of a wound coil against a hand calculation, the heat model as documented, and the search over winding shapes on planted problems; the guided design on planted problems with a known least volume, and a kept layout against what it must keep |
+| Physics gates G1–G8, G11–G29 | `engine/tests/gates` | Closed forms, an independent kernel, field invariants, multi-coil identities, presets; the field table against the quadrature; the gradient of B, the force and torque on a dipole and on a sphere, the single-coil balance current; hold currents (balance, limits, least power), second derivatives and stiffness, copper power against turn count, hold figures as a regression; maps against the single solve and jump flags against their definition, layout scorecards as a regression; the layout search on planted problems, its layouts against the rules of placement, and its scorecards against the hold map; resistance and power of a wound coil against a hand calculation, the heat model as documented, and the search over winding shapes on planted problems; the guided design on planted problems with a known least volume, and a kept layout against what it must keep |
 | Engine units | `engine/tests/unit` | Poses, coils, the ball, quadrature, grids, basis cache, probe, masks, drive modes, field tables, the field-line tracer on analytic fields and on coils, regions and clearances, hold maps and scorecards, the quick bound on the hold, layouts as variables, the search, the heat model, the wire table and the winding rule, inductance, designs as variables, the parts of the guided design (warm power, drive limits, kept layouts, the volume score, its modes and phases), import isolation |
 | Golden fixtures | `engine/tests/golden`, `api/tests/test_golden_http.py` | Frozen (scene, points, B) values, checked in the engine and again over HTTP |
 | API contract | `api/tests` | Schema strictness, endpoints, binary frames, forces in the probe and force arrows, the hold solve and copper figures, regions, hold maps, scorecards and their cancellation, the job registry, the layout search as a job with its event stream and cancellation, coil temperatures, the winding spec and the winding options of the search, the guided design as a job in its four modes, the example layouts and designs, cache behaviour, OpenAPI copy up to date |
