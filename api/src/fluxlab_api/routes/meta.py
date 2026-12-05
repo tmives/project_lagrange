@@ -34,7 +34,8 @@ def health() -> S.Health:
 
 @router.get("/model")
 def model() -> S.ModelInfo:
-    """Assumptions and statements behind field values, forces on the ball, holds, maps, layout searches and windings."""
+    """Assumptions and statements behind field values, forces on the ball, holds, maps, layout searches, windings,
+    guided designs and the Control view."""
     return S.ModelInfo(
         assumptions=[S.AssumptionInfo(id=a.id, statement=a.statement, breaks_when=a.breaks_when)
                      for a in A.ASSUMPTIONS],
@@ -67,6 +68,9 @@ def model() -> S.ModelInfo:
         guided_assumptions=[S.AssumptionInfo(id=a.id, statement=a.statement, breaks_when=a.breaks_when)
                             for a in A.GUIDED_ASSUMPTIONS],
         guided_statement=A.GUIDED_STATEMENT,
+        control_assumptions=[S.AssumptionInfo(id=a.id, statement=a.statement, breaks_when=a.breaks_when)
+                             for a in A.CONTROL_ASSUMPTIONS],
+        control_statement=A.CONTROL_STATEMENT,
         nominal_coil_voltage_V=NOMINAL_COIL_VOLTAGE,
         default_heat=heat_from_engine(HeatModel()),
         copper_temperature_coefficient_per_K=COPPER_TEMPERATURE_COEFFICIENT,

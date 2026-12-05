@@ -181,10 +181,79 @@ def test_disabled_coils_are_left_out(client, cube):
     last = hold["coils"][5]
     assert last == {"coil_id": scene["coils"][5]["id"], "used": False, "current_A": None, "resistance_ohm": None,
                     "voltage_V": None, "power_W": None, "current_density_A_per_m2": None, "over_limit": False,
-                    "temperature_rise_K": None, "over_temperature": False}
+                    "temperature_rise_K": None, "over_temperature": False, "warm_resistance_ohm": None,
+                    "warm_voltage_V": None, "warm_power_W": None}
+    # A coil that is left out draws nothing: the totals are over the five that hold.
+    assert hold["total_current_A"] == pytest.approx(sum(abs(c["current_A"]) for c in hold["coils"][:5]))
+    assert hold["total_warm_power_W"] == pytest.approx(sum(c["warm_power_W"] for c in hold["coils"][:5]))
     assert hold["authority"]["direct_N_per_A"][scene["coils"][5]["id"]] == [0, 0, 0]
     probe = client.post("/api/probe", json={"scene": _apply(scene, hold), "points_m": [[0, 0, 0]]}).json()
     assert np.linalg.norm(probe["target"]["net_force_N"][0]) < 1e-6 * WEIGHT
+
+
+def test_hold_gives_what_the_coils_draw(client, cube):
+    """Per coil the steady voltage and power of the warm winding, and for the set the total current and power."""
+    heat = {"film_coefficient_W_per_m2_K": 12.0, "ambient_C": 25.0, "max_rise_K": 40.0}
+    hold = _hold(client, _with_ball(cube, (0.02, 0.01, -0.01)), heat=heat, reserve=False)
+    assert hold["status"] == "feasible" and hold["reserve"] is None
+    surface = 2 * np.pi * ((0.05 + 0.03) * 0.03 + 0.05**2 - 0.03**2)  # of the placeholder winding [m^2]
+    for coil in hold["coils"]:
+        current, cold = coil["current_A"], coil["resistance_ohm"]
+        # The winding settles where the heat it makes leaves through its surface: P = h S dT.
+        rise = coil["temperature_rise_K"]
+        warm = cold * (1 + 0.00393 * (25.0 + rise - 20.0))
+        assert coil["warm_resistance_ohm"] == pytest.approx(warm, rel=1e-12)
+        assert coil["warm_voltage_V"] == pytest.approx(current * warm, rel=1e-12)
+        assert coil["warm_power_W"] == pytest.approx(current**2 * warm, rel=1e-12)
+        assert coil["warm_power_W"] == pytest.approx(12.0 * surface * rise, rel=1e-9)
+        assert coil["warm_power_W"] > coil["power_W"] == pytest.approx(current**2 * cold, rel=1e-12)
+        assert np.sign(coil["warm_voltage_V"]) == np.sign(current)
+    assert hold["total_current_A"] == pytest.approx(sum(abs(c["current_A"]) for c in hold["coils"]), rel=1e-12)
+    assert hold["total_warm_power_W"] == pytest.approx(sum(c["warm_power_W"] for c in hold["coils"]), rel=1e-12)
+    assert hold["max_warm_voltage_V"] == pytest.approx(max(abs(c["warm_voltage_V"]) for c in hold["coils"]))
+    assert hold["total_power_W"] < hold["total_warm_power_W"] < 1.18 * hold["total_power_W"]
+    # In air at 20 C that takes all the heat away nothing warms, and the warm figures are the 20 degree ones.
+    cool = _hold(client, _with_ball(cube, (0.02, 0.01, -0.01)), reserve=False,
+                 heat={"film_coefficient_W_per_m2_K": 1e9, "ambient_C": 20.0, "max_rise_K": 40.0})
+    assert cool["total_warm_power_W"] == pytest.approx(cool["total_power_W"], rel=1e-6)
+    assert [c["current_A"] for c in cool["coils"]] == [c["current_A"] for c in hold["coils"]]
+
+
+def test_a_hold_without_a_solution_draws_nothing_that_can_be_given(client, cube):
+    none = _hold(client, _with_ball(cube, (0, 0, 0), [1, 0, 0]))
+    assert none["status"] == "no_balance"
+    assert (none["total_current_A"], none["total_warm_power_W"], none["max_warm_voltage_V"]) == (None, None, None)
+    assert all(c["warm_voltage_V"] is None and c["warm_power_W"] is None and c["warm_resistance_ohm"] is None
+               for c in none["coils"])
+
+
+def test_a_coil_without_a_steady_temperature_has_no_warm_figures(client, cube):
+    """In air that takes almost no heat away, any hold runs away: the 20 degree figures stay, the warm ones are null."""
+    still = {"film_coefficient_W_per_m2_K": 0.5, "ambient_C": 25.0, "max_rise_K": 40.0}
+    hold = _hold(client, _with_ball(cube, (0, 0, -0.01)), heat=still, reserve=False)
+    assert hold["status"] == "feasible" and hold["over_temperature"]
+    runaway = [c for c in hold["coils"] if c["temperature_rise_K"] is None]
+    assert runaway and all(c["over_temperature"] and c["warm_power_W"] is None and c["warm_voltage_V"] is None
+                           and c["power_W"] > 0 for c in runaway)
+    assert hold["total_warm_power_W"] is None and hold["max_warm_voltage_V"] is None
+    assert hold["total_current_A"] == pytest.approx(sum(abs(c["current_A"]) for c in hold["coils"]))
+    assert hold["total_power_W"] > 0
+
+
+def test_a_hold_without_the_reserve_follows_a_moving_ball(client, cube):
+    """What the Control view asks for: the hold along a path in steps of a millimetre, each started from the
+    last, without the reserve. The currents change by little from step to step and never flip."""
+    scene = _with_ball(cube)
+    previous = None
+    for step in range(12):
+        scene["target"]["position_m"] = [1e-3 * step, -0.5e-3 * step, 0.75e-3 * step]
+        hold = _hold(client, scene, reserve=False, near_scene_currents=True)
+        assert hold["status"] == "feasible" and hold["reserve"] is None
+        currents = np.array([c["current_A"] for c in hold["coils"]])
+        if previous is not None:
+            assert np.abs(currents - previous).max() < 0.25
+        previous = currents
+        scene = _apply(scene, hold)
 
 
 def test_single_coil_needs_more_than_the_limit(client):
@@ -236,3 +305,5 @@ def test_model_info_has_hold_defaults_and_assumptions(client):
     assert model["copper_resistivity_ohm_m"] == 1.7241e-8
     assert [a["id"] for a in model["hold_assumptions"]] == ["H1", "H2", "H3", "H4", "H5"]
     assert "balance point" in model["hold_statement"]
+    assert [a["id"] for a in model["control_assumptions"]] == ["P1", "P2", "P3"]
+    assert "The design is not changed" in model["control_statement"]
