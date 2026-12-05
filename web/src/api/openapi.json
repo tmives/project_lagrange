@@ -447,6 +447,58 @@
         "title": "Box",
         "type": "object"
       },
+      "BoxRegion": {
+        "additionalProperties": false,
+        "description": "Axis-aligned box in the world frame.",
+        "properties": {
+          "lower_m": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Lower M",
+            "type": "array"
+          },
+          "shape": {
+            "const": "box",
+            "title": "Shape",
+            "type": "string"
+          },
+          "upper_m": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Upper M",
+            "type": "array"
+          }
+        },
+        "required": [
+          "shape",
+          "lower_m",
+          "upper_m"
+        ],
+        "title": "BoxRegion",
+        "type": "object"
+      },
       "BoxSeeds": {
         "additionalProperties": false,
         "description": "One seed at each cell centre of a box lattice.",
@@ -465,6 +517,84 @@
           "box"
         ],
         "title": "BoxSeeds",
+        "type": "object"
+      },
+      "BoxWorkspace": {
+        "additionalProperties": false,
+        "description": "Axis-aligned box in the world frame (Z up).",
+        "properties": {
+          "ball_clearance_m": {
+            "default": 0.003,
+            "description": "Gap kept between the ball's surface and the boundary of the workspace: the ball's centre stays this plus its radius inside the boundary",
+            "minimum": 0.0,
+            "title": "Ball Clearance M",
+            "type": "number"
+          },
+          "bounds_m": {
+            "description": "[lower corner, upper corner]",
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              }
+            ],
+            "title": "Bounds M",
+            "type": "array"
+          },
+          "coil_keepout_m": {
+            "default": 0.005,
+            "description": "Margin around the workspace that no winding should enter",
+            "minimum": 0.0,
+            "title": "Coil Keepout M",
+            "type": "number"
+          },
+          "grid_spacing_m": {
+            "exclusiveMinimum": 0.0,
+            "title": "Grid Spacing M",
+            "type": "number"
+          },
+          "shape": {
+            "const": "box",
+            "title": "Shape",
+            "type": "string"
+          }
+        },
+        "required": [
+          "shape",
+          "bounds_m",
+          "grid_spacing_m"
+        ],
+        "title": "BoxWorkspace",
         "type": "object"
       },
       "Coil": {
@@ -3169,7 +3299,7 @@
           },
           "bounds_m": {
             "$ref": "#/components/schemas/Bounds",
-            "description": "The box the nodes span: the region, or its cut by the slice plane"
+            "description": "The box around the nodes: around the region, or around its cut by the slice plane"
           },
           "compute": {
             "$ref": "#/components/schemas/FieldCompute"
@@ -3219,8 +3349,23 @@
             "type": "string"
           },
           "region_m": {
-            "$ref": "#/components/schemas/Bounds",
-            "description": "The ball-centre region"
+            "description": "The ball-centre region",
+            "discriminator": {
+              "mapping": {
+                "box": "#/components/schemas/BoxRegion",
+                "sphere": "#/components/schemas/SphereRegion"
+              },
+              "propertyName": "shape"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BoxRegion"
+              },
+              {
+                "$ref": "#/components/schemas/SphereRegion"
+              }
+            ],
+            "title": "Region M"
           },
           "reserve_stride": {
             "title": "Reserve Stride",
@@ -3238,7 +3383,7 @@
             "type": "array"
           },
           "spacing_m": {
-            "description": "Distance between neighbouring nodes along X, Y and Z; 0 across a slice",
+            "description": "Distance between neighbouring nodes along X, Y and Z; 0 across a slice. In a spherical region it holds on the lines through the centre along the axes, and nodes elsewhere stand between about half and 1.3 times as far apart",
             "maxItems": 3,
             "minItems": 3,
             "prefixItems": [
@@ -3296,7 +3441,7 @@
       },
       "HoldMapRequest": {
         "additionalProperties": false,
-        "description": "Solve the hold with the ball's centre at every node of a lattice in the ball-centre region.\n\nThe nodes include the faces of the region. The scene's enabled coils are\nused, with their polarity; their currents and the ball's position are not.",
+        "description": "Solve the hold with the ball's centre at every node of a lattice in the ball-centre region.\n\nThe nodes include the boundary of the region. The scene's enabled coils are\nused, with their polarity; their currents and the ball's position are not.",
         "properties": {
           "detect_jumps": {
             "default": true,
@@ -4415,7 +4560,7 @@
       },
       "OptimiseOpening": {
         "additionalProperties": false,
-        "description": "A square passage from the middle of one face of the workspace outward, kept free of copper.\nA coil may surround it: the passage may run through a bore.",
+        "description": "A square passage from the middle of one face of the workspace outward, kept free of copper.\nA coil may surround it: the passage may run through a bore. On a spherical workspace the face is the\nside of the sphere that the axis leaves through, and the passage starts where its corners meet the sphere.",
         "properties": {
           "face": {
             "enum": [
@@ -5632,7 +5777,7 @@
       },
       "RegionSlice": {
         "additionalProperties": false,
-        "description": "Nodes on the cut of the ball-centre region by a plane normal to a world axis.",
+        "description": "Nodes on the cut of the ball-centre region by a plane normal to a world axis.\n\nThe cut of a box is a rectangle with the nodes in rows and columns. The\ncut of a sphere is a disc, and the rows and columns bend to fill it: the\nouter nodes lie on its rim.",
         "properties": {
           "counts": {
             "description": "Nodes along the two in-plane axes, in the order X, Y, Z with the normal left out",
@@ -5684,7 +5829,7 @@
       },
       "RegionVolume": {
         "additionalProperties": false,
-        "description": "Nodes throughout the ball-centre region.",
+        "description": "Nodes throughout the ball-centre region.\n\nIn a box the nodes stand in rows, columns and layers. In a sphere the\nsame lattice is bent to fill the ball: the outer nodes lie on its\nsurface, and the nodes in between on evenly spaced shells around the\ncentre if the three counts are equal.",
         "properties": {
           "counts": {
             "description": "Nodes along X, Y and Z",
@@ -5783,7 +5928,22 @@
             "description": "The magnetic ball the coils act on; null: the scene has none"
           },
           "workspace": {
-            "$ref": "#/components/schemas/Workspace"
+            "discriminator": {
+              "mapping": {
+                "box": "#/components/schemas/BoxWorkspace",
+                "sphere": "#/components/schemas/SphereWorkspace"
+              },
+              "propertyName": "shape"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BoxWorkspace"
+              },
+              {
+                "$ref": "#/components/schemas/SphereWorkspace"
+              }
+            ],
+            "title": "Workspace"
           }
         },
         "required": [
@@ -6145,6 +6305,105 @@
           "plane"
         ],
         "title": "SliceRequest",
+        "type": "object"
+      },
+      "SphereRegion": {
+        "additionalProperties": false,
+        "description": "Ball in the world frame.",
+        "properties": {
+          "center_m": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Center M",
+            "type": "array"
+          },
+          "radius_m": {
+            "title": "Radius M",
+            "type": "number"
+          },
+          "shape": {
+            "const": "sphere",
+            "title": "Shape",
+            "type": "string"
+          }
+        },
+        "required": [
+          "shape",
+          "center_m",
+          "radius_m"
+        ],
+        "title": "SphereRegion",
+        "type": "object"
+      },
+      "SphereWorkspace": {
+        "additionalProperties": false,
+        "description": "Ball in the world frame.",
+        "properties": {
+          "ball_clearance_m": {
+            "default": 0.003,
+            "description": "Gap kept between the ball's surface and the boundary of the workspace: the ball's centre stays this plus its radius inside the boundary",
+            "minimum": 0.0,
+            "title": "Ball Clearance M",
+            "type": "number"
+          },
+          "center_m": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Center M",
+            "type": "array"
+          },
+          "coil_keepout_m": {
+            "default": 0.005,
+            "description": "Margin around the workspace that no winding should enter",
+            "minimum": 0.0,
+            "title": "Coil Keepout M",
+            "type": "number"
+          },
+          "grid_spacing_m": {
+            "exclusiveMinimum": 0.0,
+            "title": "Grid Spacing M",
+            "type": "number"
+          },
+          "radius_m": {
+            "exclusiveMinimum": 0.0,
+            "title": "Radius M",
+            "type": "number"
+          },
+          "shape": {
+            "const": "sphere",
+            "title": "Shape",
+            "type": "string"
+          }
+        },
+        "required": [
+          "shape",
+          "center_m",
+          "radius_m",
+          "grid_spacing_m"
+        ],
+        "title": "SphereWorkspace",
         "type": "object"
       },
       "Target": {
@@ -6710,78 +6969,6 @@
         "title": "WindingSpecResponse",
         "type": "object"
       },
-      "Workspace": {
-        "additionalProperties": false,
-        "description": "Axis-aligned control volume in the world frame (Z up).",
-        "properties": {
-          "ball_clearance_m": {
-            "default": 0.003,
-            "description": "Gap kept between the ball's surface and the faces of the workspace: the ball's centre stays this plus its radius inside every face",
-            "minimum": 0.0,
-            "title": "Ball Clearance M",
-            "type": "number"
-          },
-          "bounds_m": {
-            "description": "[lower corner, upper corner]",
-            "maxItems": 2,
-            "minItems": 2,
-            "prefixItems": [
-              {
-                "maxItems": 3,
-                "minItems": 3,
-                "prefixItems": [
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "number"
-                  }
-                ],
-                "type": "array"
-              },
-              {
-                "maxItems": 3,
-                "minItems": 3,
-                "prefixItems": [
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "number"
-                  }
-                ],
-                "type": "array"
-              }
-            ],
-            "title": "Bounds M",
-            "type": "array"
-          },
-          "coil_keepout_m": {
-            "default": 0.005,
-            "description": "Margin around the workspace that no winding should enter",
-            "minimum": 0.0,
-            "title": "Coil Keepout M",
-            "type": "number"
-          },
-          "grid_spacing_m": {
-            "exclusiveMinimum": 0.0,
-            "title": "Grid Spacing M",
-            "type": "number"
-          }
-        },
-        "required": [
-          "bounds_m",
-          "grid_spacing_m"
-        ],
-        "title": "Workspace",
-        "type": "object"
-      },
       "WorkspaceRegions": {
         "additionalProperties": false,
         "description": "The two regions derived from the workspace, and where the coils stand against the keep-out.",
@@ -6789,13 +6976,28 @@
           "ball_centre_region_m": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Bounds"
+                "discriminator": {
+                  "mapping": {
+                    "box": "#/components/schemas/BoxRegion",
+                    "sphere": "#/components/schemas/SphereRegion"
+                  },
+                  "propertyName": "shape"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/BoxRegion"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SphereRegion"
+                  }
+                ]
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Where the ball's centre may be: the workspace shrunk by the ball's radius plus the ball clearance. Null if the scene has no ball or the workspace leaves no room"
+            "description": "Where the ball's centre may be: the workspace shrunk by the ball's radius plus the ball clearance. Null if the scene has no ball or the workspace leaves no room",
+            "title": "Ball Centre Region M"
           },
           "ball_centre_region_missing": {
             "anyOf": [
@@ -6824,8 +7026,23 @@
             "type": "array"
           },
           "keepout_m": {
-            "$ref": "#/components/schemas/Bounds",
-            "description": "The workspace grown by the keep-out margin: no winding should enter"
+            "description": "The workspace grown by the keep-out margin: no winding should enter",
+            "discriminator": {
+              "mapping": {
+                "box": "#/components/schemas/BoxRegion",
+                "sphere": "#/components/schemas/SphereRegion"
+              },
+              "propertyName": "shape"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BoxRegion"
+              },
+              {
+                "$ref": "#/components/schemas/SphereRegion"
+              }
+            ],
+            "title": "Keepout M"
           }
         },
         "required": [
@@ -6978,7 +7195,7 @@
     },
     "/api/compute/hold-map": {
       "post": {
-        "description": "The hold solve with the ball's centre at every node of a lattice in the ball-centre region, as a binary frame.\n\nPer node: whether the ball is held within the limits, the peak current,\nthe total copper power, the fall-away time constant, |B| at the ball, the\nsteady temperature rise of the hottest coil and, if asked for, the force\nreserve. The header carries the scorecard: the\nworst and the median of each over the nodes, the counts, and the flags of\na layout that does not hold everywhere. A slice lattice gives a map to\ndraw; a volume lattice gives the scorecard of the layout.\n\nEach node is the best hold found there, continued from a neighbouring\nnode so that the sign of the currents does not flicker, and neighbouring\nnodes between which the best hold changes solution branch are flagged.\nThe scene's coil currents and the ball's position do not affect the\nresult. If the client closes the connection, the computation stops.",
+        "description": "The hold solve with the ball's centre at every node of a lattice in the ball-centre region, as a binary frame.\n\nPer node: whether the ball is held within the limits, the peak current,\nthe total copper power, the fall-away time constant, |B| at the ball, the\nsteady temperature rise of the hottest coil and, if asked for, the force\nreserve. The header carries the scorecard: the\nworst and the median of each over the nodes, the counts, and the flags of\na layout that does not hold everywhere. A slice lattice gives a map to\ndraw; a volume lattice gives the scorecard of the layout. In a spherical\nworkspace the lattice is bent to fill the sphere, with its outer nodes on\nthe surface; `points_m` says where each node is.\n\nEach node is the best hold found there, continued from a neighbouring\nnode so that the sign of the currents does not flicker, and neighbouring\nnodes between which the best hold changes solution branch are flagged.\nThe scene's coil currents and the ball's position do not affect the\nresult. If the client closes the connection, the computation stops.",
         "operationId": "compute_hold_map_api_compute_hold_map_post",
         "requestBody": {
           "content": {
@@ -7728,7 +7945,7 @@
     },
     "/api/workspace/regions": {
       "post": {
-        "description": "The ball-centre region and the coil keep-out of the scene's workspace, and each coil's clearance to the keep-out.\n\nThe ball-centre region is the workspace shrunk on every face by the\nball's radius plus the workspace's ball clearance; maps of the hold and\nthe scorecard sample it. The keep-out is the workspace grown by its\nkeep-out margin. A winding inside the keep-out is reported, not rejected.",
+        "description": "The ball-centre region and the coil keep-out of the scene's workspace, and each coil's clearance to the keep-out.\n\nThe ball-centre region is the workspace shrunk all round by the ball's\nradius plus the workspace's ball clearance; maps of the hold and the\nscorecard sample it. The keep-out is the workspace grown by its keep-out\nmargin. Both have the workspace's shape: boxes for a box, concentric\nspheres for a sphere. A winding inside the keep-out is reported, not\nrejected.",
         "operationId": "workspace_regions_api_workspace_regions_post",
         "requestBody": {
           "content": {

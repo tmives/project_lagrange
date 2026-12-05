@@ -52,7 +52,7 @@ SHAPES = ShapeRange((0.030, 0.030), (0.020, 0.020), (0.005, 0.080))
 
 
 def _problem(half_height: float):
-    workspace = Workspace(np.array([-0.1, -0.1, -half_height]), np.array([0.1, 0.1, half_height]))
+    workspace = Workspace.box(np.array([-0.1, -0.1, -half_height]), np.array([0.1, 0.1, half_height]))
     ball = MagneticSphere("Ball", workspace.center)
     space = DesignSpace(LayoutSpace(workspace, (Winding(),), "rot4", on_axis=1), RULE, SHAPES)
     assert space.size == 2 and space.shapes.varied == ("length",)

@@ -200,36 +200,104 @@ export function holdMapImage(result: HoldMapResult, { quantity, range, showFlags
   return { pixels, width, height };
 }
 
-export interface MapPlacement {
-  /** Centre of the picture [m]. */
-  center: Vec3;
-  /** In-plane unit vectors: columns run along u, rows along v. */
-  u: Vec3;
-  v: Vec3;
-  /** Size of the picture along u and v [m]: the cut of the region plus half a cell all round. */
-  size: [number, number];
+/**
+ * The circle on which the outer nodes of a cut through a spherical region
+ * lie, [m]; null for a box, and where the cut is a single point.
+ */
+function cutCircle(result: HoldMapResult): { center: number[]; radius: number } | null {
+  const { region_m, lattice } = result.header;
+  if (region_m.shape !== "sphere" || lattice.kind !== "slice") return null;
+  const { points } = result;
+  const center: number[] = [...region_m.center_m];
+  center["xyz".indexOf(lattice.normal)] = points["xyz".indexOf(lattice.normal)]!;
+  // The first node is a corner of the lattice, which is on the circle.
+  const radius = Math.hypot(points[0]! - center[0]!, points[1]! - center[1]!, points[2]! - center[2]!);
+  return radius > 0 ? { center, radius } : null;
 }
 
-const IN_PLANE: Record<"x" | "y" | "z", [0 | 1 | 2, 0 | 1 | 2]> = { x: [1, 2], y: [0, 2], z: [0, 1] };
-const UNIT: [Vec3, Vec3, Vec3] = [
-  [1, 0, 0],
-  [0, 1, 0],
-  [0, 0, 1],
-];
+export interface MapCells {
+  /** Corners of the cells [m]: four per cell, [4 n, 3]. */
+  positions: Float32Array;
+  /** Where each corner is in the picture of `holdMapImage`, [4 n, 2]: a cell is one tile of it. */
+  uvs: Float32Array;
+  /** Two triangles per cell, [6 n]. */
+  indices: Uint32Array;
+}
 
-/** Where a slice map sits in space. Every cell is centred on its node, so the outer cells reach past the region. */
-export function mapPlacement(result: HoldMapResult): MapPlacement {
-  const { lattice, bounds_m, spacing_m } = result.header;
-  if (lattice.kind !== "slice") throw new Error("Not a slice map");
-  const [iu, iv] = IN_PLANE[lattice.normal];
-  const lower = bounds_m.lower_m;
-  const upper = bounds_m.upper_m;
-  return {
-    center: [(lower[0] + upper[0]) / 2, (lower[1] + upper[1]) / 2, (lower[2] + upper[2]) / 2],
-    u: UNIT[iu],
-    v: UNIT[iv],
-    size: [upper[iu] - lower[iu] + spacing_m[iu], upper[iv] - lower[iv] + spacing_m[iv]],
+/**
+ * Where a slice map sits in space: one four-sided cell per node, with the
+ * node in its middle. A corner shared by four cells is the mean of their
+ * four nodes, so the cells tile the cut without gaps, and the outer cells
+ * reach half a cell past the outer nodes, as far as the inner ones reach
+ * toward their neighbours.
+ *
+ * In a box the nodes stand in straight rows, the lattice is continued past
+ * its edges by one step of the same size, and the cells are the rectangles
+ * of a picture laid on the cut. In a sphere the rows bend to fill a disc
+ * and the cells bend with them; the outer nodes lie on a circle, and the
+ * picture ends on the circle half a ring of nodes outside it.
+ */
+export function mapCells(result: HoldMapResult): MapCells {
+  const [rows, columns] = mapGridShape(result);
+  const { points } = result;
+  // Node (j, i), with j and i running one step past the lattice on every side.
+  const node = (j: number, i: number, c: number): number => {
+    if (j < 0) return rows > 1 ? 2 * node(0, i, c) - node(1, i, c) : node(0, i, c);
+    if (j >= rows) return rows > 1 ? 2 * node(rows - 1, i, c) - node(rows - 2, i, c) : node(rows - 1, i, c);
+    if (i < 0) return columns > 1 ? 2 * node(j, 0, c) - node(j, 1, c) : node(j, 0, c);
+    if (i >= columns) return columns > 1 ? 2 * node(j, columns - 1, c) - node(j, columns - 2, c) : node(j, columns - 1, c);
+    return points[3 * (j * columns + i) + c]!;
   };
+  const disc = rows > 1 && columns > 1 ? cutCircle(result) : null;
+  // Corner (j, i) is between nodes (j - 1, i - 1) and (j, i).
+  const corners = new Float32Array(3 * (rows + 1) * (columns + 1));
+  const at = [0, 0, 0];
+  for (let j = 0; j <= rows; j++) {
+    for (let i = 0; i <= columns; i++) {
+      if (disc && (j === 0 || j === rows || i === 0 || i === columns)) {
+        // Outward from the middle of the outer nodes on either side of the corner.
+        const js = [...new Set([Math.max(j - 1, 0), Math.min(j, rows - 1)])];
+        const is = [...new Set([Math.max(i - 1, 0), Math.min(i, columns - 1)])];
+        for (let c = 0; c < 3; c++) {
+          let sum = 0;
+          for (const jn of js) for (const im of is) sum += node(jn, im, c);
+          at[c] = sum / (js.length * is.length) - disc.center[c]!;
+        }
+        const scale = (disc.radius * (1 + 1 / (Math.max(rows, columns) - 1))) / Math.hypot(at[0]!, at[1]!, at[2]!);
+        for (let c = 0; c < 3; c++) corners[3 * (j * (columns + 1) + i) + c] = disc.center[c]! + scale * at[c]!;
+        continue;
+      }
+      for (let c = 0; c < 3; c++) {
+        corners[3 * (j * (columns + 1) + i) + c] =
+          (node(j - 1, i - 1, c) + node(j - 1, i, c) + node(j, i - 1, c) + node(j, i, c)) / 4;
+      }
+    }
+  }
+
+  const n = rows * columns;
+  const positions = new Float32Array(12 * n);
+  const uvs = new Float32Array(8 * n);
+  const indices = new Uint32Array(6 * n);
+  // The corners of a cell in the order low-low, high-low, high-high, low-high of (column, row).
+  const around = [
+    [0, 0],
+    [1, 0],
+    [1, 1],
+    [0, 1],
+  ] as const;
+  for (let j = 0; j < rows; j++) {
+    for (let i = 0; i < columns; i++) {
+      const k = j * columns + i;
+      around.forEach(([di, dj], corner) => {
+        const from = 3 * ((j + dj) * (columns + 1) + i + di);
+        positions.set(corners.subarray(from, from + 3), 3 * (4 * k + corner));
+        uvs[2 * (4 * k + corner)] = (i + di) / columns;
+        uvs[2 * (4 * k + corner) + 1] = (j + dj) / rows;
+      });
+      indices.set([4 * k, 4 * k + 1, 4 * k + 2, 4 * k, 4 * k + 2, 4 * k + 3], 6 * k);
+    }
+  }
+  return { positions, uvs, indices };
 }
 
 /** Index of the node closest to `point`. */

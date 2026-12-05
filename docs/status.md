@@ -6,7 +6,8 @@ visualisation), and the stages of holding a magnetic ball in the work area, whic
 hold solve at one position, maps of the hold with a layout scorecard, the search for coil layouts, and the
 windings with a heat limit, are done: Stage 5 ends on a design that can be built. On top of them the guided
 design answers one question from the Optimise panel: the smallest coils that hold the ball within a watt
-budget. The heat model has not been checked against a wound coil. Dynamics and control are not started.
+budget. The workspace in which the ball is held is a box (the default, 4 inches a side) or a sphere. The
+heat model has not been checked against a wound coil. Dynamics and control are not started.
 
 ## Ball-hold stages
 
@@ -19,6 +20,7 @@ budget. The heat model has not been checked against a wound coil. Dynamics and c
 | 4 Layout search | Done | A layout as variables that always give a placement outside the keep-out and the access openings, with optional symmetry and identical or given windings; a quick bound on the hold that the search ranks with; differential evolution from several starts and a local polish; several distinct layouts returned, each with the scorecard of its scene and a check on a finer lattice, beside the six-coil cube. Jobs on the server with progress and cancel; scene files. In the engine, the API and the UI ("Optimise", Scene → Save and Open); gates G22–G24; [ADR 0005](decisions/0005-layout-search.md). Results for six and eight coils below. |
 | 5 Windings | Done | A steady-state heat model per coil (copper power against surface, with a film coefficient that is an estimate); coil temperatures in the hold, on maps and in the scorecard, with a flag for holds above the heat limit; a wire table and a rule that winds a coil for the drivers; a peak current for the force reserve; inductance; a winding spec per coil and driver requirements for the set, exportable; the winding shape (bore, build, length) as variables of the layout search. In the engine, the API and the UI ("Winding spec", "Windings" in Optimise, temperatures in the hold panel, maps and score); gates G25–G27; [ADR 0006](decisions/0006-windings-and-heat.md). The design it ends on is below. |
 | Guided design | Done | The coils of least winding volume that hold the ball everywhere within a watt budget (worst-case power in the warm copper), the heat limit and, if given, a current and a voltage limit of the drivers; a limit left open is reported by each design. Four modes from two switches: the layout kept (each coil on its line, with its axis and standoff) or searched, the coils identical or sized per symmetry set; the joint search of places and sizes is named as such. A second kind of job on the same channel, with phases; a progress banner; designs applied to the scene only on request, with the scene before kept. In the engine, the API and the UI ("Optimise", "Smallest coils"); gate G28; [ADR 0007](decisions/0007-guided-design.md). Details below. |
+| Spherical workspace | Done | The workspace as a sphere (centre and radius) beside the box, which stays the default. The ball-centre region and the coil keep-out are spheres; maps, scorecards, the layout search and the guided design sample the sphere on a box lattice drawn in onto the ball, with the same node counts and API limits; the clearance to the keep-out sphere is exact, and searched layouts stand against it. In the engine, the API (a `shape` on the workspace and on the regions; documents without one are boxes) and the UI (shape control, sphere outlines, disc maps); gate G29. Details below. |
 
 ## V0.1 milestones
 
@@ -474,6 +476,80 @@ Known limits:
 - One snapshot of the scene before an apply, not an undo history.
 - Everything of Stage 5 that follows the film coefficient follows it here: every size found moves with it.
 
+## Spherical workspace
+
+The model is in [em-model.md](em-model.md) §8 and §9, the decisions in
+[ADR 0008](decisions/0008-spherical-workspace.md).
+
+### Results
+
+The six-coil cube and the eight corner coils, standing where they do around the default box, scored on the
+sphere of 101.6 mm diameter and on the box: default ball free to turn, 5 A, 0.5 mT, 5 × 5 × 5 positions,
+reserve at every second node (gates G29 and G21).
+
+| | Six-coil cube | | Eight coils on the corners | |
+|---|---|---|---|---|
+| | sphere | box | sphere | box |
+| Held within 5 A | 120 of 125 | 108 of 125 | 100 of 125 | 100 of 125 |
+| Worst-case power [W] | 48.9 | 127.8 | 75.3 | 84.6 |
+| Median power [W] | 9.29 | 10.18 | 37.6 | 33.8 |
+| Worst peak current [A] | 7.59 | 11.43 | 5.34 | 5.98 |
+| Worst force reserve [× weight] | 0.70 | 0.70 | 0.39 | 0.02 |
+
+The cube's worst case in the sphere is 38 % of its worst case in the box, whose worst positions are on its
+lower edges; on 7 × 7 × 7 positions it is 54.7 W against 296 W. On worst-case power the corner coils rank
+ahead of the cube in the box and behind it in the sphere. Neither layout holds everywhere at 5 A in either
+shape.
+
+The guided design for six coils on the sphere, with the settings of the section above (reserve
+0.5 × weight, budget 100 W, current and voltage free, 7 × 7 × 7 searched and 9 × 9 × 9 checked, seed 0):
+
+| Mode, effort | Time | First design | Winding | Copper | Worst-case power, warm | Drivers, continuous / peak | Held, 7³ | Held, 9³ |
+|---|---|---|---|---|---|---|---|---|
+| Six coils, `joint`, quick | 522 s | `all` | 703 cm³ | 3.45 kg | 42.9 W | 1.65 / 2.47 A, 12.0 V | 343 of 343 | 729 of 729 |
+| Six-coil cube, `size`, quick | 74 s | `not_covered` | 3558 cm³ | 19.1 kg | 34.1 W | 3.02 / 4.53 A, 12.0 V | 339 of 343 | 729 of 729 |
+| Six-coil cube, `size`, standard | 68 s | `not_covered` | 3433 cm³ | 18.4 kg | 36.1 W | 3.13 / 4.69 A, 12.0 V | 339 of 343 | 729 of 729 |
+
+With the coils placed by the search the design meets everything on both lattices, with 41 % of the winding
+of the box's `joint` design (1731 cm³, `check_short`). With the cube kept on its axes, 7.55 mm clear of
+the keep-out sphere as the preset stands, the search finds no single size that holds four positions on
+the lower half of the surface; the quick design misses them by 0.7 % of its continuous current and is
+the one that misses by least, not the smallest. One run each, one seed.
+The account is in ADR 0008, "Results".
+
+### What is in
+
+| Capability | Result | Evidence |
+|---|---|---|
+| A workspace with a shape | `Workspace` holds a box or a sphere with the grid spacing and the two margins; the ball-centre region and the keep-out have its shape. The default is the 4-inch box | `engine/tests/unit/test_volume.py`, `test_region.py` |
+| The lattice of a sphere | A box lattice drawn in onto the ball (`SphereGrid`): the outer nodes on the surface, evenly spaced shells, the cube's symmetries, the box lattice's indices and node count; a cut by a plane is a disc with the outer nodes on its rim | `engine/tests/unit/test_grids.py`, gate G29 |
+| Maps and scorecards of a sphere | A map equals the single hold solve at each node; nodes shared with the box lattice hold the same; the scorecards of the two reference layouts | Gate G29 |
+| Keep-out of a sphere | The clearance of a winding to the keep-out sphere in closed form, against a dense sample of the winding's surface; the presets around a sphere stand clear of it (7.55 mm for the cube) | Gate G29, `engine/tests/unit/test_region.py` |
+| Layouts around a sphere | Every layout tried is outside the keep-out sphere and the openings, in every symmetry; a coil with no standoff touches the sphere; an opening starts where its corners meet it; a search returns layouts that keep the rules, with the scorecards of their scenes | Gate G29, `engine/tests/unit/test_layout_search.py`, `api/tests/test_jobs.py` |
+| Guided design for a sphere | A design is sized for the scene's sphere and its scorecard is that of its scene on the sphere | `api/tests/test_guided.py`, `web/e2e/sphere.spec.ts` |
+| The shape on the wire | `workspace.shape` is `box` or `sphere`; regions and `region_m` name their shape; a document without `shape` is a box and is returned with it; a sphere without a radius, or with box fields, is rejected | `api/tests/test_schema.py`, `test_maps.py`, `test_example_layouts.py` |
+| Shape control | Box and Sphere in the workspace's properties; a box becomes the largest sphere inside it and a sphere the cube around it, so the default box comes back unchanged; centre and radius are edited in mm or inches; a saved scene names the shape and a scene from before opens as a box | `web/e2e/sphere.spec.ts`, `web/tests/scene.test.ts` |
+| The sphere in the 3D view | The workspace as three great circles and its rim as the camera sees it; the ball-centre region and the keep-out as dashed spheres, the keep-out red while a winding is inside it | `web/e2e/sphere.spec.ts` (the view changes); looked at by hand |
+| Maps on any lattice | A slice map is drawn as one cell per node from the nodes' positions: the rectangle it was in a box, a disc of bent cells with a round outline in a sphere | `web/tests/holdmap.test.ts`, `web/e2e/sphere.spec.ts` |
+| Arrows and field lines in a sphere | Placed in the workspace, arrows outside the sphere are not drawn and the legend counts them (164 of 343 at the default density); the length scale is over the arrows drawn; field lines start inside the sphere only | `web/tests/arrows.test.ts`, `web/tests/scene.test.ts`, `web/e2e/sphere.spec.ts` |
+
+Known limits:
+
+- A score of a sphere and one of a box are over different positions; only the centre and the nodes on the
+  axes through it are shared. Compare layouts within one workspace (M2).
+- The nodes of a sphere are not evenly spaced: between about half and 1.3 times the step along the axes.
+  A jump is looked for across steps of different lengths, and a median is over nodes, not over volume.
+- A slice map that is not through the centre of the sphere samples a disc lattice of its own, not a layer
+  of the positions the scorecard used.
+- The presets stand around the cube that bounds a sphere, not at its keep-out; a search or a guided design
+  draws the coils in (ADR 0008, S-5).
+- Arrows and field lines in a spherical workspace use the box lattice of the cube around it, clipped; near
+  the surface of the sphere the arrows are as coarse as that lattice.
+- An older FluxLab does not open a scene saved by this one: the workspace names its shape, which the older
+  schema rejects (ADR 0008, S-6).
+- An access opening is a square passage along an axis, also on a sphere.
+- Holding between the positions is not known, as for a box.
+
 ## Gaps to finish V0.1
 
 Field views
@@ -507,7 +583,8 @@ Validation
 
 - G9: cross-check against an axisymmetric FEM solve (FEMM). Not run. (G11, the field table behind field
   lines, G12–G15, gradient and force, G16–G19, the hold solve, G20–G21, maps and the scorecard, G22–G24, the
-  layout search, G25–G27, windings and heat, and G28, the guided design, are in place and run in CI.)
+  layout search, G25–G27, windings and heat, G28, the guided design, and G29, the spherical workspace, are in
+  place and run in CI.)
 - G10: comparison with a Hall-probe measurement of a wound coil. Not run; until then the accuracy statement
   is about the model, not about a physical coil. The same coil would give the heat model its first
   measurement (G26).

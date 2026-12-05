@@ -169,3 +169,56 @@ def test_union_annotations_are_inspected():
     assert _mentions_float(float | None)
     assert _mentions_float(list[tuple[float, float, float]])
     assert not _mentions_float(types.UnionType) and not _mentions_float(int | None)
+
+
+# --- the shape of the workspace ------------------------------------------------------------------------------
+
+
+def _sphere_workspace(**changes) -> dict:
+    return {"shape": "sphere", "center_m": (0.01, 0.0, -0.02), "radius_m": 0.045, "grid_spacing_m": 0.0127,
+            "ball_clearance_m": 0.002, "coil_keepout_m": 0.004, **changes}
+
+
+def test_a_workspace_names_its_shape_and_a_document_without_one_holds_a_box():
+    doc = _scene_dict()
+    assert doc["workspace"]["shape"] == "box"
+    scene = S.Scene.model_validate(doc)
+    assert isinstance(scene.workspace, S.BoxWorkspace)
+    # Documents saved before workspaces had a shape.
+    old = _scene_dict()
+    del old["workspace"]["shape"]
+    assert S.Scene.model_validate(old) == scene
+    assert "shape" not in old["workspace"]  # the document given is left as it was
+    # A shape that is not one, and the fields of the other shape.
+    for bad in ({"shape": "cylinder"}, {"shape": "sphere"}, {"center_m": (0, 0, 0)}, {"radius_m": 0.05}):
+        with pytest.raises(ValidationError):
+            S.Scene.model_validate({**doc, "workspace": {**doc["workspace"], **bad}})
+
+
+def test_a_spherical_workspace_round_trips():
+    doc = {**_scene_dict(), "workspace": _sphere_workspace()}
+    scene = S.Scene.model_validate(doc)
+    assert isinstance(scene.workspace, S.SphereWorkspace)
+    engine = scene_to_engine(scene)
+    assert engine.workspace.shape == "sphere"
+    assert engine.workspace.volume.radius == 0.045 and tuple(engine.workspace.center) == (0.01, 0.0, -0.02)
+    assert (engine.workspace.grid_spacing, engine.workspace.ball_clearance, engine.workspace.coil_keepout) == (
+        0.0127, 0.002, 0.004)
+    again = scene_from_engine(engine, None, [c.id for c in scene.coils])
+    assert again.model_dump_json() == scene.model_dump_json()
+    assert S.Scene.model_validate_json(scene.model_dump_json()) == scene
+    # The margins have their defaults, as in a box.
+    short = _sphere_workspace()
+    del short["ball_clearance_m"], short["coil_keepout_m"]
+    workspace = S.Scene.model_validate({**doc, "workspace": short}).workspace
+    assert (workspace.ball_clearance_m, workspace.coil_keepout_m) == (0.003, 0.005)
+
+
+@pytest.mark.parametrize("changes", [
+    {"radius_m": 0.0}, {"radius_m": -0.01}, {"radius_m": math.inf}, {"center_m": (0, 0)},
+    {"center_m": (0, math.nan, 0)}, {"bounds_m": ((-1, -1, -1), (1, 1, 1))}, {"coil_keepout_m": -0.001},
+    {"grid_spacing_m": 0.0},
+])
+def test_invalid_spherical_workspaces_are_rejected_by_the_schema(changes):
+    with pytest.raises(ValidationError):
+        S.Scene.model_validate({**_scene_dict(), "workspace": _sphere_workspace(**changes)})

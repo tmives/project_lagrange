@@ -45,6 +45,8 @@ import {
   withoutTarget,
   withTarget,
   withWorkspace,
+  withWorkspaceSettings,
+  type WorkspaceSettings,
 } from "./scene";
 import { DEFAULT_HEAT } from "./winding";
 
@@ -363,7 +365,10 @@ export interface AppState {
   updateGeometry: (id: string, patch: Partial<CoilGeometry>) => void;
   updateDrive: (id: string, patch: Partial<CoilDrive>) => void;
   renameCoil: (id: string, name: string) => void;
-  updateWorkspace: (patch: Partial<Workspace>) => void;
+  /** Replace the workspace: its shape or its extent. */
+  setWorkspace: (workspace: Workspace) => void;
+  /** Change the grid or the margins of the workspace. */
+  updateWorkspace: (patch: Partial<WorkspaceSettings>) => void;
   addCoil: () => void;
   duplicateSelected: () => void;
   deleteCoil: (id: string) => void;
@@ -475,7 +480,8 @@ export const useApp = create<AppState>()((set) => ({
   updateGeometry: (id, patch) => set((s) => edit(s, (scene) => withCoilGeometry(scene, id, patch))),
   updateDrive: (id, patch) => set((s) => edit(s, (scene) => withCoilDrive(scene, id, patch))),
   renameCoil: (id, name) => set((s) => edit(s, (scene) => withCoilName(scene, id, name))),
-  updateWorkspace: (patch) => set((s) => edit(s, (scene) => withWorkspace(scene, patch))),
+  setWorkspace: (workspace) => set((s) => edit(s, (scene) => withWorkspace(scene, workspace))),
+  updateWorkspace: (patch) => set((s) => edit(s, (scene) => withWorkspaceSettings(scene, patch))),
 
   addCoil: () =>
     set((s) => {

@@ -24,6 +24,7 @@ from it with `tools/gen-types.sh`, and an API test fails if the copy is stale).
 {
   "schema_version": 1,
   "workspace": {
+    "shape": "box",
     "bounds_m": [[-0.0508, -0.0508, -0.0508], [0.0508, 0.0508, 0.0508]],
     "grid_spacing_m": 0.0127,
     "ball_clearance_m": 0.003,
@@ -63,6 +64,19 @@ from it with `tools/gen-types.sh`, and an API test fails if the copy is stale).
 0.6) is the share of the winding section that is copper; it sets resistance and power and does not affect the
 field. `drive_mode` is `null`, one of
 `gradient`, `uniform_x`, `uniform_y`, `uniform_z`, or `custom`.
+
+The workspace is a box aligned with the axes or a sphere, named by `shape`:
+
+```json
+{ "shape": "box", "bounds_m": [[x, y, z], [x, y, z]], "grid_spacing_m": 0.0127 }
+{ "shape": "sphere", "center_m": [0, 0, 0], "radius_m": 0.0508, "grid_spacing_m": 0.0127 }
+```
+
+`bounds_m` is the lower and the upper corner; `radius_m` is greater than zero. A workspace without `shape`
+is a box, so scene documents written before there was a choice stay valid; the server always writes it.
+The shape decides where maps of the hold, scorecards, the layout search and the guided design sample the
+ball's position, and what the keep-out is ([em-model.md](em-model.md) §8,
+[ADR 0008](decisions/0008-spherical-workspace.md)).
 
 The workspace's two margins define the regions that maps of the hold use: the ball's centre may be anywhere
 in the workspace shrunk by the ball's radius plus `ball_clearance_m` (default 3 mm), and no winding should
@@ -171,10 +185,14 @@ model behind these numbers is in [em-model.md](em-model.md) §7.
 
 | Key | Meaning |
 |---|---|
-| `ball_centre_region_m` | `{lower_m, upper_m}`: where the ball's centre may be. `null` if the scene has no ball or the workspace leaves it no room; `ball_centre_region_missing` then says which |
-| `keepout_m` | `{lower_m, upper_m}`: the workspace grown by the keep-out margin |
+| `ball_centre_region_m` | A region: where the ball's centre may be. `null` if the scene has no ball or the workspace leaves it no room; `ball_centre_region_missing` then says which |
+| `keepout_m` | A region: the workspace grown by the keep-out margin |
 | `coils` | Per coil: `coil_id`, `clearance_m` (distance from the winding to the keep-out; negative by the depth of a winding inside it) and `inside_keepout` |
 | `inside_keepout_coil_ids` | The coils whose winding is inside the keep-out |
+
+A region has the workspace's shape: `{"shape": "box", "lower_m": [x, y, z], "upper_m": [x, y, z]}` or
+`{"shape": "sphere", "center_m": [x, y, z], "radius_m": r}`. The clearance to a box is measured on a sample
+of the winding's surface; to a sphere it is exact.
 
 Disabled coils are included: the keep-out is about where copper is. A winding inside the keep-out is
 reported, not rejected.
@@ -306,7 +324,12 @@ only on a winding's shape, so moving coils or changing currents reuses them.
 - `lattice` is `{"kind": "volume", "counts": [n_x, n_y, n_z]}`, nodes throughout the ball-centre region, or
   `{"kind": "slice", "normal": "x" | "y" | "z", "offset_m": …, "counts": [n, n]}`, nodes on the region's cut by
   a plane normal to a world axis, the counts along the two remaining axes in the order X, Y, Z. Nodes include
-  the faces of the region. At most 33 nodes along an axis and 1100 in all.
+  the boundary of the region. At most 33 nodes along an axis and 1100 in all, for either shape of workspace.
+  In a box the nodes are evenly spaced from face to face. In a sphere the same lattice is drawn in onto the
+  ball: the outer nodes lie on the surface of the region (on the rim of the disc, for a slice), the arrays
+  keep the shape and order below, and a node's neighbours by index are its neighbours in space, between
+  about half and 1.3 times the spacing apart ([em-model.md](em-model.md) §8). Read positions from
+  `points_m`, not from `bounds_m` and `spacing_m`.
 - `reserve` evaluates the force reserve at the held nodes, on `reserve_count` directions (6: the axes; 14:
   plus the corner diagonals; 26: plus the edge diagonals) at every `reserve_stride`-th node along each axis.
   `reserve_requirement` is the reserve a hold must have, as a multiple of the ball's weight.
@@ -329,7 +352,8 @@ fastest; 1 along the normal of a slice):
 | `temperature_rise_K` | float32 | (n,) | Steady rise above ambient of the hottest coil if the hold is kept up; infinite where a coil has no steady temperature |
 
 Values are NaN where a node has no balance. The header has `kind: "hold_map"`, the `lattice` asked for,
-`region_m` (the ball-centre region), `bounds_m` (the box the nodes span), `shape`, `spacing_m`, the `limits`, the `heat` model,
+`region_m` (the ball-centre region, a region as the regions endpoint gives it), `bounds_m` (the box the nodes
+span), `shape`, `spacing_m` (in a sphere: on the axes through the centre), the `limits`, the `heat` model,
 `orientation` (`free` or `commanded`), the ball's `target` properties, `active_coil_ids`, `status_names`,
 `reserve_stride`, `keepout` (per-coil clearance as in the regions endpoint), `compute` and the `scorecard`:
 
@@ -443,11 +467,13 @@ defaults to `none` and `openings` to none.
 - `symmetry` is `none`, `mirror` (the plane x = centre), `mirror2` (the planes x = centre and y = centre) or
   `rot2`, `rot3`, `rot4` (turns about the vertical through the centre). `on_axis` coils, 0 to 2, sit on that
   vertical, above the workspace and then below; the rest must divide into the symmetry's sets.
-- `openings` are square passages from the middle of a face outward that are kept free of copper.
+- `openings` are square passages from the middle of a face outward that are kept free of copper. On a
+  spherical workspace the face is the side the axis leaves through, and the passage starts where its
+  corners meet the sphere.
 - `counts` is the lattice the search judges layouts on, and `fine_counts` a finer one on which the layouts it
   returns are checked (`null`: no check). Each has at most 1100 nodes.
 - `reference` is what the results are compared with: `cube`, the six-coil cube preset around the scene's
-  workspace with the same winding; `scene`, the scene's own coils; or `none`.
+  workspace (around the cube that bounds it, if it is a sphere) with the same winding; `scene`, the scene's own coils; or `none`.
 - `effort` sets how hard the search looks: `quick` (1 start × 24 layouts × 20 generations, 150 evaluations
   of polish per result), `standard` (3 × 40 × 80, 600) or `thorough` (6 × 48 × 160, 1200). `islands`,
   `population`, `generations` and `polish_evaluations` override its parts.

@@ -27,7 +27,8 @@ Meets = Literal["all", "reserve_short", "over_current", "no_balance", "collides"
 
 class OptimiseOpening(WireModel):
     """A square passage from the middle of one face of the workspace outward, kept free of copper.
-    A coil may surround it: the passage may run through a bore."""
+    A coil may surround it: the passage may run through a bore. On a spherical workspace the face is the
+    side of the sphere that the axis leaves through, and the passage starts where its corners meet the sphere."""
 
     face: Face
     width_m: Annotated[Finite, Field(gt=0)] = Field(description="Side of the passage")

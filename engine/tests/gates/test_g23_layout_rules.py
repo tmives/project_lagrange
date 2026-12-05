@@ -24,7 +24,7 @@ from fluxlab_engine import (
     Winding,
     Workspace,
     keepout_clearance,
-    winding_box_clearance,
+    winding_clearance_to,
     winding_gap,
 )
 from fluxlab_engine.analysis.optimise import SCORE_COLLIDES, Objective
@@ -41,7 +41,7 @@ def _least_gap(coils) -> float:
 
 
 def _opening_clearance(space, coils) -> float:
-    return min((winding_box_clearance(coil, *opening.box(space.workspace)) for coil in coils
+    return min((winding_clearance_to(coil, opening.box(space.workspace)) for coil in coils
                 for opening in space.openings), default=np.inf)
 
 

@@ -25,7 +25,7 @@ from fluxlab_engine import (
     quick_hold,
     region_grid,
     target_force,
-    winding_box_clearance,
+    winding_clearance_to,
     winding_gap,
 )
 from fluxlab_engine.analysis.optimise import (
@@ -200,8 +200,8 @@ def test_openings_are_kept_clear_and_a_coil_may_surround_one():
         placed += 1
         tolerance = 1e-7 if exact else 2e-4  # the sampled clearances of a search are good to about 0.1 mm
         for opening in side.openings:
-            lower, upper = opening.box(WORKSPACE)
-            assert min(winding_box_clearance(c, lower, upper) for c in coils) >= -tolerance
+            passage = opening.box(WORKSPACE)
+            assert min(winding_clearance_to(c, passage) for c in coils) >= -tolerance
         assert side.check(coils).openings >= -tolerance
         assert keepout_clearance(coils, WORKSPACE).min() >= -tolerance
     assert placed >= 4
@@ -216,6 +216,43 @@ def test_positions_the_symmetry_maps_onto_each_other_are_solved_once():
         assert (len(index), int(weight.sum())) == (expected, 125), symmetry
     empty = LayoutSpace(WORKSPACE, (Winding(),) * 8, "rot4").representatives(np.zeros((0, 3)))
     assert len(empty[0]) == len(empty[1]) == 0
+
+
+# --- around a sphere ---------------------------------------------------------------------------------------
+
+
+def test_layouts_around_a_spherical_workspace():
+    sphere = Workspace.sphere()
+    winding = Winding()
+    cube, corners = (build(workspace=sphere).coils for build in (presets.six_coil_cube, presets.eight_coil_corners))
+    # The reference layouts stand off the keep-out sphere, and are layouts of the spaces with their symmetry.
+    for (symmetry, on_axis, count), coils in {("none", 0, 6): cube, ("rot4", 2, 6): cube, ("rot4", 0, 8): corners,
+                                              ("mirror2", 0, 8): corners}.items():
+        space = LayoutSpace(sphere, (winding,) * count, symmetry, on_axis)
+        x = space.encode(coils)
+        assert x is not None, (symmetry, on_axis)
+        assert np.all(x >= space.bounds[0]) and np.all(x <= space.bounds[1])
+        decoded = space.decode(x, exact=True)
+        assert decoded is not None and layout_distance(decoded, coils, sphere) < 1e-6
+        assert space.check(coils).ok
+    # A sphere is the same seen from every side: a layout that is clear of it is clear turned any way,
+    # so the same variables place the same layout whatever the symmetry is taken about.
+    turned = LayoutSpace(sphere, (winding,) * 6, "rot3")
+    x = np.random.default_rng(2).uniform(*turned.bounds)
+    coils = turned.decode(x, exact=True)
+    assert coils is not None
+    np.testing.assert_allclose(keepout_clearance(coils, sphere).reshape(2, 3).std(axis=1), 0.0, atol=1e-9)
+    # An opening breaks that for the turns it is not carried onto itself by.
+    opened = LayoutSpace(sphere, (winding,) * 6, "rot3", openings=(Opening("+x", 0.03),))
+    again = opened.decode(x, exact=True)
+    assert again is None or keepout_clearance(again, sphere).min() >= -1e-7
+
+    # The lattice of the region has the symmetry of the cube's: positions are solved once, as in a box.
+    points = region_grid(sphere, BALL.radius, (5, 5, 5)).points().reshape(-1, 3)
+    for symmetry, expected in {"none": 125, "mirror": 75, "mirror2": 45, "rot2": 65, "rot3": 125, "rot4": 35}.items():
+        count = 6 if symmetry == "rot3" else 8
+        index, weight = LayoutSpace(sphere, (winding,) * count, symmetry).representatives(points)
+        assert (len(index), int(weight.sum())) == (expected, 125), symmetry
 
 
 # --- the search --------------------------------------------------------------------------------------------

@@ -6,6 +6,7 @@ import {
   type ForceArrowsResult,
   MASK_INSIDE_WINDING,
   MASK_ORIENTATION_UNDEFINED,
+  MASK_OUTSIDE_WORKSPACE,
   MASK_REDUCED_ACCURACY,
   MASK_TOUCHES_WINDING,
 } from "../api/client";
@@ -49,8 +50,54 @@ export interface ArrowSamples {
   vector: Float32Array;
   /** |B| [T], [n]. */
   magnitude: Float32Array;
-  /** Bit 0: inside a winding. Bit 1: reduced accuracy. */
+  /** Bit 0: inside a winding. Bit 1: reduced accuracy. Bit 7: outside a spherical workspace. */
   mask: Uint8Array;
+}
+
+/**
+ * The samples with those outside the sphere marked, so that they get no
+ * arrow: arrows that fill a spherical workspace are the ones of the lattice
+ * of the cube around it that are inside the sphere. A sample on the surface
+ * is inside. Returns `samples` itself if none is outside.
+ */
+export function arrowsWithin<T extends ArrowSamples>(samples: T, center_m: readonly number[], radius_m: number): T {
+  const { points } = samples;
+  const reach = radius_m * radius_m * (1 + 1e-9);
+  let mask: Uint8Array | null = null;
+  for (let k = 0; k < samples.mask.length; k++) {
+    const dx = points[3 * k]! - center_m[0]!;
+    const dy = points[3 * k + 1]! - center_m[1]!;
+    const dz = points[3 * k + 2]! - center_m[2]!;
+    if (dx * dx + dy * dy + dz * dz > reach) {
+      mask ??= samples.mask.slice();
+      mask[k]! |= MASK_OUTSIDE_WORKSPACE;
+    }
+  }
+  return mask ? { ...samples, mask } : samples;
+}
+
+/**
+ * Smallest and largest magnitude over the samples inside the workspace that
+ * have a value, if some samples are marked as outside it; null if none is
+ * marked, when the frame's own statistics are over the same samples.
+ */
+function magnitudeWithin(samples: ArrowSamples): [number | null, number | null] | null {
+  const { magnitude, mask } = samples;
+  let marked = false;
+  let min = Infinity;
+  let max = -Infinity;
+  for (let k = 0; k < mask.length; k++) {
+    if (mask[k]! & MASK_OUTSIDE_WORKSPACE) {
+      marked = true;
+      continue;
+    }
+    const value = magnitude[k]!;
+    if (!Number.isFinite(value)) continue;
+    min = Math.min(min, value);
+    max = Math.max(max, value);
+  }
+  if (!marked) return null;
+  return min > max ? [null, null] : [min, max];
 }
 
 export interface ArrowGlyphs {
@@ -67,13 +114,15 @@ export interface ArrowGlyphs {
   nInsideWinding: number;
   /** Samples without an arrow because the field vanishes there. */
   nNull: number;
+  /** Samples without an arrow because they are outside a spherical workspace. */
+  nOutside: number;
   nFlagged: number;
 }
 
 /**
  * One arrow per sample that has a field direction to show. A sample inside a
  * winding never gets one, whatever its arrays contain; neither does a sample
- * at a field null.
+ * at a field null, nor one marked as outside a spherical workspace.
  */
 export function arrowGlyphs(samples: ArrowSamples, range: ColorRange | null, maxLength_m: number): ArrowGlyphs {
   const { points, vector, magnitude, mask } = samples;
@@ -85,10 +134,15 @@ export function arrowGlyphs(samples: ArrowSamples, range: ColorRange | null, max
   let count = 0;
   let nInsideWinding = 0;
   let nNull = 0;
+  let nOutside = 0;
   let nFlagged = 0;
 
   for (let k = 0; k < n; k++) {
     const flags = mask[k]!;
+    if (flags & MASK_OUTSIDE_WORKSPACE) {
+      nOutside++;
+      continue;
+    }
     if (flags & MASK_INSIDE_WINDING) {
       nInsideWinding++;
       continue;
@@ -122,6 +176,7 @@ export function arrowGlyphs(samples: ArrowSamples, range: ColorRange | null, max
     flagged: flagged.subarray(0, count),
     nInsideWinding,
     nNull,
+    nOutside,
     nFlagged,
   };
 }
@@ -135,7 +190,8 @@ export interface ArrowLayout {
 /** The arrows of a computed arrow grid on the given length scale. */
 export function arrowLayout(result: ArrowsResult, scale: ArrowScale): ArrowLayout {
   const { stats, spacing_m } = result.header;
-  const range = colorRange(stats.B_mag_min_T, stats.B_mag_max_T, scale);
+  const [min, max] = magnitudeWithin(result) ?? [stats.B_mag_min_T, stats.B_mag_max_T];
+  const range = colorRange(min, max, scale);
   return { range, glyphs: arrowGlyphs(result, range, ARROW_FILL * spacing_m) };
 }
 
@@ -153,12 +209,14 @@ export interface ForceArrowLayout extends ArrowLayout {
  */
 export function forceArrowLayout(result: ForceArrowsResult, scale: ArrowScale): ForceArrowLayout {
   const { stats, spacing_m } = result.header;
-  const range = colorRange(stats.F_mag_min_N, stats.F_mag_max_N, scale);
+  const [min, max] = magnitudeWithin(result) ?? [stats.F_mag_min_N, stats.F_mag_max_N];
+  const range = colorRange(min, max, scale);
   const glyphs = arrowGlyphs(result, range, ARROW_FILL * spacing_m);
   // Samples with neither an arrow nor contact with a winding: no direction, or no force.
   let nUndefined = 0;
   for (let k = 0; k < result.mask.length; k++) {
     const flags = result.mask[k]!;
+    if (flags & MASK_OUTSIDE_WORKSPACE) continue;
     if (!(flags & MASK_TOUCHES_WINDING) && flags & MASK_ORIENTATION_UNDEFINED) nUndefined++;
   }
   return { range, glyphs, nUndefined, nZero: glyphs.nNull - nUndefined };

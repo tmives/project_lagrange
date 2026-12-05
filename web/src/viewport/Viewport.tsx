@@ -20,8 +20,8 @@ import { Axes } from "./Axes";
 import { BallMesh } from "./BallMesh";
 import { CoilMesh } from "./CoilMesh";
 import { DimensionedGrid } from "./DimensionedGrid";
-import { RegionBoxes } from "./RegionBoxes";
-import { WorkspaceBox } from "./WorkspaceBox";
+import { RegionOutlines } from "./RegionOutlines";
+import { WorkspaceOutline } from "./WorkspaceOutline";
 
 const FOV_DEG = 35;
 // Unit view directions (from target toward camera). "top" is tilted a hair
@@ -120,13 +120,13 @@ function SceneContents() {
 
       {view.showGrid && <DimensionedGrid workspace={scene.workspace} halfSize={halfSize} unit={unit} />}
       {view.showWorkspace && (
-        <WorkspaceBox
+        <WorkspaceOutline
           workspace={scene.workspace}
           unit={unit}
           selected={selection?.kind === "workspace"}
         />
       )}
-      {view.showRegions && scene.target && regions && <RegionBoxes regions={regions} dash={halfSize * 0.02} />}
+      {view.showRegions && scene.target && regions && <RegionOutlines regions={regions} dash={halfSize * 0.02} />}
       <Axes length={halfSize * 0.35} />
 
       {view.slice.visible && view.slice.quantity !== "B" && holdMap && (

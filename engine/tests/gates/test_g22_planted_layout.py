@@ -47,7 +47,7 @@ def _settings(counts, seed=0) -> SearchSettings:
 @pytest.mark.parametrize("seed", [0, 1, 2])
 def test_thin_loop_above_the_ball_is_put_at_half_its_radius(seed):
     radius, turns = 0.060, 200
-    workspace = Workspace(np.array([-0.1, -0.1, -0.01]), np.array([0.1, 0.1, 0.01]))
+    workspace = Workspace.box(np.array([-0.1, -0.1, -0.01]), np.array([0.1, 0.1, 0.01]))
     ball = MagneticSphere("Ball", workspace.center)
     winding = Winding(inner_radius=radius - 0.001, outer_radius=radius + 0.001, length=0.002, turns=turns)
     space = LayoutSpace(workspace, (winding,), "rot4", on_axis=1)
@@ -75,7 +75,7 @@ def test_thin_loop_above_the_ball_is_put_at_half_its_radius(seed):
 
 
 def test_thick_coil_is_put_where_a_scan_of_the_height_finds_the_least_worst_case():
-    workspace = Workspace(np.array([-0.1, -0.1, -0.03]), np.array([0.1, 0.1, 0.03]))
+    workspace = Workspace.box(np.array([-0.1, -0.1, -0.03]), np.array([0.1, 0.1, 0.03]))
     ball = MagneticSphere("Ball", workspace.center)
     winding = Winding(inner_radius=0.14, outer_radius=0.18, length=0.02, turns=4000)
     space = LayoutSpace(workspace, (winding,), "rot4", on_axis=1)

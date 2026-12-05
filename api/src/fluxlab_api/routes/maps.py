@@ -12,7 +12,7 @@ import numpy as np
 from fastapi import APIRouter, Request, Response
 
 from fluxlab_api import schema as S
-from fluxlab_api.convert import SceneError, heat_to_engine, limits_to_engine, scene_to_engine
+from fluxlab_api.convert import SceneError, heat_to_engine, limits_to_engine, region_from_engine, scene_to_engine
 from fluxlab_api.encoding import MEDIA_TYPE, encode_frame, layout
 from fluxlab_api.routes.compute import _frame_response, _target_properties
 from fluxlab_engine import (
@@ -25,8 +25,8 @@ from fluxlab_engine import (
     ball_centre_region,
     has_winding_section,
     hold_map,
-    keepout_box,
     keepout_clearance,
+    keepout_region,
     region_grid,
     region_slice,
 )
@@ -65,10 +65,12 @@ def _clearances(doc: S.Scene, scene: EngineScene) -> list[S.CoilClearance]:
 def workspace_regions(request: S.RegionsRequest) -> S.WorkspaceRegions:
     """The ball-centre region and the coil keep-out of the scene's workspace, and each coil's clearance to the keep-out.
 
-    The ball-centre region is the workspace shrunk on every face by the
-    ball's radius plus the workspace's ball clearance; maps of the hold and
-    the scorecard sample it. The keep-out is the workspace grown by its
-    keep-out margin. A winding inside the keep-out is reported, not rejected.
+    The ball-centre region is the workspace shrunk all round by the ball's
+    radius plus the workspace's ball clearance; maps of the hold and the
+    scorecard sample it. The keep-out is the workspace grown by its keep-out
+    margin. Both have the workspace's shape: boxes for a box, concentric
+    spheres for a sphere. A winding inside the keep-out is reported, not
+    rejected.
     """
     scene = scene_to_engine(request.scene)
     region, missing = None, None
@@ -76,14 +78,14 @@ def workspace_regions(request: S.RegionsRequest) -> S.WorkspaceRegions:
         missing = "the scene has no ball"
     else:
         try:
-            region = _bounds(*ball_centre_region(scene.workspace, scene.target.radius))
+            region = region_from_engine(ball_centre_region(scene.workspace, scene.target.radius))
         except ValueError as e:
             missing = str(e)
     coils = _clearances(request.scene, scene)
     return S.WorkspaceRegions(
         ball_centre_region_m=region,
         ball_centre_region_missing=missing,
-        keepout_m=_bounds(*keepout_box(scene.workspace)),
+        keepout_m=region_from_engine(keepout_region(scene.workspace)),
         coils=coils,
         inside_keepout_coil_ids=[c.coil_id for c in coils if c.inside_keepout],
     )
@@ -172,7 +174,9 @@ async def compute_hold_map(request: S.HoldMapRequest, http: Request) -> Response
     reserve. The header carries the scorecard: the
     worst and the median of each over the nodes, the counts, and the flags of
     a layout that does not hold everywhere. A slice lattice gives a map to
-    draw; a volume lattice gives the scorecard of the layout.
+    draw; a volume lattice gives the scorecard of the layout. In a spherical
+    workspace the lattice is bent to fill the sphere, with its outer nodes on
+    the surface; `points_m` says where each node is.
 
     Each node is the best hold found there, continued from a neighbouring
     node so that the sign of the currents does not flicker, and neighbouring
@@ -238,7 +242,7 @@ async def compute_hold_map(request: S.HoldMapRequest, http: Request) -> Response
     header = S.HoldMapHeader(
         kind="hold_map",
         lattice=lattice,
-        region_m=_bounds(*region),
+        region_m=region_from_engine(region),
         bounds_m=_bounds(grid.lower, grid.upper),
         shape=list(grid.shape),
         spacing_m=_vec(grid.steps),

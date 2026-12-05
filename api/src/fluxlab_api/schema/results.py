@@ -4,7 +4,7 @@ copper are flagged as reduced accuracy."""
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import Field
 
@@ -532,14 +532,34 @@ class CoilClearance(WireModel):
     inside_keepout: bool
 
 
+class BoxRegion(WireModel):
+    """Axis-aligned box in the world frame."""
+
+    shape: Literal["box"]
+    lower_m: Vec3
+    upper_m: Vec3
+
+
+class SphereRegion(WireModel):
+    """Ball in the world frame."""
+
+    shape: Literal["sphere"]
+    center_m: Vec3
+    radius_m: float
+
+
+#: A region derived from the workspace; it has the workspace's shape.
+Region = Annotated[BoxRegion | SphereRegion, Field(discriminator="shape")]
+
+
 class WorkspaceRegions(WireModel):
     """The two regions derived from the workspace, and where the coils stand against the keep-out."""
 
-    ball_centre_region_m: Bounds | None = Field(
+    ball_centre_region_m: Region | None = Field(
         description="Where the ball's centre may be: the workspace shrunk by the ball's radius plus the ball "
                     "clearance. Null if the scene has no ball or the workspace leaves no room")
     ball_centre_region_missing: str | None = Field(description="Why `ball_centre_region_m` is null, if it is")
-    keepout_m: Bounds = Field(description="The workspace grown by the keep-out margin: no winding should enter")
+    keepout_m: Region = Field(description="The workspace grown by the keep-out margin: no winding should enter")
     coils: list[CoilClearance]
     inside_keepout_coil_ids: list[str]
 
@@ -626,10 +646,14 @@ class HoldMapHeader(WireModel):
 
     kind: Literal["hold_map"]
     lattice: MapLattice
-    region_m: Bounds = Field(description="The ball-centre region")
-    bounds_m: Bounds = Field(description="The box the nodes span: the region, or its cut by the slice plane")
+    region_m: Region = Field(description="The ball-centre region")
+    bounds_m: Bounds = Field(
+        description="The box around the nodes: around the region, or around its cut by the slice plane")
     shape: list[int] = Field(description="[n_z, n_y, n_x]; 1 along the normal of a slice")
-    spacing_m: Vec3 = Field(description="Distance between neighbouring nodes along X, Y and Z; 0 across a slice")
+    spacing_m: Vec3 = Field(
+        description="Distance between neighbouring nodes along X, Y and Z; 0 across a slice. In a spherical "
+                    "region it holds on the lines through the centre along the axes, and nodes elsewhere stand "
+                    "between about half and 1.3 times as far apart")
     limits: HoldLimits
     heat: HeatModel
     orientation: Literal["free", "commanded"]

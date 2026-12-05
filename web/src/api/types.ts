@@ -8,7 +8,11 @@ export type Scene = Schemas["Scene"];
 export type Coil = Schemas["Coil"];
 export type CoilGeometry = Schemas["CoilGeometry"];
 export type CoilDrive = Schemas["CoilDrive"];
-export type Workspace = Schemas["Workspace"];
+export type BoxWorkspace = Schemas["BoxWorkspace"];
+export type SphereWorkspace = Schemas["SphereWorkspace"];
+/** The control volume: a box or a sphere, told apart by `shape`. */
+export type Workspace = Scene["workspace"];
+export type WorkspaceShape = Workspace["shape"];
 export type Target = Schemas["Target"];
 export type TargetForces = Schemas["TargetForces"];
 export type TargetProperties = Schemas["TargetProperties"];
@@ -49,6 +53,10 @@ export type Scorecard = Schemas["Scorecard"];
 export type ScoreStatistic = Schemas["ScoreStatistic"];
 export type ScoreFlag = Scorecard["flags"][number];
 export type WorkspaceRegions = Schemas["WorkspaceRegions"];
+export type BoxRegion = Schemas["BoxRegion"];
+export type SphereRegion = Schemas["SphereRegion"];
+/** A region derived from the workspace; it has the workspace's shape. */
+export type Region = WorkspaceRegions["keepout_m"];
 export type CoilClearance = Schemas["CoilClearance"];
 
 export type Vec3 = [number, number, number];

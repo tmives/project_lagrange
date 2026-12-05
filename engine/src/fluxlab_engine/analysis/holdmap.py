@@ -67,7 +67,7 @@ import numpy as np
 
 from fluxlab_engine.analysis.basis import BasisCache, compute_basis
 from fluxlab_engine.analysis.copper import COPPER_RESISTIVITY_20C, has_winding_section, winding_copper
-from fluxlab_engine.analysis.grids import NodeGrid
+from fluxlab_engine.analysis.grids import Lattice
 from fluxlab_engine.analysis.hold import (
     HoldLimits,
     HoldStatus,
@@ -235,7 +235,7 @@ class HoldMap:
     (n_z, n_y, n_x), plus a trailing axis where noted, and are NaN where a
     node has no value."""
 
-    grid: NodeGrid
+    grid: Lattice
     points: np.ndarray  # (..., 3) [m]
     limits: HoldLimits
     orientation: Orientation
@@ -352,7 +352,7 @@ def _same_hold(a: np.ndarray | None, b: np.ndarray) -> bool:
     return min(float(np.abs(a - b).max()), float(np.abs(a + b).max())) <= _SAME_HOLD * scale
 
 
-def hold_map(coils: Sequence[CircularCoil], target: MagneticSphere, grid: NodeGrid,
+def hold_map(coils: Sequence[CircularCoil], target: MagneticSphere, grid: Lattice,
              limits: HoldLimits | None = None, *, reserve: bool = False,
              reserve_count: int = DEFAULT_MAP_RESERVE_COUNT, reserve_stride: int = 1,
              detect_jumps: bool = True, gravity=DEFAULT_GRAVITY,

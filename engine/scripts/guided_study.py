@@ -4,13 +4,15 @@
     uv run python engine/scripts/guided_study.py --preset six --mode size_each --out study/six-each.json
     uv run python engine/scripts/guided_study.py --preset eight --mode layout_then_size --budget 100
     uv run python engine/scripts/guided_study.py --preset eight --mode joint --amps 6 --volts 24
+    uv run python engine/scripts/guided_study.py --preset six --mode size --workspace sphere
 
-The default workspace (4 in cube) and ball (12.7 mm N42, free to turn) are
-used, with the coils of the six-coil cube or of the eight coils at the
-corners. `--mode` is what the two switches of the Optimise panel choose:
-`size` and `size_each` keep the layout of the preset, `layout_then_size`
-and `joint` search it. A current or a voltage that is not given is left
-open, and each design says what it needs.
+The default workspace (4 in cube, or with `--workspace sphere` the sphere
+of that diameter) and ball (12.7 mm N42, free to turn) are used, with the
+coils of the six-coil cube or of the eight coils at the corners. `--mode`
+is what the two switches of the Optimise panel choose: `size` and
+`size_each` keep the layout of the preset, `layout_then_size` and `joint`
+search it. A current or a voltage that is not given is left open, and each
+design says what it needs.
 
 The designs found are printed with what they meet, their volume, their
 power in the warm copper and their windings, and written to `--out` as
@@ -26,7 +28,7 @@ import os
 import time
 from pathlib import Path
 
-from layout_study import EFFORT, card_line, scene_document
+from layout_study import EFFORT, WORKSPACES, card_line, scene_document
 
 from fluxlab_engine import (
     GUIDED_MODES,
@@ -54,6 +56,9 @@ def span(text: str) -> tuple[float, float]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--preset", choices=sorted(PRESETS), default="six")
+    parser.add_argument("--workspace", choices=sorted(WORKSPACES), default="box",
+                        help="the default 4 in cube, or the sphere of that diameter; the preset's coils stand "
+                             "around the cube either way")
     parser.add_argument("--mode", choices=GUIDED_MODES, default="size")
     parser.add_argument("--budget", type=float, default=100.0, help="watt budget [W]; 0: none")
     parser.add_argument("--amps", type=float, help="largest current of a driver channel [A]; default: open")
@@ -74,7 +79,7 @@ def main() -> None:
     args = parser.parse_args()
 
     make, on_axis = PRESETS[args.preset]
-    scene = make()
+    scene = make(workspace=WORKSPACES[args.workspace]())
     target = MagneticSphere("Ball", scene.workspace.center)
     heat = HeatModel()
     guided = GuidedSettings(

@@ -366,6 +366,9 @@ function ArrowLegend({ scene, showSource }: { scene: Scene; showSource: boolean 
         {glyphs.nNull > 0 && active.length > 0 && range !== null && (
           <div data-testid="legend-arrows-null">no arrow where the field is zero ({samples(glyphs.nNull)})</div>
         )}
+        {glyphs.nOutside > 0 && (
+          <div data-testid="legend-arrows-outside">no arrow outside the spherical workspace ({samples(glyphs.nOutside)})</div>
+        )}
       </div>
       <div className="legend-meta" data-testid="legend-arrows-meta">
         {glyphs.count} arrow{glyphs.count === 1 ? "" : "s"} · {[...shape].reverse().join(" × ")} samples ·{" "}
@@ -428,7 +431,7 @@ function ForceArrowLegend({ scene, showSource }: { scene: Scene; showSource: boo
 
       {range === null ? (
         <p className="badge info" data-testid="legend-force-state">
-          {glyphs.nInsideWinding + nUndefined === data.mask.length
+          {glyphs.nInsideWinding + nUndefined + glyphs.nOutside === data.mask.length
             ? "No sample has a force value."
             : "The force is zero at every sample."}
         </p>
@@ -469,6 +472,9 @@ function ForceArrowLegend({ scene, showSource }: { scene: Scene; showSource: boo
         )}
         {nZero > 0 && range !== null && (
           <div data-testid="legend-force-zero">no arrow where the force is zero ({samples(nZero)})</div>
+        )}
+        {glyphs.nOutside > 0 && (
+          <div data-testid="legend-force-outside">no arrow outside the spherical workspace ({samples(glyphs.nOutside)})</div>
         )}
       </div>
       <div className="legend-meta" data-testid="legend-force-meta">

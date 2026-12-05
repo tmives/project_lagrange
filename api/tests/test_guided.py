@@ -214,6 +214,29 @@ def test_requests_that_cannot_be_designed_are_refused_before_a_job_starts(client
     assert client.get("/api/jobs").json() == []
 
 
+def test_a_design_for_a_spherical_workspace_is_checked_on_the_sphere(client, cube):
+    scene = copy.deepcopy(cube)
+    scene["workspace"] = {"shape": "sphere", "center_m": [0, 0, 0], "radius_m": 0.0508, "grid_spacing_m": 0.0127,
+                          "ball_clearance_m": 0.003, "coil_keepout_m": 0.005}
+    job = client.post("/api/jobs/guided", json={"scene": scene, **SMALL, "results": 1}).json()
+    done = _finished(client, job["id"])
+    assert done["state"] == "done", done["error"]
+    result = done["guided_result"]
+    assert result["mode"] == "size"
+    (layout,) = result["layouts"]
+    assert layout["scene"]["workspace"] == scene["workspace"]
+    assert layout["clearance"]["ok"] and layout["clearance"]["keepout_m"] > -1e-9
+    # The poses are kept; the coils stand where the cube's stand, off the sphere.
+    r = client.post("/api/compute/hold-map", json={
+        "scene": layout["scene"], "lattice": {"kind": "volume", "counts": [3, 3, 3]}, "limits": layout["limits"],
+        "reserve": True, "reserve_stride": 2, "reserve_count": 6, "detect_jumps": False})
+    header, arrays = decode_frame(r.content)
+    assert header["region_m"]["shape"] == "sphere"
+    assert float(abs(arrays["points_m"]).max()) <= 0.04145 * (1 + 1e-6)
+    assert header["scorecard"]["n_feasible"] == layout["scorecard"]["n_feasible"]
+    assert header["scorecard"]["objective_W"] == pytest.approx(layout["scorecard"]["objective_W"], rel=1e-6)
+
+
 def test_model_info_states_what_a_guided_design_assumes(client):
     model = client.get("/api/model").json()
     assert [a["id"] for a in model["guided_assumptions"]] == ["V1", "V2", "V3", "V4", "V5", "V6", "V7"]

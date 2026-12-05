@@ -32,7 +32,7 @@ const BALL: Target = {
 function scene(target: Target | null = null): Scene {
   return {
     schema_version: 1,
-    workspace: { bounds_m: [[-0.05, -0.05, 0], [0.05, 0.05, 0.1]], grid_spacing_m: 0.0127, ball_clearance_m: 0.003, coil_keepout_m: 0.005 },
+    workspace: { shape: "box", bounds_m: [[-0.05, -0.05, 0], [0.05, 0.05, 0.1]], grid_spacing_m: 0.0127, ball_clearance_m: 0.003, coil_keepout_m: 0.005 },
     coils: [
       {
         id: "c1",
